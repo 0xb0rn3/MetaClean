@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/bits"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -47,8 +49,95 @@ type output struct {
 	SkippedDirs int
 	Images []fileRecord
 	Groups []groupRecord
+	VisualGroups []visualGroup
+	VisualDone int
+	VisualSkipped int
+	VisualNote string
 }
 type hashResult struct { record fileRecord; err error }
+
+type visualFile struct {
+	Rel string
+	Name string
+	Size int64
+	MTime float64
+	MTimeNS int64
+	SHA256 string
+	Fingerprint string
+}
+type visualGroup struct {
+	Hash string
+	Size int64
+	Files []visualFile
+	Copies int
+	WastedBytes int64
+	Similarity int
+}
+type visualWork struct { index int; record fileRecord }
+type visualResult struct {
+	index int
+	file visualFile
+	value [4]uint64
+	err error
+}
+type visualMatch struct { index int; distance int }
+
+type bkNode struct {
+	value [4]uint64
+	items []int
+	children map[int]*bkNode
+}
+func visualDistance(a, b [4]uint64) int {
+	return bits.OnesCount64(a[0]^b[0]) + bits.OnesCount64(a[1]^b[1]) +
+		bits.OnesCount64(a[2]^b[2]) + bits.OnesCount64(a[3]^b[3])
+}
+func (n *bkNode) add(value [4]uint64, index int) {
+	if n == nil { return }
+	current := n
+	for {
+		d := visualDistance(value, current.value)
+		if d == 0 { current.items = append(current.items, index); return }
+		if current.children == nil { current.children = make(map[int]*bkNode) }
+		child := current.children[d]
+		if child == nil {
+			current.children[d] = &bkNode{value:value, items:[]int{index}}
+			return
+		}
+		current = child
+	}
+}
+func (n *bkNode) query(value [4]uint64, radius int, found *[]visualMatch) {
+	if n == nil { return }
+	stack := []*bkNode{n}
+	for len(stack)>0 {
+		last := len(stack)-1
+		current := stack[last]
+		stack = stack[:last]
+		d := visualDistance(value,current.value)
+		if d <= radius { for _, index := range current.items { *found=append(*found,visualMatch{index:index,distance:d}) } }
+		low, high := d-radius, d+radius
+		for edge, child := range current.children { if edge>=low && edge<=high { stack=append(stack,child) } }
+	}
+}
+type unionFind struct { parent []int; rank []uint8; maxEdge []int }
+func newUnionFind(n int) *unionFind {
+	u:=&unionFind{parent:make([]int,n),rank:make([]uint8,n),maxEdge:make([]int,n)}
+	for i:=range u.parent { u.parent[i]=i }
+	return u
+}
+func (u *unionFind) find(x int) int {
+	if u.parent[x]!=x { u.parent[x]=u.find(u.parent[x]) }
+	return u.parent[x]
+}
+func (u *unionFind) union(a,b,d int) {
+	ra,rb:=u.find(a),u.find(b)
+	if ra==rb { if d>u.maxEdge[ra] { u.maxEdge[ra]=d }; return }
+	maxD:=u.maxEdge[ra]; if u.maxEdge[rb]>maxD { maxD=u.maxEdge[rb] }; if d>maxD { maxD=d }
+	if u.rank[ra]<u.rank[rb] { ra,rb=rb,ra }
+	u.parent[rb]=ra
+	if u.rank[ra]==u.rank[rb] { u.rank[ra]++ }
+	u.maxEdge[ra]=maxD
+}
 
 var noiseDirs = map[string]bool{
 	".thumbnails": true, ".cache": true, "cache": true, "caches": true,
@@ -107,8 +196,8 @@ func hashFile(ctx context.Context, root, full string, before fs.FileInfo) (fileR
 	}, nil
 }
 
-func scan(ctx context.Context, root string, includeHidden bool, visual bool, workers int) (output, error) {
-	result := output{Version: version, Images: make([]fileRecord, 0), Groups: make([]groupRecord, 0)}
+func scan(ctx context.Context, root string, includeHidden bool, visual bool, workers int, visualLimit int) (output, error) {
+	result := output{Version: version, Images: make([]fileRecord, 0), Groups: make([]groupRecord, 0), VisualGroups: make([]visualGroup, 0)}
 	sizeCounts := make(map[int64]int)
 	err := filepath.WalkDir(root, func(full string, entry fs.DirEntry, walkErr error) error {
 		if ctx.Err() != nil { return ctx.Err() }
@@ -218,8 +307,147 @@ func scan(ctx context.Context, root string, includeHidden bool, visual bool, wor
 		if result.Groups[i].Size != result.Groups[j].Size { return result.Groups[i].Size > result.Groups[j].Size }
 		return result.Groups[i].Hash < result.Groups[j].Hash
 	})
+if visual && len(result.Images)>0 {
+		visualGroups, done, skipped, note, visualErr := visualScan(ctx, root, result.Images, workers, visualLimit)
+		if visualErr != nil { return result, visualErr }
+		result.VisualGroups = visualGroups
+		result.VisualDone = done
+		result.VisualSkipped = skipped
+		result.VisualNote = note
+	}
 	for i := range result.Images { result.Images[i].info = nil }
 	return result, nil
+}
+
+func imageHash(ctx context.Context, ffmpeg, path string) ([4]uint64, error) {
+	var value [4]uint64
+	cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-nostdin", "-i", path,
+		"-vf", "scale=17:16:flags=area,format=gray", "-frames:v", "1",
+		"-f", "rawvideo", "-pix_fmt", "gray", "pipe:1")
+	out, err := cmd.Output()
+	if err != nil { return value, err }
+	if len(out) != 17*16 { return value, fmt.Errorf("decoder returned %d bytes, expected 272", len(out)) }
+	for y:=0; y<16; y++ {
+		row:=out[y*17:(y+1)*17]
+		for x:=0; x<16; x++ {
+			if row[x]>row[x+1] {
+				bit:=y*16+x
+				value[bit/64] |= uint64(1)<<uint(bit%64)
+			}
+		}
+	}
+	return value,nil
+}
+
+func visualScan(ctx context.Context, root string, records []fileRecord, workers, limit int) ([]visualGroup,int,int,string,error) {
+	groups:=make([]visualGroup,0)
+	ffmpeg,err:=exec.LookPath("ffmpeg")
+	if err!=nil { return groups,0,len(records),"FFmpeg is unavailable; visual matching was skipped.",nil }
+	selected:=append([]fileRecord(nil),records...)
+	sort.Slice(selected,func(i,j int)bool{
+		if selected[i].Size!=selected[j].Size { return selected[i].Size>selected[j].Size }
+		if selected[i].MTimeNS!=selected[j].MTimeNS { return selected[i].MTimeNS>selected[j].MTimeNS }
+		return strings.ToLower(selected[i].Rel)<strings.ToLower(selected[j].Rel)
+	})
+	if limit<1 { limit=5000 }
+	skipped:=0
+	if len(selected)>limit { skipped=len(selected)-limit; selected=selected[:limit] }
+	if len(selected)==0 { return groups,0,skipped,"",nil }
+	if workers<1 { workers=1 }; if workers>4 { workers=4 }; if workers>runtime.NumCPU() { workers=runtime.NumCPU() }; if workers<1 { workers=1 }
+	jobs:=make(chan visualWork,workers*2)
+	results:=make(chan visualResult,workers*2)
+	var wg sync.WaitGroup
+	for i:=0;i<workers;i++ {
+		wg.Add(1)
+		go func(){
+			defer wg.Done()
+			for work:=range jobs {
+				full:=filepath.Join(root,filepath.FromSlash(work.record.Rel))
+				value,hashErr:=imageHash(ctx,ffmpeg,full)
+				if hashErr!=nil { results<-visualResult{index:work.index,err:hashErr}; continue }
+				hashed,hashErr:=hashFile(ctx,root,full,work.record.info)
+				if hashErr!=nil { results<-visualResult{index:work.index,err:hashErr}; continue }
+				results<-visualResult{index:work.index,value:value,file:visualFile{
+					Rel:hashed.Rel,Name:hashed.Name,Size:hashed.Size,MTime:hashed.MTime,MTimeNS:hashed.MTimeNS,
+					SHA256:hashed.Hash,Fingerprint:fmt.Sprintf("%016x%016x%016x%016x",value[3],value[2],value[1],value[0]),
+				}}
+			}
+		}()
+	}
+	go func(){
+		defer close(jobs)
+		for i,record:=range selected {
+			select { case <-ctx.Done(): return; case jobs<-visualWork{index:i,record:record}: }
+		}
+	}()
+	go func(){ wg.Wait(); close(results) }()
+	valid:=make([]visualResult,0,len(selected))
+	done:=0
+	for item:=range results {
+		done++
+		if item.err==nil { valid=append(valid,item) }
+	}
+	if ctx.Err()!=nil { return groups,done,skipped,"",ctx.Err() }
+	sort.Slice(valid,func(i,j int)bool{return valid[i].file.Rel<valid[j].file.Rel})
+	rootNode:=(*bkNode)(nil)
+	uf:=newUnionFind(len(valid))
+	for i,item:=range valid {
+		matches:=make([]visualMatch,0,4)
+		if rootNode!=nil { rootNode.query(item.value,18,&matches) }
+		for _,match:=range matches {
+			if item.file.SHA256!=valid[match.index].file.SHA256 { uf.union(i,match.index,match.distance) }
+		}
+		if rootNode==nil { rootNode=&bkNode{value:item.value,items:[]int{i}} } else { rootNode.add(item.value,i) }
+	}
+	components:=make(map[int][]int)
+	for i:=range valid { rootIndex:=uf.find(i); components[rootIndex]=append(components[rootIndex],i) }
+	for rootIndex,members:=range components {
+		unique:=make(map[string]bool,len(members))
+		files:=make([]visualFile,0,len(members))
+		for _,index:=range members {
+			file:=valid[index].file
+			if unique[file.SHA256] { continue }
+			unique[file.SHA256]=true
+			files=append(files,file)
+		}
+		if len(files)<2 { continue }
+		sort.Slice(files,func(i,j int)bool{
+			if files[i].Size!=files[j].Size { return files[i].Size>files[j].Size }
+			if files[i].MTimeNS!=files[j].MTimeNS { return files[i].MTimeNS>files[j].MTimeNS }
+			return strings.ToLower(files[i].Rel)<strings.ToLower(files[j].Rel)
+		})
+		rels:=make([]string,len(files)); var wasted int64
+		for i,file:=range files { rels[i]=file.Rel; if i>0 { wasted+=file.Size } }
+		sort.Strings(rels)
+		groupHash:=sha256.Sum256([]byte(strings.Join(rels,"\n")))
+		similarity:=100-(uf.maxEdge[uf.find(rootIndex)]*100+128)/256
+		if similarity<0 { similarity=0 }
+		groups=append(groups,visualGroup{
+			Hash:"visual:"+hex.EncodeToString(groupHash[:]),Size:files[0].Size,Files:files,
+			Copies:len(files),WastedBytes:wasted,Similarity:similarity,
+		})
+	}
+	sort.Slice(groups,func(i,j int)bool{
+		if groups[i].WastedBytes!=groups[j].WastedBytes { return groups[i].WastedBytes>groups[j].WastedBytes }
+		if groups[i].Size!=groups[j].Size { return groups[i].Size>groups[j].Size }
+		return groups[i].Hash<groups[j].Hash
+	})
+	return groups,done,skipped,"",nil
+}
+
+func fingerprintOne(ctx context.Context, path string, visual bool) (map[string]interface{},error) {
+	abs,err:=filepath.Abs(path); if err!=nil { return nil,err }
+	info,err:=os.Stat(abs); if err!=nil { return nil,err }
+	if !info.Mode().IsRegular() { return nil,fmt.Errorf("not a regular file") }
+	root:=filepath.Dir(abs)
+	hashed,err:=hashFile(ctx,root,abs,info); if err!=nil { return nil,err }
+	payload:=map[string]interface{}{"Hash":hashed.Hash,"Size":hashed.Size}
+	if visual {
+		ffmpeg,lookErr:=exec.LookPath("ffmpeg"); if lookErr!=nil { return nil,lookErr }
+		value,hashErr:=imageHash(ctx,ffmpeg,abs); if hashErr!=nil { return nil,hashErr }
+		payload["Fingerprint"]=fmt.Sprintf("%016x%016x%016x%016x",value[3],value[2],value[1],value[0])
+	}
+	return payload,nil
 }
 
 func main() {
@@ -227,16 +455,27 @@ func main() {
 	includeHidden := flag.Bool("include-hidden", true, "include hidden files and folders")
 	visual := flag.Bool("visual", false, "include image inventory for visual matching")
 	workers := flag.Int("workers", 4, "maximum hashing workers (1-8)")
+	visualLimit := flag.Int("visual-limit", 5000, "maximum images to fingerprint during deep visual scan")
+	hashPath := flag.String("hash", "", "hash one file with SHA-256 and emit JSON")
+	fingerprintPath := flag.String("fingerprint", "", "fingerprint one image and emit JSON")
 	showVersion := flag.Bool("version", false, "print version")
 	flag.Parse()
 	if *showVersion { fmt.Println(version); return }
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if *hashPath!="" || *fingerprintPath!="" {
+		path:=*hashPath; visual:=false
+		if *fingerprintPath!="" { path=*fingerprintPath; visual=true }
+		payload,err:=fingerprintOne(ctx,path,visual)
+		if err!=nil { fmt.Fprintln(os.Stderr,err); os.Exit(1) }
+		if err:=json.NewEncoder(os.Stdout).Encode(payload); err!=nil { fmt.Fprintln(os.Stderr,err); os.Exit(1) }
+		return
+	}
 	abs, err := filepath.Abs(*root)
 	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(2) }
 	// Termux shared storage is commonly a symlink; resolve the root so WalkDir descends into it.
 	if resolved, resolveErr := filepath.EvalSymlinks(abs); resolveErr == nil { abs = resolved }
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	result, err := scan(ctx, abs, *includeHidden, *visual, *workers)
+	result, err := scan(ctx, abs, *includeHidden, *visual, *workers, *visualLimit)
 	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)
