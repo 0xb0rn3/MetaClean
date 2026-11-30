@@ -10,16 +10,16 @@ import app as metaclean
 
 
 def make_jpeg_with_fbmd(record=b"FBMD01000012345678"):
-    iptc = b"\\x1c\\x02\\x28" + len(record).to_bytes(2, "big") + record
+    iptc = b"\x1c\x02\x28" + len(record).to_bytes(2, "big") + record
     irb = (
         b"8BIM" + (0x0404).to_bytes(2, "big")
-        + b"\\x00\\x00" + len(iptc).to_bytes(4, "big") + iptc
+        + b"\x00\x00" + len(iptc).to_bytes(4, "big") + iptc
     )
     if len(iptc) % 2:
-        irb += b"\\x00"
-    payload = b"Photoshop 3.0\\x00" + irb
-    segment = b"\\xff\\xed" + (len(payload) + 2).to_bytes(2, "big") + payload
-    return b"\\xff\\xd8" + segment + b"\\xff\\xd9"
+        irb += b"\x00"
+    payload = b"Photoshop 3.0\x00" + irb
+    segment = b"\xff\xed" + (len(payload) + 2).to_bytes(2, "big") + payload
+    return b"\xff\xd8" + segment + b"\xff\xd9"
 
 
 class PlatformAndHostTests(unittest.TestCase):
@@ -237,7 +237,7 @@ class PlatformAndHostTests(unittest.TestCase):
     def test_fbmd_parser_ignores_malformed_or_unrelated_occurrences(self):
         jpeg = make_jpeg_with_fbmd(b"FBMD01G00012345678")
         self.assertEqual(metaclean.find_fbmd_ranges_in_jpeg(jpeg), [])
-        unrelated = b"\\xff\\xd8FBMD01000012345678\\xff\\xd9"
+        unrelated = b"\xff\xd8FBMD01000012345678\xff\xd9"
         self.assertEqual(metaclean.find_fbmd_ranges_in_jpeg(unrelated), [])
 
     def test_fbmd_cleaning_preserves_jpeg_length_and_unrelated_bytes(self):
@@ -253,7 +253,7 @@ class PlatformAndHostTests(unittest.TestCase):
             self.assertEqual(len(before), len(after))
             self.assertEqual(after[:start], before[:start])
             self.assertEqual(after[end:], before[end:])
-            self.assertEqual(after[start:end], b"\\x00" * (end - start))
+            self.assertEqual(after[start:end], b"\x00" * (end - start))
             self.assertEqual(metaclean.find_fbmd_ranges_in_jpeg(after), [])
             self.assertTrue(any("Meta FBMD" in note for note in notes))
 
@@ -270,7 +270,7 @@ class PlatformAndHostTests(unittest.TestCase):
             self.assertEqual(len(before), len(after))
             self.assertEqual(after[:start], before[:start])
             self.assertEqual(after[end:], before[end:])
-            self.assertEqual(after[start:end], b"\\x00" * (end - start))
+            self.assertEqual(after[start:end], b"\x00" * (end - start))
             self.assertEqual(metaclean.find_fbmd_ranges_in_jpeg(after), [])
 
     def test_copy_cleanup_removes_fbmd_from_cleaned_copy_and_original(self):
@@ -279,13 +279,13 @@ class PlatformAndHostTests(unittest.TestCase):
             with open(source, "wb") as handle:
                 handle.write(make_jpeg_with_fbmd())
             fake_tools = {"exiftool": {"available": False}}
-            with mock.patch.object(metaclean, "ROOT", folder), \\
-                 mock.patch.object(metaclean, "ROOT_REAL", os.path.realpath(folder)), \\
-                 mock.patch.object(metaclean, "WORK_BASE", folder), \\
-                 mock.patch.object(metaclean, "tools", return_value=fake_tools), \\
-                 mock.patch.object(metaclean, "plan_for", return_value=["fbmd"]), \\
-                 mock.patch.object(metaclean, "check_plan"), \\
-                 mock.patch.object(metaclean, "verify", return_value=None), \\
+            with mock.patch.object(metaclean, "ROOT", folder), \
+                 mock.patch.object(metaclean, "ROOT_REAL", os.path.realpath(folder)), \
+                 mock.patch.object(metaclean, "WORK_BASE", folder), \
+                 mock.patch.object(metaclean, "tools", return_value=fake_tools), \
+                 mock.patch.object(metaclean, "plan_for", return_value=["fbmd"]), \
+                 mock.patch.object(metaclean, "check_plan"), \
+                 mock.patch.object(metaclean, "verify", return_value=None), \
                  mock.patch.object(metaclean, "index_upsert"):
                 result = metaclean.clean_one("photo.jpg", "copy", "auto", fake_tools)
             original = open(source, "rb").read()
@@ -309,7 +309,7 @@ class PlatformAndHostTests(unittest.TestCase):
                 "ffmpeg": {"available": True},
                 "qpdf": {"available": True},
             }
-            self.assertEqual(metaclean.plan_for("image", ".jpg", "auto", fake), ["exiftool"])
+            self.assertEqual(metaclean.plan_for("image", ".jpg", "auto", fake), ["exiftool", "fbmd"])
             self.assertEqual(metaclean.plan_for("video", ".mp4", "auto", fake), ["ffmpeg", "exiftool"])
         finally:
             metaclean.IS_TERMUX = old_termux
