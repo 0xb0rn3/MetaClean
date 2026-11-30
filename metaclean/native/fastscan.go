@@ -107,9 +107,9 @@ func hashFile(ctx context.Context, root, full string, before fs.FileInfo) (fileR
 	}, nil
 }
 
-func scan(ctx context.Context, root string, includeHidden bool, workers int) (output, error) {
+func scan(ctx context.Context, root string, includeHidden bool, visual bool, workers int) (output, error) {
 	result := output{Version: version, Images: make([]fileRecord, 0), Groups: make([]groupRecord, 0)}
-	buckets := make(map[int64][]fileRecord)
+	sizeCounts := make(map[int64]int)
 	err := filepath.WalkDir(root, func(full string, entry fs.DirEntry, walkErr error) error {
 		if ctx.Err() != nil { return ctx.Err() }
 		if walkErr != nil { return nil }
@@ -130,16 +130,16 @@ func scan(ctx context.Context, root string, includeHidden bool, workers int) (ou
 			MTimeNS: info.ModTime().UnixNano(), info: info,
 		}
 		result.Scanned++
-		if imageExts[strings.ToLower(filepath.Ext(entry.Name()))] { result.Images = append(result.Images, rec) }
-		buckets[info.Size()] = append(buckets[info.Size()], rec)
+		if visual && imageExts[strings.ToLower(filepath.Ext(entry.Name()))] { result.Images = append(result.Images, rec) }
+		sizeCounts[info.Size()]++
 		return nil
 	})
 	if err != nil { return result, err }
 
-	candidates := make([]fileRecord, 0)
-	for _, group := range buckets { if len(group) > 1 { candidates = append(candidates, group...) } }
-	result.Candidates = len(candidates)
-	if len(candidates) == 0 { return result, nil }
+	candidateCount := 0
+	for _, count := range sizeCounts { if count > 1 { candidateCount += count } }
+	result.Candidates = candidateCount
+	if candidateCount == 0 { return result, nil }
 	if workers < 1 { workers = 1 }
 	if workers > 8 { workers = 8 }
 	if workers > runtime.NumCPU() { workers = runtime.NumCPU() }
@@ -161,11 +161,26 @@ func scan(ctx context.Context, root string, includeHidden bool, workers int) (ou
 	}
 	go func() {
 		defer close(jobs)
-		for _, rec := range candidates {
-			select { case <-ctx.Done(): return; case jobs <- rec: }
-		}
+		_ = filepath.WalkDir(root, func(full string, entry fs.DirEntry, walkErr error) error {
+			if ctx.Err() != nil { return ctx.Err() }
+			if walkErr != nil || full == root { return nil }
+			rel, err := filepath.Rel(root, full)
+			if err != nil { return nil }
+			if entry.IsDir() {
+				if (!includeHidden && strings.HasPrefix(entry.Name(), ".")) || isNoise(rel, true) { return filepath.SkipDir }
+				return nil
+			}
+			if (!includeHidden && strings.HasPrefix(entry.Name(), ".")) || isNoise(rel, false) { return nil }
+			info, err := entry.Info()
+			if err != nil || !info.Mode().IsRegular() || sizeCounts[info.Size()] < 2 { return nil }
+			rec := fileRecord{Rel: filepath.ToSlash(rel), Name: entry.Name(), Size: info.Size(),
+				MTime: float64(info.ModTime().UnixNano()) / 1e9, MTimeNS: info.ModTime().UnixNano(), info: info}
+			select { case <-ctx.Done(): return ctx.Err(); case jobs <- rec: }
+			return nil
+		})
 	}()
 	go func() { wg.Wait(); close(results) }()
+
 
 	groups := make(map[string][]fileRecord)
 	for item := range results {
@@ -210,6 +225,7 @@ func scan(ctx context.Context, root string, includeHidden bool, workers int) (ou
 func main() {
 	root := flag.String("root", ".", "file root to scan")
 	includeHidden := flag.Bool("include-hidden", true, "include hidden files and folders")
+	visual := flag.Bool("visual", false, "include image inventory for visual matching")
 	workers := flag.Int("workers", 4, "maximum hashing workers (1-8)")
 	showVersion := flag.Bool("version", false, "print version")
 	flag.Parse()
@@ -218,7 +234,7 @@ func main() {
 	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(2) }
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	result, err := scan(ctx, abs, *includeHidden, *workers)
+	result, err := scan(ctx, abs, *includeHidden, *visual, *workers)
 	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)
