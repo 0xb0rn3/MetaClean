@@ -1181,11 +1181,14 @@ def clean_one(rel, mode, engine, T):
         part = f"{dest}.{secrets.token_hex(3)}.part"
         shutil.copyfile(cur, part)
         try:
-            shutil.copystat(src, part, follow_symlinks=False)
+            # Preserve basic access permissions only. Do not copy extended attributes:
+            # xattrs can contain metadata that the cleaner is specifically removing.
+            os.chmod(part, st.st_mode & 0o777)
         except OSError as exc:
-            notes.append("Some filesystem attributes could not be copied to the staged output: " + explain(exc))
+            notes.append("File permissions could not be copied to the staged output: " + explain(exc))
         os.utime(part, ns=(st.st_atime_ns, st.st_mtime_ns))
-        with open(part, "rb") as staged:
+        with open(part, "r+b") as staged:
+            staged.flush()
             os.fsync(staged.fileno())
         staged_residual = verify(part, T)
         current = os.stat(src, follow_symlinks=False)
@@ -1197,7 +1200,8 @@ def clean_one(rel, mode, engine, T):
             if os.path.exists(backup):
                 backup = src + f".{int(time.time())}.{secrets.token_hex(3)}.metaclean.bak"
             shutil.copy2(src, backup)
-            with open(backup, "rb") as recovery:
+            with open(backup, "r+b") as recovery:
+                recovery.flush()
                 os.fsync(recovery.fileno())
         os.replace(part, dest)
         part = None
@@ -1543,11 +1547,12 @@ def run_duplicate_delete_job(job, selections, report):
                 try:
                     keep_full = resolve(keep_rel)
                     if match_type == "visual":
-                        current_hash = sha256_file(keep_full)
-                        current_fingerprint = image_dhash(keep_full)
+                        keeper_check = native_file_hash(keep_full, visual=True)
+                        current_hash = keeper_check.get("Hash")
+                        current_fingerprint = keeper_check.get("Fingerprint")
                         if (not keep_item or current_hash != keep_item.get("sha256")
-                                or current_fingerprint is None
-                                or f"{current_fingerprint:064x}" != keep_item.get("fingerprint")):
+                                or not current_fingerprint
+                                or current_fingerprint != keep_item.get("fingerprint")):
                             raise ApiError("The selected keeper changed since the scan. No files in this group were deleted.")
                     elif sha256_file(keep_full) != expected_hash:
                         raise ApiError("The selected keeper changed since the scan. No files in this group were deleted.")
@@ -1566,13 +1571,15 @@ def run_duplicate_delete_job(job, selections, report):
                     job["current"] = rel
                     try:
                         if match_type == "visual":
-                            if sha256_file(keep_full) != keep_item["sha256"]:
+                            keeper_check = native_file_hash(keep_full, visual=True)
+                            if keeper_check.get("Hash") != keep_item["sha256"]:
                                 raise ApiError("The selected keeper changed during removal; remaining copies were retained.")
                             full = resolve(rel)
-                            current_hash = sha256_file(full)
-                            current_fingerprint = image_dhash(full)
-                            if (current_hash != item.get("sha256") or current_fingerprint is None
-                                    or f"{current_fingerprint:064x}" != item.get("fingerprint")
+                            current_check = native_file_hash(full, visual=True)
+                            current_hash = current_check.get("Hash")
+                            current_fingerprint = current_check.get("Fingerprint")
+                            if (current_hash != item.get("sha256") or not current_fingerprint
+                                    or current_fingerprint != item.get("fingerprint")
                                     or _hamming(int(keep_item["fingerprint"], 16), int(item["fingerprint"], 16)) > 18):
                                 raise ApiError("Image changed or no longer matches the selected visual duplicate group; it was not deleted.")
                         else:
