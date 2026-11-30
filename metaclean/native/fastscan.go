@@ -21,7 +21,7 @@ import (
 	"syscall"
 )
 
-const version = "1.0.0"
+const version = "2.0.0"
 
 type fileRecord struct {
 	Rel string
@@ -247,6 +247,7 @@ func scan(ctx context.Context, root string, includeHidden bool, visual bool, wor
 	candidateCount := 0
 	for _, count := range sizeCounts { if count > 1 { candidateCount += count } }
 	result.Candidates = candidateCount
+	if candidateCount == 0 && !visual { return result, nil }
 	// Even with no equal-size exact candidates, deep visual mode must still run.
 	if workers < 1 { workers = 1 }
 	if workers > 8 { workers = 8 }
