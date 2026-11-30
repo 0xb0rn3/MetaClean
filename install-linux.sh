@@ -37,19 +37,19 @@ fi
 say "Detecting Linux distribution and installing native tools"
 if command -v apt-get >/dev/null 2>&1; then
   "${SUDO[@]}" apt-get update
-  "${SUDO[@]}" apt-get install -y python3 python3-venv python3-pip ffmpeg libimage-exiftool-perl qpdf
+  "${SUDO[@]}" apt-get install -y python3 python3-venv python3-pip ffmpeg libimage-exiftool-perl qpdf golang-go
   if apt-cache show mat2 >/dev/null 2>&1; then "${SUDO[@]}" apt-get install -y mat2 || true; fi
 elif command -v dnf >/dev/null 2>&1; then
-  "${SUDO[@]}" dnf install -y python3 python3-pip ffmpeg perl-Image-ExifTool qpdf
+  "${SUDO[@]}" dnf install -y python3 python3-pip ffmpeg perl-Image-ExifTool qpdf go go golang
   "${SUDO[@]}" dnf install -y mat2 >/dev/null 2>&1 || true
 elif command -v pacman >/dev/null 2>&1; then
-  "${SUDO[@]}" pacman -Sy --needed --noconfirm python python-pip ffmpeg perl-image-exiftool qpdf
+  "${SUDO[@]}" pacman -Sy --needed --noconfirm python python-pip ffmpeg perl-image-exiftool qpdf go
   "${SUDO[@]}" pacman -S --needed --noconfirm mat2 >/dev/null 2>&1 || true
 elif command -v zypper >/dev/null 2>&1; then
   "${SUDO[@]}" zypper --non-interactive install python3 python3-pip ffmpeg perl-Image-ExifTool qpdf
   "${SUDO[@]}" zypper --non-interactive install mat2 >/dev/null 2>&1 || true
 elif command -v apk >/dev/null 2>&1; then
-  "${SUDO[@]}" apk add python3 py3-pip py3-virtualenv ffmpeg exiftool qpdf
+  "${SUDO[@]}" apk add python3 py3-pip py3-virtualenv ffmpeg exiftool qpdf go
   "${SUDO[@]}" apk add mat2 >/dev/null 2>&1 || true
 elif command -v xbps-install >/dev/null 2>&1; then
   "${SUDO[@]}" xbps-install -Syu python3 python3-pip ffmpeg perl-Image-ExifTool qpdf
@@ -61,6 +61,17 @@ fi
 say "Installing MetaClean into $INSTALL_DIR"
 mkdir -p "$INSTALL_DIR" "$HOME/.local/bin" "$HOME/MetaClean/Files"
 cp -a "$SOURCE_DIR/." "$INSTALL_DIR/"
+mkdir -p "$INSTALL_DIR/bin"
+if command -v go >/dev/null 2>&1; then
+  if (cd "$INSTALL_DIR" && go build -trimpath -ldflags="-s -w" -o "$INSTALL_DIR/bin/metaclean-fast" "$INSTALL_DIR/native/fastscan.go"); then
+    chmod +x "$INSTALL_DIR/bin/metaclean-fast"
+    say "Native Go duplicate scanner built"
+  else
+    say "WARNING: native Go build failed; bounded Python fallback will be used"
+  fi
+else
+  say "WARNING: Go compiler unavailable; bounded Python fallback will be used"
+fi
 python3 -m venv "$INSTALL_DIR/.venv"
 "$INSTALL_DIR/.venv/bin/python" -m pip install --upgrade pip
 "$INSTALL_DIR/.venv/bin/python" -m pip install -r "$INSTALL_DIR/requirements.txt"
