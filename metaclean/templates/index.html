@@ -11,7 +11,7 @@
 :root{
   --bg:#0e1217;--panel:#161c23;--panel2:#1d252e;--text:#e9eef3;--muted:#8e9baa;--line:#27313c;
   --accent:#5b7cff;--accent-ink:#ffffff;--danger:#ff6b6b;--warn:#f5b84b;--ok:#47c98b;
-  --c-ai:#b78bff;--c-location:#4cc3ff;--c-identity:#ff9a55;--c-software:#e3d45c;--c-device:#8fa3b5;--c-social:#55c8ce;--c-other:#3a4653;
+  --c-ai:#b78bff;--c-location:#4cc3ff;--c-identity:#ff9a55;--c-software:#e3d45c;--c-device:#8fa3b5;--c-social:#55c8ce;--c-other:#3a4653;--shadow:0 10px 28px rgba(0,0,0,.16);
   --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
   color-scheme:dark;
 }
@@ -28,7 +28,16 @@
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:calc(110px + env(safe-area-inset-bottom))}
 button,input,select{font:inherit;color:inherit}
-.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(18px);border-bottom:1px solid var(--line);box-shadow:var(--shadow)}
+.brand b{font-size:19px;letter-spacing:.35px}
+.brand small{max-width:min(68vw,680px)}
+main{padding:16px 14px 28px}
+.controls{gap:12px}
+.opts{box-shadow:0 3px 12px rgba(0,0,0,.04)}
+.selects{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:760px){.controls{display:grid;grid-template-columns:1fr 1fr;align-items:start}.controls>#q,.controls>.chips,.controls>.selects{grid-column:1/-1}.controls>.opts{min-width:0}.grid{gap:14px}}
+@media(max-width:420px){.top{padding-left:11px;padding-right:11px}.top .btn{padding:8px 10px;min-height:38px}.brand b{font-size:17px}.selects{grid-template-columns:1fr 1fr}}
+
 .brand{display:flex;flex-direction:column;min-width:0}
 .brand b{font-size:18px;font-weight:700;letter-spacing:.2px}
 .brand small{color:var(--muted);font-family:var(--mono);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -65,7 +74,13 @@ select{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);b
 .empty{padding:36px 14px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:14px}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 @media (min-width:600px){.grid{grid-template-columns:repeat(auto-fill,minmax(176px,1fr))}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;cursor:pointer;min-width:0;box-shadow:0 3px 14px rgba(0,0,0,.05);transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+.card:active{transform:scale(.99)}
+@media(hover:hover){.card:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 55%,var(--line));box-shadow:var(--shadow)}}
+.info{padding:10px 11px 12px}
+.nm{font-size:13.5px}
+.badge-row{display:flex;gap:6px;flex-wrap:wrap}
+
 .card.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
 .thumb{position:relative;aspect-ratio:1/1;background:var(--panel2);display:flex;align-items:center;justify-content:center;overflow:hidden}
 .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -89,7 +104,7 @@ select{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);b
 .track i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .4s}
 .track.indet i{width:35%;animation:slide 1.3s ease-in-out infinite alternate}
 @keyframes slide{from{transform:translateX(0)}to{transform:translateX(185%)}}
-@media (prefers-reduced-motion:reduce){.track.indet i{animation:none;width:100%;opacity:.5}.track i{transition:none}}
+@media (prefers-reduced-motion:reduce){.track.indet i{animation:none;width:100%;opacity:.5}.track i{transition:none}.card{transition:none}}
 .jt{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jmsg{font-size:13px;margin-top:4px}
 .job details{margin-top:8px}
@@ -102,7 +117,13 @@ select{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);b
 .leftover{color:var(--warn);font-style:normal;display:block}.clear{color:var(--ok);font-style:normal;display:block}
 .duplicate-results{grid-column:1/-1;display:flex;flex-direction:column;gap:9px}
 .duplicate-summary{font-size:13px;color:var(--muted);padding:8px 0}
-.duplicate-group{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--panel2);min-width:0}
+.duplicate-group{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--panel2);min-width:0;box-shadow:0 2px 10px rgba(0,0,0,.04)}
+.duplicate-group.visual{border-left:4px solid var(--warn)}
+.duplicate-group.exact{border-left:4px solid var(--ok)}
+.duplicate-kind{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);margin:0 0 5px}
+.duplicate-file b{font-weight:650}
+.duplicate-file .keeper-tip{color:var(--ok);font-weight:650}
+
 .duplicate-group>div:first-child{font-weight:650;font-size:13px;margin-bottom:8px}
 .duplicate-files{display:flex;flex-direction:column;gap:7px}
 .duplicate-file{display:flex;align-items:flex-start;gap:8px;font-size:13px;min-width:0}
@@ -176,6 +197,8 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
       </label>
       <label class="f">Sort by
         <select id="sort">
+          <option value="smart:asc">Recommended cleaning order</option>
+          <option value="type:asc">Group by file type</option>
           <option value="date:desc">Newest first</option>
           <option value="date:asc">Oldest first</option>
           <option value="size:desc">Largest first</option>
@@ -198,23 +221,25 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
         </label>
         <label class="f">Output
           <select id="optMode">
-            <option value="copy">Save a .cleaned copy</option>
-            <option value="replace">Replace the original</option>
+            <option value="replace">Clean and replace original (recommended)</option>
+            <option value="copy">Save a separate .cleaned copy</option>
           </select>
         </label>
         <label class="chk"><input type="checkbox" id="optNotify"> Send a notification when a cleaning job finishes</label>
         <label class="chk"><input type="checkbox" id="optHidden"> Include hidden folders when scanning</label>
         <label class="chk"><input type="checkbox" id="optMonitor"> Automatically clean new downloads (while MetaClean is running)</label>
-        <label class="chk"><input type="checkbox" id="optDeleteOriginal"> Delete original after successful cleanup (copy mode only)</label>
+        <label class="chk"><input type="checkbox" id="optDeleteOriginal"> Delete source after a verified separate copy (copy mode only)</label>
       </div>
       <p class="hint" id="engineHint"></p>
-      <p class="hint">For JPEGs containing a valid Meta FBMD identifier, MetaClean also removes only the FBMD record bytes from the source JPEG after the cleaned copy is created. The photo data and unrelated IPTC records are kept. This is a targeted change to the original file, separate from the option below.</p>
-      <p class="hint">When enabled, the original file is deleted only after a cleaned copy has been created successfully. This cannot guarantee secure erasure on flash storage.</p>
+      <p class="hint">Replace mode stages the output, verifies it, creates a recovery backup, then atomically replaces the original at the same path. If verification fails or the source changes during processing, the original is left untouched. The backup ends in <code>.metaclean.bak</code>.</p>
+      <p class="hint">For JPEGs containing valid Meta FBMD identifiers, the dedicated scrubber clears only those identifier bytes while preserving image data and unrelated IPTC records.</p>
+      <p class="hint">Separate-copy mode is non-destructive by default. The optional delete-original switch is disabled unless you explicitly enable it, and only deletes after a clean verification succeeds. Ordinary deletion is not secure erasure.</p>
     </details>
     <details class="opts" id="duplicateOptions">
       <summary>Find and remove duplicate files</summary>
       <div class="optgrid">
-        <p class="hint">Finds exact byte-for-byte duplicates across the accessible storage folder using SHA-256. File names do not need to match. The scan does not change files; you choose which copy to keep before removal.</p>
+        <p class="hint">Fast mode finds byte-identical files with streaming SHA-256 and the native Go worker engine when installed. Different names and folders do not matter. Optional visual matching uses FFmpeg perceptual fingerprints to find recompressed, resized or re-encoded photos; it is slower and may include similar-looking frames, so inspect every group before removal.</p>
+        <label class="chk"><input type="checkbox" id="optVisualDupes"> Deep scan: include visually similar photos (slower)</label>
         <button class="btn primary" id="btnDuplicates" type="button">Scan for duplicates</button>
         <div id="duplicateResults" class="duplicate-results" hidden>
           <div class="duplicate-summary" id="duplicateSummary"></div>
@@ -311,12 +336,12 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
     both: 'Use ExifTool plus another available cleaner where the format supports it.'
   };
 
-  const prefs = Object.assign({ engine: 'auto', mode: 'copy', notify: true, hidden: false, deleteOriginal: false }, (() => {
-    try { return JSON.parse(localStorage.getItem('mc-prefs') || '{}'); } catch (_) { return {}; }
-  })());
+  const savedPrefs = (() => { try { return JSON.parse(localStorage.getItem('mc-prefs') || '{}'); } catch (_) { return {}; } })();
+  const prefs = Object.assign({ engine: 'auto', mode: 'replace', notify: true, hidden: false, deleteOriginal: false, visualDupes: false }, savedPrefs);
+  if (!savedPrefs.schemaVersion || savedPrefs.schemaVersion < 2) { prefs.mode = 'replace'; prefs.schemaVersion = 2; }
   const savePrefs = () => { try { localStorage.setItem('mc-prefs', JSON.stringify(prefs)); } catch (_) { /* storage unavailable */ } };
 
-  const S = { type: 'all', q: '', filter: 'all', sort: 'date', order: 'desc', items: [], total: 0, totalSize: 0, counts: {}, loading: false, done: false, pending: false, sel: new Map(), scannedAt: null };
+  const S = { type: 'all', q: '', filter: 'all', sort: 'smart', order: 'asc', items: [], total: 0, totalSize: 0, counts: {}, loading: false, done: false, pending: false, sel: new Map(), scannedAt: null };
   let status = null, lastJobs = [], autoScanned = false, curMeta = null, curTags = [], jobsKey = '', serverBanners = [];
   const seen = new Map(), dismissed = new Set(), openJobs = new Set(), clientBanners = new Map();
   let duplicateJobId = '', duplicateDeleteJobId = '', duplicateOffset = 0, duplicateTotal = 0, duplicateFilesTotal = 0;
@@ -390,7 +415,11 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
       status = await api('/api/status');
       serverBanners = status.banners;
       setClientBanner('net', 'error', '');
-      $('#root').textContent = status.root;
+      const perf = status.performance || {};
+      const native = perf.native || {};
+      $('#root').textContent = status.root + ' · ' +
+        (native.available ? 'Go accelerator ' + (native.version || '') : 'Python fallback') +
+        ' · ' + (perf.clean_workers || 1) + ' cleaning workers';
       if (status.platform && status.platform.termux) {
         $('#optEngine option[value="mat2"]').hidden = true;
         if (prefs.engine === 'mat2') { prefs.engine = 'auto'; savePrefs(); $('#optEngine').value = 'auto'; }
@@ -535,7 +564,14 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
     if (prefs.mode === 'replace') {
       const r = await confirmDlg({
         title: 'Replace originals', ok: 'Clean and replace', danger: true,
-        body: '<p>' + rels.length.toLocaleString() + ' file' + (rels.length === 1 ? '' : 's') + ' will be overwritten with the cleaned version. The originals are not kept.</p>'
+        body: '<p>' + rels.length.toLocaleString() + ' source file(s) will be replaced at their existing paths after verification. A recovery backup ending in <code>.metaclean.bak</code> will be retained.</p>'
+      });
+      if (!r.ok) return;
+    }
+    if (prefs.mode === 'replace') {
+      const r = await confirmDlg({
+        title: 'Clean and replace originals?', ok: 'Verify and replace', danger: true,
+        body: '<p>' + rels.length.toLocaleString() + ' source file(s) will be replaced at their existing paths only after the cleaned output passes verification. A recovery backup ending in <code>.metaclean.bak</code> will be retained. If verification fails, the source remains unchanged.</p>'
       });
       if (!r.ok) return;
     }
@@ -627,16 +663,19 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
   /* ------------------------------------------------------------ jobs */
   async function startRunAll() {
     let prompt = 'Run a full scan and clean every supported original file in storage?';
-    if (prefs.deleteOriginal && prefs.mode === 'copy') {
+    if (prefs.mode === 'replace') {
+      prompt += ' Each original path will be replaced only after the staged output passes verification; a .metaclean.bak recovery copy will be retained. Files that fail verification will remain unchanged.';
+    } else if (prefs.deleteOriginal && prefs.mode === 'copy') {
       prompt += ' A cleaned copy will be created first, then each original will be deleted only when its own cleanup succeeds.';
     } else {
-      prompt += ' Originals will be preserved; cleaned copies will be created beside them.';
+      prompt += ' Separate .cleaned copies will be created beside originals; source files will be retained.';
     }
     if (!confirm(prompt)) return;
     try {
       const d = await api('/api/run-all', {
         include_hidden: true,
         notify: prefs.notify,
+        mode: prefs.mode,
         delete_original: prefs.deleteOriginal && prefs.mode === 'copy'
       });
       toast('Full storage cleaning started');
@@ -654,7 +693,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
 
   async function startDuplicateScan() {
     try {
-      const d = await api('/api/duplicates', { include_hidden: prefs.hidden, notify: prefs.notify });
+      const d = await api('/api/duplicates', { include_hidden: prefs.hidden, notify: prefs.notify, visual: !!prefs.visualDupes });
       duplicateJobId = d.job_id;
       duplicateDeleteJobId = '';
       duplicateRemovalSubmitted = false;
@@ -665,7 +704,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
       duplicateGroups = [];
       duplicateKeepers = new Map();
       $('#duplicateResults').hidden = false;
-      $('#duplicateSummary').textContent = 'Scanning files and comparing exact file hashes…';
+      $('#duplicateSummary').textContent = prefs.visualDupes ? 'Native exact hashing + deep visual photo matching…' : 'Fast exact duplicate scan…';
       $('#duplicateGroups').innerHTML = '';
       $('#btnRemoveDuplicates').disabled = true;
       toast(d.reused ? 'Duplicate scan already running' : 'Duplicate scan started');
@@ -704,9 +743,11 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
       duplicateFilesTotal.toLocaleString() + ' files · ' + fmtSize(duplicateWastedBytes) +
       ' potentially reclaimable by keeping one file in each group.';
     $('#duplicateGroups').innerHTML = duplicateGroups.map((group, index) => {
-      const heading = 'Group ' + (duplicateOffset + index + 1) + ' · ' +
-        group.copies + ' identical copies · ' + fmtSize(group.size) + ' each · ' +
-        fmtSize(group.wasted_bytes) + ' extra';
+      const isVisual = group.match_type === 'visual';
+      const kindLabel = isVisual ? 'Visually similar · ' + (group.similarity || '—') + '% fingerprint similarity' : 'Exact byte-for-byte matches';
+      const heading = kindLabel + ' · ' + group.copies + ' files · ' +
+        fmtSize(group.size) + (isVisual ? ' largest file' : ' each') + ' · ' +
+        fmtSize(group.wasted_bytes) + ' possible reclaim';
       const files = group.files.map((file) => {
         const chosen = duplicateKeepers.get(group.hash) === file.rel;
         return '<label class="duplicate-file"><input type="radio" name="keep-' + group.hash +
@@ -714,8 +755,9 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
           (chosen ? ' checked' : '') + '><span>Keep this copy: <b>' + esc(file.name) +
           '</b><small>' + esc(file.rel) + '</small></span></label>';
       }).join('');
-      return '<section class="duplicate-group"><div>' + esc(heading) +
-        '</div><div class="duplicate-files">' + files + '</div></section>';
+      return '<section class="duplicate-group ' + (isVisual ? 'visual' : 'exact') + '"><div class="duplicate-kind">' +
+        (isVisual ? 'Visual candidate — inspect before removal' : 'Exact duplicate') +
+        '</div><div>' + esc(heading) + '</div><div class="duplicate-files">' + files + '</div></section>';
     }).join('');
     const first = duplicateOffset + 1;
     const last = duplicateOffset + duplicateGroups.length;
@@ -730,8 +772,10 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
     if (!duplicateJobId || !duplicateGroups.length) return;
     const count = duplicateGroups.reduce((sum, group) => sum + group.copies - 1, 0);
     const size = duplicateGroups.reduce((sum, group) => sum + group.wasted_bytes, 0);
-    if (!confirm('Delete ' + count + ' duplicate copies from the ' + duplicateGroups.length +
-      ' groups currently displayed? One selected copy per group will be kept. Up to ' +
+    const hasVisual = duplicateGroups.some((group) => group.match_type === 'visual');
+    if (!confirm('Delete ' + count + ' extra copies from the ' + duplicateGroups.length +
+      ' groups currently displayed? One selected copy per group will be kept.' +
+      (hasVisual ? ' Some groups are visual-similarity candidates, not byte-identical files. Check the previews and paths carefully.' : '') + ' Up to ' +
       fmtSize(size) + ' may be reclaimed. This is normal deletion, not secure erasure.')) return;
     const keepers = duplicateGroups.map((group) => ({
       hash: group.hash,
@@ -772,7 +816,10 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
     const pct = (j.kind === 'scan' || j.kind === 'duplicate-scan') ? (fin ? 100 : (j.total ? Math.round(j.done / j.total * 100) : 0)) : (j.total ? Math.round(j.done / j.total * 100) : 0);
     let line;
     if (j.kind === 'scan') line = j.found.toLocaleString() + ' files found in ' + j.folders.toLocaleString() + ' folders' + (j.skipped_dirs ? ', ' + j.skipped_dirs + ' unreadable' : '');
-    else if (j.kind === 'duplicate-scan') line = j.found.toLocaleString() + ' files discovered · ' + j.done.toLocaleString() + ' of ' + j.total.toLocaleString() + ' same-size candidates hashed' + (j.current ? ', ' + j.current.split('/').pop() : '');
+    else if (j.kind === 'duplicate-scan') line = j.found.toLocaleString() + ' files indexed · ' +
+      j.done.toLocaleString() + ' of ' + j.total.toLocaleString() + ' same-size candidates hashed' +
+      (j.visual_total ? ' · visual fingerprints ' + (j.visual_done || 0) + '/' + j.visual_total : '') +
+      (j.current ? ', ' + j.current.split('/').pop() : '');
     else line = j.done + ' of ' + j.total + (j.failed ? ', ' + j.failed + ' failed' : '') + (j.current ? ', ' + j.current.split('/').pop() : '');
     let act = '';
     if (!fin) act = '<button class="btn ghost small" data-cancel="' + j.id + '" type="button">Cancel</button>';
@@ -886,6 +933,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
     $('#optHidden').checked = !!prefs.hidden;
     $('#optMonitor').checked = !!prefs.monitor;
     $('#optDeleteOriginal').checked = !!prefs.deleteOriginal;
+    $('#optVisualDupes').checked = !!prefs.visualDupes;
     $('#optDeleteOriginal').disabled = prefs.mode === 'replace';
     const hint = () => { $('#engineHint').textContent = HINTS[prefs.engine] || ''; };
     hint();
@@ -897,6 +945,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
       savePrefs();
     });
     $('#optDeleteOriginal').addEventListener('change', (e) => { prefs.deleteOriginal = e.target.checked; savePrefs(); });
+    $('#optVisualDupes').addEventListener('change', (e) => { prefs.visualDupes = e.target.checked; savePrefs(); });
     $('#btnHost').addEventListener('click', async () => {
       const enable = !(status && status.host && status.host.enabled);
       try {
