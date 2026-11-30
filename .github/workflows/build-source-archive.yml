@@ -71,6 +71,8 @@ jobs:
           assert "for package in python python-pip ffmpeg exiftool golang qpdf termux-tools;" in termux
           assert 'python -m pip install --no-cache-dir -r requirements.txt' in termux
           assert 'tail -n 35 "$PIP_LOG"' in termux
+          app_source = Path("metaclean/app.py").read_text()
+          assert 'MONITOR_CONFIG = os.path.join(DATA_DIR, "monitor.json")' in app_source
           termux_run = Path("metaclean/run.sh").read_text()
           assert "READY=0" in termux_run and "urlopen" in termux_run
           assert "Recent server log:" in termux_run
