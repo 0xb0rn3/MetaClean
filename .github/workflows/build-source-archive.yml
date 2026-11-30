@@ -68,7 +68,12 @@ jobs:
           assert "raw.githubusercontent.com" not in windows_updater
           assert "update.ps1" in Path("install.ps1").read_text()
           assert 'Join-Path $BinDir "metaclean-update.ps1"' in Path("install.ps1").read_text()
-          assert "for package in python ffmpeg exiftool golang qpdf termux-tools;" in termux
+          assert "for package in python python-pip ffmpeg exiftool golang qpdf termux-tools;" in termux
+          assert 'python -m pip install --no-cache-dir -r requirements.txt' in termux
+          assert 'tail -n 35 "$PIP_LOG"' in termux
+          termux_run = Path("metaclean/run.sh").read_text()
+          assert "READY=0" in termux_run and "urlopen" in termux_run
+          assert "Recent server log:" in termux_run
           assert 'pkg install -y termux-api' in termux
           assert "for tool in python ffmpeg ffprobe exiftool go qpdf;" in termux
           assert "pkg install golang" in termux
