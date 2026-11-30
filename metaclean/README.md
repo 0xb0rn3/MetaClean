@@ -105,16 +105,15 @@ Coverage is limited to structurally valid FBMD records in JPEG APP13/Photoshop/I
 The cleaning options include **Delete original after successful cleanup**. It is off by default and applies only to separate-copy mode for manually selected cleaning and **RUN ALL**. MetaClean writes and verifies a separate copy before deleting a source. It is unavailable in replace mode because replacement already updates the original path. This is normal file deletion, not secure erasure.
 ## Updating
 
-For Git clone installations:
+Run the installed updater:
 
 ```bash
-cd ~/MetaClean
-git pull
-cd metaclean
-bash setup.sh
+metaclean-update
 ```
 
-For curl or ZIP installations, extract the latest project files again and rerun `bash setup.sh` from the updated project directory.
+The updater downloads the complete current `main` branch archive from GitHub's codeload endpoint, extracts it into a temporary directory, validates the application files, and runs the newest `metaclean/setup.sh`. It does not depend on individual raw-file URLs. Therefore, an old installation can still update if a raw file was deleted or renamed, and its installed updater remains available even if the updater source file is later removed from the repository. If the archive is incomplete or the download fails, the current installed application is left in place. The update rebuilds the native Go scanner and refreshes application dependencies; it does not remove user media or `.metaclean.bak` recovery files.
+
+`metaclean-setup` remains as a compatibility alias for `metaclean-update`. Git users may still use `git pull` for source development, but the installed updater is the recommended way to refresh the running installation.
 
 ## Smarter file discovery
 
