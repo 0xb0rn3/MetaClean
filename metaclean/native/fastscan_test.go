@@ -50,6 +50,39 @@ func TestScanReturnsImageInventoryOnlyWhenRequested(t *testing.T) {
 	if len(with.Images) != 1 { t.Fatalf("images with visual mode = %d, want 1", len(with.Images)) }
 }
 
+func TestVisualClustersDoNotMergeTransitiveChains(t *testing.T) {
+	// A is close to B, B is close to C, but C is outside the threshold from A.
+	// The algorithm must keep C out of A's representative group.
+	values := [][4]uint64{
+		{0, 0, 0, 0},
+		{(1 << 18) - 1, 0, 0, 0},
+		{(1 << 36) - 1, 0, 0, 0},
+	}
+	valid := make([]visualResult, len(values))
+	for i, value := range values {
+		valid[i] = visualResult{
+			index: i,
+			value: value,
+			file: visualFile{
+				Rel: string(rune('a' + i)) + ".jpg",
+				Size: int64(300 - i*50),
+				MTimeNS: int64(300 - i*50),
+				SHA256: string(rune('A' + i)),
+			},
+		}
+	}
+	clusters, _ := visualClusters(valid, 18)
+	if len(clusters) != 2 {
+		t.Fatalf("cluster count = %d, want 2", len(clusters))
+	}
+	if got := len(clusters[0]); got != 2 {
+		t.Fatalf("representative A group size = %d, want 2", got)
+	}
+	if got := len(clusters[2]); got != 1 {
+		t.Fatalf("C representative group size = %d, want 1", got)
+	}
+}
+
 func TestVisualFingerprintHammingAndBKTree(t *testing.T) {
     base := [4]uint64{0x1234, 0x5678, 0x9abc, 0xdef0}
     near := base
