@@ -78,13 +78,13 @@ Choose **Save a separate .cleaned copy** to preserve the source path. The option
 
 ## Intelligent duplicate detection
 
-The required Go scanner performs bounded parallel SHA-256 hashing for exact duplicates and 256-bit FFmpeg-based image fingerprinting for optional visual candidates. It groups files regardless of names or folders, excludes known cache/temp clutter, and does not count hard links as extra physical copies. Python is not a scan/hash fallback. The suggested keeper favours larger and newer candidates; file size is only a quality heuristic.
+The required Go scanner performs bounded parallel SHA-256 hashing for exact duplicates and 256-bit FFmpeg-based image fingerprinting for optional visual candidates. It groups files regardless of names or folders, excludes known cache/temp clutter, and does not count hard links as extra physical copies. Its visual inventory retains a bounded top-K set of image records instead of keeping every image in memory; raw image pixels are never retained. Python is not a scan/hash fallback. The suggested keeper favours larger and newer candidates; file size is only a quality heuristic.
 
 Enable **Deep scan: include visually similar photos** to use FFmpeg-based 256-bit image difference hashes. This can find many resized, recompressed or re-encoded still photos that do not have identical bytes. Visual groups are anchored to one representative rather than merged through transitive matches. The scan is capped by `MCLEAN_VISUAL_LIMIT` (default 5000 photos); it is slower than exact scanning and may produce false positives. It does not compare video clips. Inspect the paths and previews before confirming removal. Both file SHA-256 and the visual fingerprint are rechecked immediately before removal.
 
 ## Smart sorting and worker settings
 
-The recommended dashboard order places supported originals needing cleanup first, then sorts by descending file size and newer modification time. Other sorts group by media type, date, size and filename. Duplicate groups are ordered by reclaimable space; keeper suggestions favour larger and newer copies.
+The recommended dashboard order prioritises supported originals with no cleaned twin, then originals that already have a `.cleaned` twin, then cleaned artifacts, and finally view-only items. Within each group it uses descending file size, recency, and a stable name/path tie-breaker. Other sorts group by media type, date, size and filename. Duplicate groups are ordered by reclaimable space; keeper suggestions favour larger and newer copies.
 
 | Variable | Default | Use |
 |---|---:|---|
