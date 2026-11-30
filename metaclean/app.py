@@ -7,6 +7,7 @@ import hmac
 import ipaddress
 import json
 import mimetypes
+import mmap
 import os
 import platform
 import re
@@ -53,8 +54,9 @@ MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
 CLEAN_MARK = ".cleaned"
 ENGINES = ("auto", "mat2", "exiftool", "both")
 MODES = ("copy", "replace")
-CATEGORIES = ("ai", "location", "identity", "software", "device", "other")
-FLAGGED = ("ai", "location", "identity", "software")
+CATEGORIES = ("ai", "location", "identity", "software", "device", "social", "other")
+FLAGGED = ("ai", "location", "identity", "software", "social")
+FBMD_EXTENSIONS = {".jpg", ".jpeg"}
 
 TYPES = {
     "image": {".jpg", ".jpeg", ".png", ".webp", ".heic"},
@@ -309,6 +311,8 @@ def send_notification(title, content, job_id):
 
 # ---------------------------------------------------------------- metadata inspection
 
+FBMD_RE = re.compile(r"FBMD[0-9A-Fa-f]{6,}")
+
 NAME_AI = re.compile(
     r"c2pa|jumbf|claim|manifest|digitalsource|aigenerat|prompt|^parameters$|sd-?metadata|"
     r"comfy|invokeai|generationdata|credentials",
@@ -347,6 +351,8 @@ C2PA_GROUP = re.compile(r"c2pa|jumbf", re.I)
 def classify(group, name, value):
     if group.upper().startswith("ICC"):
         return "other"
+    if FBMD_RE.search(str(value)[:4000]) or "fbmd" in name.lower():
+        return "social"
     if NAME_AI.search(name) or GROUP_AI.search(group) or VALUE_AI.search(value[:4000]):
         return "ai"
     if LOCATION_RE.search(name):
@@ -442,7 +448,161 @@ def verify(path, T):
         tags = collect_tags(exif_rows(path))
     except ToolError:
         return None
-    return [f"{t['group']}:{t['name']}" for t in tags if t["category"] in FLAGGED]
+    residual = [f"{t['group']}:{t['name']}" for t in tags if t["category"] in FLAGGED]
+    ext = os.path.splitext(path)[1].lower()
+    if ext in FBMD_EXTENSIONS and find_fbmd_ranges_in_file(path):
+        residual.append("IPTC:Meta FBMD identifier")
+    return residual
+
+
+
+# ---------------------------------------------------------------- Meta FBMD IPTC scrubber
+
+_PHOTOSHOP_APP13 = b"Photoshop 3.0\\x00"
+_PHOTOSHOP_APP13_LEN = 14
+_8BIM = b"8BIM"
+_IPTC_RESOURCE_ID = 0x0404
+_FBMD_MAGIC = b"FBMD"
+_HEX_BYTES = frozenset(b"0123456789abcdefABCDEF")
+
+
+def _fbmd_records_in_iptc(iptc):
+    """Return valid FBMD record ranges inside one Photoshop IPTC resource."""
+    ranges = []
+    search_from = 0
+    while True:
+        offset = iptc.find(_FBMD_MAGIC, search_from)
+        if offset < 0:
+            break
+        search_from = offset + len(_FBMD_MAGIC)
+        header_end = offset + 10
+        if header_end > len(iptc):
+            continue
+        type_bytes = iptc[offset + 4:offset + 6]
+        count_bytes = iptc[offset + 6:offset + 10]
+        if any(byte not in _HEX_BYTES for byte in type_bytes + count_bytes):
+            continue
+        field_count = int(count_bytes, 16)
+        record_size = 10 + (field_count + 1) * 8
+        end = offset + record_size
+        if end > len(iptc):
+            continue
+        # FBMD payload words are fixed-width ASCII hexadecimal values.
+        if any(byte not in _HEX_BYTES for byte in iptc[header_end:end]):
+            continue
+        ranges.append((offset, end))
+        search_from = end
+    return ranges
+
+
+def find_fbmd_ranges_in_jpeg(data):
+    """Locate valid FBMD records inside JPEG APP13 -> Photoshop IRB -> IPTC blocks.
+
+    The file is not decoded or re-encoded. Returned offsets point only to the
+    FBMD identifier payload, not to surrounding JPEG, Photoshop, or IPTC data.
+    """
+    found = []
+    cursor = 0
+    data_size = len(data)
+    while True:
+        marker = data.find(b"\\xff\\xed", cursor)
+        if marker < 0:
+            break
+        cursor = marker + 2
+        if marker + 4 > data_size:
+            continue
+        segment_length = int.from_bytes(data[marker + 2:marker + 4], "big")
+        if segment_length < 2:
+            continue
+        payload_start = marker + 4
+        payload_length = segment_length - 2
+        payload_end = payload_start + payload_length
+        if payload_end > data_size or payload_length < _PHOTOSHOP_APP13_LEN:
+            continue
+        payload = data[payload_start:payload_end]
+        if payload[:_PHOTOSHOP_APP13_LEN] != _PHOTOSHOP_APP13:
+            continue
+
+        pos = _PHOTOSHOP_APP13_LEN
+        while pos + 6 <= len(payload):
+            if payload[pos:pos + 4] != _8BIM:
+                break
+            resource_id = int.from_bytes(payload[pos + 4:pos + 6], "big")
+            pos += 6
+            if pos >= len(payload):
+                break
+
+            name_length = payload[pos]
+            name_field_size = 1 + name_length
+            if name_field_size % 2:
+                name_field_size += 1
+            if pos + name_field_size > len(payload):
+                break
+            pos += name_field_size
+            if pos + 4 > len(payload):
+                break
+
+            resource_length = int.from_bytes(payload[pos:pos + 4], "big")
+            pos += 4
+            resource_start = pos
+            resource_end = resource_start + resource_length
+            if resource_end > len(payload):
+                break
+
+            if resource_id == _IPTC_RESOURCE_ID:
+                iptc = payload[resource_start:resource_end]
+                for start, end in _fbmd_records_in_iptc(iptc):
+                    found.append((
+                        payload_start + resource_start + start,
+                        payload_start + resource_start + end,
+                    ))
+
+            padded_end = resource_end + (resource_length % 2)
+            if padded_end > len(payload):
+                break
+            pos = padded_end
+    return found
+
+
+def find_fbmd_ranges_in_file(path):
+    """Read-only FBMD scan for JPEG files using a memory map."""
+    try:
+        with open(path, "rb") as handle:
+            if os.fstat(handle.fileno()).st_size == 0:
+                return []
+            with mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                return find_fbmd_ranges_in_jpeg(data)
+    except (OSError, ValueError):
+        return []
+
+
+def step_fbmd(cur, work, ext, ftype, idx, notes):
+    """Blank only valid FBMD record bytes, preserving image data and other IPTC resources."""
+    if ext not in FBMD_EXTENSIONS:
+        return cur
+    out = _out(work, idx, ext)
+    shutil.copyfile(cur, out)
+    try:
+        with open(out, "r+b") as handle:
+            if os.fstat(handle.fileno()).st_size == 0:
+                raise ToolError("FBMD scrubber received an empty JPEG.")
+            with mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_WRITE) as data:
+                ranges = find_fbmd_ranges_in_jpeg(data)
+                for start, end in ranges:
+                    data[start:end] = b"\\x00" * (end - start)
+                if ranges:
+                    data.flush()
+    except (OSError, ValueError) as exc:
+        raise ToolError("Could not safely process JPEG FBMD metadata: " + str(exc))
+    remaining = find_fbmd_ranges_in_file(out)
+    if remaining:
+        raise ToolError("A Meta FBMD identifier remains after the JPEG scrubber; the cleaned copy was not accepted.")
+    if ranges:
+        notes.append(
+            f"Removed {len(ranges)} Meta FBMD identifier record(s) from JPEG IPTC Special Instructions. "
+            "The JPEG image data and unrelated IPTC resources were preserved."
+        )
+    return out
 
 
 # ---------------------------------------------------------------- cleaning steps
@@ -580,6 +740,7 @@ def step_ooxml(cur, work, ext, ftype, idx, notes):
 
 
 STEPS = {
+    "fbmd": step_fbmd,
     "exiftool": step_exiftool,
     "mat2": step_mat2,
     "ffmpeg": step_ffmpeg,
@@ -593,22 +754,28 @@ def plan_for(ftype, ext, engine, T):
         return T.get(name, {}).get("available", False)
 
     if engine == "mat2":
-        return ["mat2"]
-    if engine == "exiftool":
-        return ["exiftool", "qpdf"] if ext == ".pdf" else ["exiftool"]
-    if ftype == "image":
+        plan = ["mat2"]
+    elif engine == "exiftool":
+        plan = ["exiftool", "qpdf"] if ext == ".pdf" else ["exiftool"]
+    elif ftype == "image":
         plan = ["exiftool"] if have("exiftool") else ["mat2"]
         if engine == "both" and plan == ["exiftool"] and ext != ".heic" and have("mat2"):
             plan.append("mat2")
-        return plan
-    if ftype in ("video", "audio"):
+    elif ftype in ("video", "audio"):
         plan = ["mat2"] if have("mat2") else ["ffmpeg"]
         if ext in EXIF_WRITE and have("exiftool") and (engine == "both" or plan == ["ffmpeg"]):
             plan.append("exiftool")
-        return plan
-    if have("mat2"):
-        return ["mat2"]
-    return ["exiftool", "qpdf"] if ext == ".pdf" else ["ooxml"]
+    elif have("mat2"):
+        plan = ["mat2"]
+    else:
+        plan = ["exiftool", "qpdf"] if ext == ".pdf" else ["ooxml"]
+
+    # FBMD is a JPEG-specific IPTC identifier. Run the focused scrubber after
+    # the selected general cleaner so it is covered by Auto, ExifTool, MAT2,
+    # and Both modes on every supported platform.
+    if ext in FBMD_EXTENSIONS:
+        plan.append("fbmd")
+    return plan
 
 
 def check_plan(plan, ext, T):
@@ -1720,7 +1887,22 @@ def api_metadata():
             streams = probe_streams(full)
         except ToolError as exc:
             notes.append(str(exc))
+    fbmd_ranges = find_fbmd_ranges_in_file(full) if ext in FBMD_EXTENSIONS else []
     tags = collect_tags(rows)
+    if fbmd_ranges and not any(
+        tag["category"] == "social" and FBMD_RE.search(tag["value"])
+        for tag in tags
+    ):
+        tags.append({
+            "group": "IPTC",
+            "name": "Special Instructions (Meta FBMD)",
+            "value": (
+                f"Meta FBMD identifier detected in JPEG APP13/IPTC data "
+                f"({len(fbmd_ranges)} valid record(s)); value not expanded."
+            ),
+            "truncated": False,
+            "category": "social",
+        })
     summary = {cat: 0 for cat in CATEGORIES}
     for tag in tags:
         summary[tag["category"]] += 1
@@ -1737,6 +1919,7 @@ def api_metadata():
         streams=streams,
         hidden_streams=sum(1 for s in streams if s["hidden"]),
         notes=notes,
+        fbmd={"present": bool(fbmd_ranges), "count": len(fbmd_ranges)},
     )
 
 
