@@ -92,10 +92,18 @@ for _ext, _mime in {
 app = Flask(__name__)
 app.json.sort_keys = False
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
-MAX_WORKERS = max(1, min(8, int(os.environ.get("MCLEAN_WORKERS", min(4, max(2, os.cpu_count() or 2))))))
-HASH_WORKERS = max(1, min(8, int(os.environ.get("MCLEAN_HASH_WORKERS", MAX_WORKERS))))
-CLEAN_WORKERS = max(1, min(6, int(os.environ.get("MCLEAN_CLEAN_WORKERS", min(4, MAX_WORKERS)))))
-VISUAL_SCAN_LIMIT = max(100, min(20000, int(os.environ.get("MCLEAN_VISUAL_LIMIT", "5000"))))
+def _bounded_env_int(name, default, low, high):
+    try:
+        value = int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        value = default
+    return max(low, min(high, value))
+
+
+MAX_WORKERS = _bounded_env_int("MCLEAN_WORKERS", min(4, max(2, os.cpu_count() or 2)), 1, 8)
+HASH_WORKERS = _bounded_env_int("MCLEAN_HASH_WORKERS", MAX_WORKERS, 1, 8)
+CLEAN_WORKERS = _bounded_env_int("MCLEAN_CLEAN_WORKERS", min(4, MAX_WORKERS), 1, 6)
+VISUAL_SCAN_LIMIT = _bounded_env_int("MCLEAN_VISUAL_LIMIT", 5000, 100, 20000)
 POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="job")
 CLEAN_LOCK = threading.Lock()
 HOSTING = {"enabled": False, "token": "", "wake_lock": None}
