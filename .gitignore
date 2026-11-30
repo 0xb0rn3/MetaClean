@@ -13,3 +13,6 @@ venv/
 # User files and generated cleaning output
 *.cleaned.*
 *.metaclean.bak
+
+# Locally compiled native accelerator
+metaclean/bin/
