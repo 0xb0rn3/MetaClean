@@ -109,13 +109,12 @@ try {
     }
     if (($env:Path -split ";") -notcontains $BinDir) { $env:Path = "$env:Path;$BinDir" }
 
-    Write-Step "Checking installed native tools"
+    Write-Step "Verifying all required native tools"
     foreach ($Tool in @("exiftool", "ffmpeg", "qpdf")) {
-        if (Get-Command $Tool -ErrorAction SilentlyContinue) {
-            Write-Host "  $Tool : available" -ForegroundColor Green
-        } else {
-            Write-Warning "  $Tool is not currently in PATH. Restart PowerShell after winget finishes, or add its install folder to PATH."
+        if (-not (Get-Command $Tool -ErrorAction SilentlyContinue)) {
+            throw "Required tool $Tool is unavailable after installation. Check winget output and PATH, then rerun install.ps1."
         }
+        Write-Host "  $Tool : available" -ForegroundColor Green
     }
 
     Write-Host ([Environment]::NewLine + "MetaClean is installed.") -ForegroundColor Green
