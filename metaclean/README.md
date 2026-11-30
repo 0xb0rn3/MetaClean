@@ -102,7 +102,7 @@ Coverage is limited to structurally valid FBMD records in JPEG APP13/Photoshop/I
 
 ## Delete original after successful cleanup
 
-The cleaning options include **Delete original after successful cleanup**. It is off by default and applies to manually selected cleaning and **RUN ALL** in copy mode. MetaClean first writes the cleaned copy; it deletes the original only after the copy operation succeeds. If cleaning fails, the original is retained. This is normal file deletion, not secure erasure.
+The cleaning options include **Delete original after successful cleanup**. It is off by default and applies only to separate-copy mode for manually selected cleaning and **RUN ALL**. MetaClean writes and verifies a separate copy before deleting a source. It is unavailable in replace mode because replacement already updates the original path. This is normal file deletion, not secure erasure.
 ## Updating
 
 For Git clone installations:
@@ -144,7 +144,7 @@ Under Apache 2.0 Section 4(c) and (d), distributors of source or derivative work
 
 Modified files must be marked as changed, and forks must not imply endorsement by the original author. Consult the full LICENSE file for the exact terms.
 
-Duplicate scanning checks byte-for-byte identity only; it does not detect visually similar, resized, recompressed or edited media. The duplicate scan can include formats that MetaClean cannot clean because it hashes file contents without modifying them.
+Exact duplicate scanning checks byte-for-byte identity. Optional deep visual matching uses FFmpeg and Go perceptual fingerprints to find likely resized or recompressed images; this is a heuristic, not proof that two photos are interchangeable. It can return false positives and therefore requires manual review. Visual analysis is capped at 5,000 images per scan by default. The scanner can include formats MetaClean cannot clean because it only reads their bytes.
 
 ## Safety and limitations
 
