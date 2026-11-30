@@ -27,17 +27,38 @@ DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold upg
 
 step "Installing required packages"
 CORE_FAILED=0
-for p in python ffmpeg exiftool go qpdf termux-tools termux-api; do
-  if pkg install -y "$p" >/dev/null 2>&1; then ok "$p"; else fail "$p could not be installed"; CORE_FAILED=1; fi
+for package in python ffmpeg exiftool golang qpdf termux-tools; do
+  if pkg install -y "$package" >/dev/null 2>&1; then
+    ok "$package"
+  else
+    fail "$package could not be installed"
+    CORE_FAILED=1
+  fi
 done
 if [ "$CORE_FAILED" -ne 0 ]; then
   fail "Required packages are missing. Check your connection or run: termux-change-repo"
   exit 1
 fi
-for tool in python ffmpeg ffprobe exiftool go qpdf termux-setup-storage termux-media-scan termux-notification termux-wake-lock termux-wake-unlock; do
+
+# Termux package name is 'golang'; the compiler executable it installs is 'go'.
+for tool in python ffmpeg ffprobe exiftool go qpdf; do
   if ! command -v "$tool" >/dev/null 2>&1; then
-    fail "Required executable '$tool' is not available after package installation."
+    fail "Required executable '$tool' is missing. Check the package installation and PATH."
     exit 1
+  fi
+done
+
+# Android API bridge is useful but is not required to scan or clean files.
+if pkg install -y termux-api >/dev/null 2>&1; then
+  ok "termux-api"
+else
+  warn "termux-api could not be installed; notifications and wake-lock controls will be unavailable."
+fi
+for tool in termux-setup-storage termux-media-scan termux-notification termux-wake-lock termux-wake-unlock; do
+  if command -v "$tool" >/dev/null 2>&1; then
+    ok "$tool"
+  else
+    warn "$tool is unavailable; related Android integration will be disabled."
   fi
 done
 
@@ -95,7 +116,7 @@ fi
 step "Building the native Go accelerator"
 mkdir -p "$INSTALL_DIR/bin"
 if ! command -v go >/dev/null 2>&1; then
-  fail "The required Go compiler is missing. Run: pkg install go"
+  fail "The required Go compiler is missing. Install it with: pkg install golang"
   exit 1
 fi
 if (cd "$INSTALL_DIR" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$INSTALL_DIR/bin/metaclean-fast" "$INSTALL_DIR/native/fastscan.go"); then
