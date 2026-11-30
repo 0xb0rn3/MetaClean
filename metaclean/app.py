@@ -1180,13 +1180,14 @@ def clean_one(rel, mode, engine, T):
             dest = base + CLEAN_MARK + suffix
         part = f"{dest}.{secrets.token_hex(3)}.part"
         shutil.copyfile(cur, part)
+        try:
+            shutil.copystat(src, part, follow_symlinks=False)
+        except OSError as exc:
+            notes.append("Some filesystem attributes could not be copied to the staged output: " + explain(exc))
         os.utime(part, ns=(st.st_atime_ns, st.st_mtime_ns))
+        with open(part, "rb") as staged:
+            os.fsync(staged.fileno())
         staged_residual = verify(part, T)
-        if mode == "replace":
-            if staged_residual is None:
-                raise ToolError("The cleaned output could not be independently verified. The original was kept unchanged.")
-            if staged_residual:
-                raise ToolError("The cleaned output still contains flagged metadata (" + ", ".join(staged_residual[:6]) + "). The original was kept unchanged.")
         current = os.stat(src, follow_symlinks=False)
         if (current.st_size != st.st_size or current.st_mtime_ns != st.st_mtime_ns
                 or current.st_ino != st.st_ino or os.path.islink(src)):
@@ -1194,10 +1195,21 @@ def clean_one(rel, mode, engine, T):
         if mode == "replace":
             backup = src + ".metaclean.bak"
             if os.path.exists(backup):
-                backup = src + f".{int(time.time())}.metaclean.bak"
+                backup = src + f".{int(time.time())}.{secrets.token_hex(3)}.metaclean.bak"
             shutil.copy2(src, backup)
+            with open(backup, "rb") as recovery:
+                os.fsync(recovery.fileno())
         os.replace(part, dest)
         part = None
+        if os.name != "nt":
+            try:
+                directory_fd = os.open(folder, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            except OSError:
+                notes.append("The replacement completed, but the containing directory could not be fsynced on this filesystem.")
     finally:
         if part and os.path.exists(part):
             try:
@@ -2084,7 +2096,10 @@ def remote_clean():
 def api_status():
     T = tools(force=request.args.get("refresh") == "1")
     st = storage_state()
+    native = native_engine_status()
     banners = []
+    if not native["available"]:
+        banners.append({"level": "error", "text": native["message"] + " Native scanning and hashing are required; Python fallback is disabled."})
     if not st["ok"]:
         banners.append({"level": "error", "text": st["reason"]})
     elif not st["writable"]:
@@ -2112,7 +2127,7 @@ def api_status():
         )
     return jsonify(
         root=ROOT,
-        performance={"native": native_engine_status(), "clean_workers": CLEAN_WORKERS, "hash_workers": HASH_WORKERS},
+        performance={"native": native, "clean_workers": CLEAN_WORKERS, "hash_workers": HASH_WORKERS},
         port=PORT,
         platform={"name": PLATFORM_NAME, "termux": IS_TERMUX, "windows": IS_WINDOWS, "linux": IS_LINUX},
         host=host_status(),
