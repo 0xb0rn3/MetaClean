@@ -458,7 +458,7 @@ def verify(path, T):
 
 # ---------------------------------------------------------------- Meta FBMD IPTC scrubber
 
-_PHOTOSHOP_APP13 = b"Photoshop 3.0\\x00"
+_PHOTOSHOP_APP13 = b"Photoshop 3.0\x00"
 _PHOTOSHOP_APP13_LEN = 14
 _8BIM = b"8BIM"
 _IPTC_RESOURCE_ID = 0x0404
@@ -505,7 +505,7 @@ def find_fbmd_ranges_in_jpeg(data):
     cursor = 0
     data_size = len(data)
     while True:
-        marker = data.find(b"\\xff\\xed", cursor)
+        marker = data.find(b"\xff\xed", cursor)
         if marker < 0:
             break
         cursor = marker + 2
@@ -589,7 +589,7 @@ def step_fbmd(cur, work, ext, ftype, idx, notes):
             with mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_WRITE) as data:
                 ranges = find_fbmd_ranges_in_jpeg(data)
                 for start, end in ranges:
-                    data[start:end] = b"\\x00" * (end - start)
+                    data[start:end] = b"\x00" * (end - start)
                 if ranges:
                     data.flush()
     except (OSError, ValueError) as exc:
