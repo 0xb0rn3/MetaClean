@@ -27,7 +27,7 @@ DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold upg
 
 step "Installing required packages"
 CORE_FAILED=0
-for p in python ffmpeg exiftool termux-api; do
+for p in python ffmpeg exiftool termux-api go; do
   if pkg install -y "$p" >/dev/null 2>&1; then ok "$p"; else fail "$p could not be installed"; CORE_FAILED=1; fi
 done
 if [ "$CORE_FAILED" -ne 0 ]; then
@@ -36,7 +36,7 @@ if [ "$CORE_FAILED" -ne 0 ]; then
 fi
 
 step "Installing optional packages"
-for p in qpdf termux-tools libffi openssl clang make go pkg-config glib gobject-introspection libcairo gdk-pixbuf poppler; do
+for p in qpdf termux-tools libffi openssl clang make pkg-config glib gobject-introspection libcairo gdk-pixbuf poppler; do
   if pkg install -y "$p" >/dev/null 2>&1; then ok "$p"; else warn "$p not installed (optional)"; fi
 done
 
@@ -96,15 +96,17 @@ fi
 
 step "Building the native Go accelerator"
 mkdir -p "$INSTALL_DIR/bin"
-if command -v go >/dev/null 2>&1; then
-  if (cd "$INSTALL_DIR" && go build -trimpath -ldflags="-s -w" -o "$INSTALL_DIR/bin/metaclean-fast" "$INSTALL_DIR/native/fastscan.go"); then
-    chmod +x "$INSTALL_DIR/bin/metaclean-fast"
-    ok "Native Go duplicate scanner built"
-  else
-    warn "Native scanner build failed; MetaClean will use its bounded Python fallback"
-  fi
+if ! command -v go >/dev/null 2>&1; then
+  fail "The required Go compiler is missing. Run: pkg install go"
+  exit 1
+fi
+if (cd "$INSTALL_DIR" && go build -trimpath -ldflags="-s -w" -o "$INSTALL_DIR/bin/metaclean-fast" "$INSTALL_DIR/native/fastscan.go"); then
+  chmod +x "$INSTALL_DIR/bin/metaclean-fast"
+  "$INSTALL_DIR/bin/metaclean-fast" --version >/dev/null 2>&1 || { fail "The native Go engine failed its startup check."; exit 1; }
+  ok "Required native Go engine built and verified"
 else
-  warn "Go compiler is unavailable; MetaClean will use its bounded Python fallback"
+  fail "Native Go engine build failed. MetaClean will not start without it."
+  exit 1
 fi
 chmod +x "$INSTALL_DIR/app.py" "$INSTALL_DIR/run.sh" "$INSTALL_DIR/setup.sh"
 ln -sf "$INSTALL_DIR/run.sh" "$PREFIX/bin/metaclean"
