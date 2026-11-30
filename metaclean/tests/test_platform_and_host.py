@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -401,34 +402,24 @@ class PlatformAndHostTests(unittest.TestCase):
             self.assertEqual(metaclean.sha256_file("/tmp/file.bin"), "ab" * 32)
         self.assertEqual(native_run.call_args.args[0], ["/native/metaclean-fast", "--hash", "/tmp/file.bin"])
 
-    def test_visual_groups_do_not_chain_through_nonrepresentative_images(self):
-        with tempfile.TemporaryDirectory() as folder:
-            names = ["a.jpg", "b.jpg", "c.jpg"]
-            for name in names:
-                with open(os.path.join(folder, name), "wb") as handle:
-                    handle.write(name.encode("ascii"))
-            # A~B (18 bits), B~C (18 bits), but A and C are 36 bits apart.
-            values = {"a.jpg": 0, "b.jpg": (1 << 18) - 1, "c.jpg": (1 << 36) - 1}
-            digests = {"a.jpg": "a" * 64, "b.jpg": "b" * 64, "c.jpg": "c" * 64}
-            now = time.time()
-            records = []
-            for index, name in enumerate(names):
-                path = os.path.join(folder, name)
-                os.utime(path, (now - index, now - index))
-                st = os.stat(path)
-                records.append({"rel": name, "name": name, "size": st.st_size,
-                                "mtime": st.st_mtime, "mtime_ns": st.st_mtime_ns})
-            job = metaclean.new_job("duplicate-scan", 3)
-            with patch.object(metaclean, "ROOT", folder), \
-                 patch.object(metaclean, "image_dhash", side_effect=lambda path: values[os.path.basename(path)]), \
-                 patch.object(metaclean, "sha256_file", side_effect=lambda path, cancel=None: digests[os.path.basename(path)]), \
-                 patch.object(metaclean.shutil, "which", return_value="/usr/bin/ffmpeg"):
-                groups, done, skipped = metaclean.run_visual_duplicate_scan(job, records)
-            self.assertEqual(done, 3)
-            self.assertEqual(skipped, 0)
-            self.assertEqual(len(groups), 1)
-            self.assertEqual({item["name"] for item in groups[0]["files"]}, {"a.jpg", "b.jpg"})
-
+    def test_duplicate_job_uses_native_visual_groups(self):
+        group = {
+            "hash": "visual:fixture", "size": 100, "copies": 2, "wasted_bytes": 50,
+            "match_type": "visual", "similarity": 96,
+            "files": [
+                {"rel": "a.jpg", "name": "a.jpg", "size": 100, "mtime": 2, "sha256": "a" * 64, "fingerprint": "0" * 64},
+                {"rel": "b.jpg", "name": "b.jpg", "size": 50, "mtime": 1, "sha256": "b" * 64, "fingerprint": "1" * 64},
+            ],
+        }
+        job = metaclean.new_job("duplicate-scan")
+        native = {"groups": [], "visual_groups": [group], "scanned": 2}
+        with patch.object(metaclean, "run_native_duplicate_scan", return_value=native):
+            metaclean.run_duplicate_scan_job(job, True, False, True)
+        self.assertEqual(job["status"], "done")
+        self.assertEqual(job["visual_groups"], 1)
+        self.assertEqual(job["duplicate_groups"], 1)
+        with metaclean.DUPLICATE_REPORTS_LOCK:
+            metaclean.DUPLICATE_REPORTS.pop(job["id"], None)
     def test_visual_duplicate_delete_rechecks_file_hash_and_fingerprint(self):
         with tempfile.TemporaryDirectory() as folder:
             keep = os.path.join(folder, "keep.jpg")
@@ -436,7 +427,7 @@ class PlatformAndHostTests(unittest.TestCase):
             for path in (keep, duplicate):
                 with open(path, "wb") as handle:
                     handle.write(b"fixture")
-            digest = metaclean.sha256_file(keep)
+            digest = "ab" * 32
             fingerprint = "0" * 64
             group = {
                 "hash": "visual:fixture", "size": 7, "match_type": "visual",
@@ -446,11 +437,15 @@ class PlatformAndHostTests(unittest.TestCase):
                 ],
             }
             job = metaclean.new_job("duplicate-delete", 1)
+            native_fingerprints = [
+                {"Hash": digest, "Fingerprint": fingerprint},
+                {"Hash": digest, "Fingerprint": fingerprint},
+                {"Hash": "changed", "Fingerprint": fingerprint},
+            ]
             with (
                 patch.object(metaclean, "ROOT", folder),
                 patch.object(metaclean, "ROOT_REAL", os.path.realpath(folder)),
-                patch.object(metaclean, "image_dhash", return_value=0),
-                patch.object(metaclean, "sha256_file", side_effect=[digest, digest, "changed"]),
+                patch.object(metaclean, "native_file_hash", side_effect=native_fingerprints),
             ):
                 metaclean.run_duplicate_delete_job(
                     job, [{"hash": "visual:fixture", "keep": "keep.jpg"}], [group]
