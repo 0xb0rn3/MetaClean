@@ -40,7 +40,7 @@ bash setup.sh
 
 ## Complete setup
 
-Grant shared-storage permission when Android prompts you. Setup installs required packages, the Go compiler, and Python web-app dependencies, then compiles and verifies the required native Go engine before creating the global `metaclean` command. The Flask dashboard/API still uses Python, but hashing and duplicate analysis require Go and never fall back to Python.
+Grant shared-storage permission when Android prompts you. Setup automatically installs and verifies Python, Go, ExifTool, FFmpeg/ffprobe, qpdf, `termux-tools`, `termux-api`, and the Flask/Waitress Python dependencies, then compiles and verifies the required native Go engine before creating the global `metaclean` command. The Flask dashboard/API still uses Python, but hashing and duplicate analysis require Go and never fall back to Python.
 
 Start from any directory:
 
@@ -60,7 +60,7 @@ MAT2 is deliberately skipped on Termux. MetaClean does not probe or select it th
 
 Open the dashboard's **Cleaning options → Host for devices on your local network**, then select **Start hosting**. Copy one of the generated links and open it on a device connected to the same private Wi-Fi/LAN. The remote upload page accepts up to 25 files per batch (maximum 1 GB request) and returns a ZIP of cleaned copies processed by the Termux device.
 
-Termux is a real LAN host in this mode, not just a client: MetaClean listens on the network interface, discovers the phone's active private IPv4 addresses, and runs the same authenticated upload-and-clean pipeline used by Linux and Windows. While hosting is enabled it requests `termux-wake-lock`; stopping Host mode releases the lock. This improves reliability while the screen is off, but uses more battery and cannot override every Android manufacturer power-management restriction. For this feature, install both the `termux-api` package and the separate Termux:API Android app from the same installation source as Termux. The dashboard shows a warning if the wake-lock request fails.
+Termux is a real LAN host in this mode, not just a client: MetaClean listens on the network interface, discovers the phone's active private IPv4 addresses, and runs the same authenticated upload-and-clean pipeline used by Linux and Windows. While hosting is enabled it requests `termux-wake-lock`; stopping Host mode releases the lock. This improves reliability while the screen is off, but uses more battery and cannot override every Android manufacturer power-management restriction. The installer installs the `termux-api` package. Android also requires the separate Termux:API companion app from the same installation source as Termux; Android does not allow the Termux package manager to install that companion APK silently. The dashboard shows a warning if the wake-lock request fails.
 
 The upload portal is separate from the personal-storage dashboard. Remote clients cannot browse the host's shared storage. Uploaded sources and cleaned outputs are kept in a temporary host directory only during processing and download, then removed when the response closes. Original files on the uploading phone/computer are not modified. Stop hosting to revoke the current link. Do not port-forward the host or expose it to the public internet.
 
