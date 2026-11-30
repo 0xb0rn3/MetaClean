@@ -58,6 +58,7 @@ jobs:
           assert "codeload.github.com/0xb0rn3/MetaClean" in termux_updater
           assert "raw.githubusercontent.com" not in termux_updater
           assert "metaclean-update" in termux
+          assert 'cp "$INSTALL_DIR/update.sh" "$PREFIX/bin/metaclean-update"' in termux
           assert 'find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} +' in termux
           linux_updater = Path("install-linux.sh").read_text()
           assert "codeload.github.com/0xb0rn3/MetaClean" in linux_updater
@@ -66,6 +67,7 @@ jobs:
           assert "MetaClean/archive/refs/heads/main.zip" in windows_updater
           assert "raw.githubusercontent.com" not in windows_updater
           assert "update.ps1" in Path("install.ps1").read_text()
+          assert 'Join-Path $BinDir "metaclean-update.ps1"' in Path("install.ps1").read_text()
           assert "for package in python ffmpeg exiftool golang qpdf termux-tools;" in termux
           assert 'pkg install -y termux-api' in termux
           assert "for tool in python ffmpeg ffprobe exiftool go qpdf;" in termux
