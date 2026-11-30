@@ -91,7 +91,7 @@ echo "MAT2 is intentionally not installed on Termux."
 echo "MetaClean uses ExifTool, FFmpeg, qpdf and the built-in Office scrubber instead."
 
 mkdir -p "$HOME/.cache/metaclean"
-chmod +x "$APP_DIR/run.sh" "$APP_DIR/setup.sh" "$APP_DIR/app.py" 2>/dev/null || true
+chmod +x "$APP_DIR/run.sh" "$APP_DIR/setup.sh" "$APP_DIR/update.sh" "$APP_DIR/app.py" 2>/dev/null || true
 
 step "Summary"
 printf '  exiftool            %s\n' "$(exiftool -ver 2>/dev/null || echo missing)"
@@ -127,9 +127,10 @@ else
   fail "Native Go engine build failed. MetaClean will not start without it."
   exit 1
 fi
-chmod +x "$INSTALL_DIR/app.py" "$INSTALL_DIR/run.sh" "$INSTALL_DIR/setup.sh"
+chmod +x "$INSTALL_DIR/app.py" "$INSTALL_DIR/run.sh" "$INSTALL_DIR/setup.sh" "$INSTALL_DIR/update.sh"
 ln -sf "$INSTALL_DIR/run.sh" "$PREFIX/bin/metaclean"
-ln -sf "$INSTALL_DIR/setup.sh" "$PREFIX/bin/metaclean-setup"
+ln -sf "$INSTALL_DIR/update.sh" "$PREFIX/bin/metaclean-update"
+ln -sf "$INSTALL_DIR/update.sh" "$PREFIX/bin/metaclean-setup"
 case ":$PATH:" in *":$PREFIX/bin:"*) ;; *) warn "$PREFIX/bin is not currently in PATH; add export PATH=\"$PREFIX/bin:\$PATH\" to ~/.bashrc" ;; esac
 ok "Installed globally: metaclean"
-ok "Installed updater: metaclean-setup"
+ok "Installed upstream updater: metaclean-update (metaclean-setup is an alias)"
