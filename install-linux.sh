@@ -37,25 +37,44 @@ fi
 say "Detecting Linux distribution and installing native tools"
 if command -v apt-get >/dev/null 2>&1; then
   "${SUDO[@]}" apt-get update
-  "${SUDO[@]}" apt-get install -y python3 python3-venv python3-pip ffmpeg libimage-exiftool-perl qpdf golang-go
+  "${SUDO[@]}" apt-get install -y python3 python3-venv python3-pip ffmpeg libimage-exiftool-perl qpdf
   if apt-cache show mat2 >/dev/null 2>&1; then "${SUDO[@]}" apt-get install -y mat2 || true; fi
 elif command -v dnf >/dev/null 2>&1; then
-  "${SUDO[@]}" dnf install -y python3 python3-pip ffmpeg perl-Image-ExifTool qpdf go go golang
+  "${SUDO[@]}" dnf install -y python3 python3-pip ffmpeg perl-Image-ExifTool qpdf
   "${SUDO[@]}" dnf install -y mat2 >/dev/null 2>&1 || true
 elif command -v pacman >/dev/null 2>&1; then
-  "${SUDO[@]}" pacman -Sy --needed --noconfirm python python-pip ffmpeg perl-image-exiftool qpdf go
+  "${SUDO[@]}" pacman -Sy --needed --noconfirm python python-pip ffmpeg perl-image-exiftool qpdf
   "${SUDO[@]}" pacman -S --needed --noconfirm mat2 >/dev/null 2>&1 || true
 elif command -v zypper >/dev/null 2>&1; then
   "${SUDO[@]}" zypper --non-interactive install python3 python3-pip ffmpeg perl-Image-ExifTool qpdf
   "${SUDO[@]}" zypper --non-interactive install mat2 >/dev/null 2>&1 || true
 elif command -v apk >/dev/null 2>&1; then
-  "${SUDO[@]}" apk add python3 py3-pip py3-virtualenv ffmpeg exiftool qpdf go
+  "${SUDO[@]}" apk add python3 py3-pip py3-virtualenv ffmpeg exiftool qpdf
   "${SUDO[@]}" apk add mat2 >/dev/null 2>&1 || true
 elif command -v xbps-install >/dev/null 2>&1; then
   "${SUDO[@]}" xbps-install -Syu python3 python3-pip ffmpeg perl-Image-ExifTool qpdf
   "${SUDO[@]}" xbps-install -y mat2 >/dev/null 2>&1 || true
+  "${SUDO[@]}" xbps-install -y mat2 >/dev/null 2>&1 || true
 else
   fail "Unsupported package manager. Install Python 3, ExifTool, FFmpeg and qpdf, then rerun this installer."
+fi
+
+# The native accelerator is optional; a bounded Python fallback remains available.
+if ! command -v go >/dev/null 2>&1; then
+  say "Attempting to install the Go compiler for the native scanner"
+  if command -v apt-get >/dev/null 2>&1; then
+    "${SUDO[@]}" apt-get install -y golang-go || say "Go unavailable; Python fallback will be used"
+  elif command -v dnf >/dev/null 2>&1; then
+    "${SUDO[@]}" dnf install -y golang || say "Go unavailable; Python fallback will be used"
+  elif command -v pacman >/dev/null 2>&1; then
+    "${SUDO[@]}" pacman -S --needed --noconfirm go || say "Go unavailable; Python fallback will be used"
+  elif command -v zypper >/dev/null 2>&1; then
+    "${SUDO[@]}" zypper --non-interactive install go || say "Go unavailable; Python fallback will be used"
+  elif command -v apk >/dev/null 2>&1; then
+    "${SUDO[@]}" apk add go || say "Go unavailable; Python fallback will be used"
+  elif command -v xbps-install >/dev/null 2>&1; then
+    "${SUDO[@]}" xbps-install -y go || say "Go unavailable; Python fallback will be used"
+  fi
 fi
 
 say "Installing MetaClean into $INSTALL_DIR"
