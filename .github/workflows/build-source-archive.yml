@@ -38,8 +38,8 @@ jobs:
           python -m py_compile metaclean/app.py
           gofmt -w metaclean/native/fastscan.go metaclean/native/fastscan_test.go
           (cd metaclean/native && GO111MODULE=off go test -race -count=1)
-          go build -trimpath -ldflags="-s -w" -o /tmp/metaclean-fast metaclean/native/fastscan.go
-          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/metaclean-fast.exe metaclean/native/fastscan.go
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/metaclean-fast metaclean/native/fastscan.go
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/metaclean-fast.exe metaclean/native/fastscan.go
           bash -n metaclean/setup.sh
           bash -n metaclean/run.sh
           bash -n install.sh
@@ -48,11 +48,12 @@ jobs:
           from pathlib import Path
           linux = Path("install-linux.sh").read_text()
           assert linux.index('cp -a "$SOURCE_DIR/." "$INSTALL_DIR/"') < linux.index('go build')
+          assert "CGO_ENABLED=0 go build" in linux
           termux = Path("metaclean/setup.sh").read_text()
           assert "for p in python ffmpeg exiftool go qpdf;" in termux
-          assert 'go build' in termux and 'metaclean-fast" --version' in termux
+          assert "CGO_ENABLED=0 go build" in termux and 'metaclean-fast" --version' in termux
           windows = Path("install.ps1").read_text()
-          assert "GoLang.Go" in windows and "go build" in windows and "failed its startup check" in windows
+          assert "GoLang.Go" in windows and '$env:CGO_ENABLED = "0"' in windows and "go build" in windows and "failed its startup check" in windows
           app = Path("metaclean/app.py").read_text()
           assert "bounded Python fallback is active" not in app
           native = app[app.index("def native_file_hash"):app.index("def run_duplicate_scan_job")]
@@ -70,8 +71,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add MetaClean-Termux.tar.xz
+          git add MetaClean-Termux.tar.xz metaclean/native/fastscan.go metaclean/native/fastscan_test.go
           if ! git diff --cached --quiet; then
-            git commit -m "chore: refresh Termux source archive"
+            git commit -m "chore: gofmt native scanner and refresh Termux archive"
             git push
           fi
