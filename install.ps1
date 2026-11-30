@@ -106,11 +106,13 @@ try {
     # Keep a self-contained updater in the installed bin directory. It downloads
     # the complete upstream ZIP, so it still works if individual raw files move.
     $UpdaterSource = Join-Path $TempDir "MetaClean-main\\update.ps1"
+    $UpdaterPs1 = Join-Path $BinDir "metaclean-update.ps1"
     if (Test-Path $UpdaterSource) {
-        Copy-Item -Path $UpdaterSource -Destination (Join-Path $InstallDir "update.ps1") -Force
+        Copy-Item -Path $UpdaterSource -Destination $UpdaterPs1 -Force
+    } elseif (-not (Test-Path $UpdaterPs1)) {
+        throw "The repository archive has no update.ps1 and no previously installed updater exists."
     }
     $UpdaterCmd = Join-Path $BinDir "metaclean-update.cmd"
-    $UpdaterPs1 = Join-Path $InstallDir "update.ps1"
     $UpdaterText = "@echo off" + $NewLine + "powershell.exe -NoProfile -ExecutionPolicy Bypass -File " + $Quote + $UpdaterPs1 + $Quote + " %*" + $NewLine
     Set-Content -Path $UpdaterCmd -Value $UpdaterText -Encoding ASCII
     Copy-Item -Path $UpdaterCmd -Destination (Join-Path $BinDir "metaclean-setup.cmd") -Force
