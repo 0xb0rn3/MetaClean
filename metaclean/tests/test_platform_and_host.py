@@ -415,7 +415,7 @@ class PlatformAndHostTests(unittest.TestCase):
             with patch.object(metaclean, "ROOT", folder), \\
                  patch.object(metaclean, "ROOT_REAL", os.path.realpath(folder)), \\
                  patch.object(metaclean, "image_dhash", return_value=0), \\
-                 patch.object(metaclean, "sha256_file", return_value=digest):
+                 patch.object(metaclean, "sha256_file", side_effect=[digest, digest, "changed"]):
                 metaclean.run_duplicate_delete_job(
                     job, [{"hash": "visual:fixture", "keep": "keep.jpg"}], [group]
                 )
