@@ -1991,20 +1991,30 @@ def api_files():
     chosen = ([e for e in base if e["type"] != "other"] if ftype == "all"
               else [e for e in base if e["type"] == ftype])
     if sort == "name":
-        chosen.sort(key=lambda e: e["name"].lower(), reverse=reverse)
+        chosen.sort(key=lambda e: (e["name"].casefold(), e["rel"].casefold()), reverse=reverse)
     elif sort == "size":
-        chosen.sort(key=lambda e: e["size"], reverse=reverse)
+        chosen.sort(key=lambda e: (e["size"], e["mtime"], e["name"].casefold(), e["rel"].casefold()), reverse=reverse)
     elif sort == "type":
         type_order = {"image": 0, "video": 1, "audio": 2, "document": 3, "other": 4}
-        chosen.sort(key=lambda e: (type_order.get(e["type"], 9), e["cleaned"], e["name"].lower()), reverse=reverse)
-    elif sort in ("smart", "cleanup"):
-        # Supported originals first; then larger jobs, newest files and stable names.
         chosen.sort(key=lambda e: (
-            0 if e["supported"] and not e["cleaned"] else 1 if e["supported"] else 2,
-            -e["size"], -e["mtime"], e["name"].lower()
+            type_order.get(e["type"], 9), e["cleaned"], -e["size"],
+            -e["mtime"], e["name"].casefold(), e["rel"].casefold()
+        ), reverse=reverse)
+    elif sort in ("smart", "cleanup"):
+        # Order actionable files first: never-cleaned originals, then originals
+        # that already have a .cleaned twin, then cleaned artifacts, then view-only.
+        def cleanup_rank(entry):
+            if not entry["supported"]:
+                return 3
+            if entry["cleaned"]:
+                return 2
+            return 1 if entry.get("twin") else 0
+        chosen.sort(key=lambda e: (
+            cleanup_rank(e), -e["size"], -e["mtime"],
+            e["name"].casefold(), e["rel"].casefold()
         ))
     else:
-        chosen.sort(key=lambda e: e["mtime"], reverse=reverse)
+        chosen.sort(key=lambda e: (e["mtime"], e["size"], e["name"].casefold(), e["rel"].casefold()), reverse=reverse)
     if args.get("ids") == "1":
         sel = [
             {"rel": e["rel"], "name": e["name"], "size": e["size"], "twin": e["twin"], "cleaned": e["cleaned"]}
