@@ -64,6 +64,12 @@ Termux is a real LAN host in this mode, not just a client: MetaClean listens on 
 
 The upload portal is separate from the personal-storage dashboard. Remote clients cannot browse the host's shared storage. Uploaded sources and cleaned outputs are kept in a temporary host directory only during processing and download, then removed when the response closes. Original files on the uploading phone/computer are not modified. Stop hosting to revoke the current link. Do not port-forward the host or expose it to the public internet.
 
+## Meta FBMD identification and removal
+
+JPEG inspection now checks the APP13 Photoshop Image Resource Blocks for IPTC resource `0x0404`, then validates `FBMD` records in IPTC Special Instructions. Valid records are displayed under **Meta / social identifiers** in the metadata viewer. During cleanup, MetaClean clears only the FBMD record bytes in the cleaned JPEG and then, after the cleaned copy has been created successfully, clears those same record bytes in the original source JPEG. This is a targeted in-place byte update: image data, JPEG file length, and unrelated IPTC resources remain unchanged. The operation is independent of the separate option that deletes the entire original file.
+
+Coverage is limited to structurally valid FBMD records in JPEG APP13/Photoshop/IPTC blocks. It is not a universal Facebook metadata remover and does not affect information retained by Meta or other services.
+
 ## Delete original after successful cleanup
 
 The cleaning options include **Delete original after successful cleanup**. It is off by default and applies to manually selected cleaning and **RUN ALL** in copy mode. MetaClean first writes the cleaned copy; it deletes the original only after the copy operation succeeds. If cleaning fails, the original is retained. This is normal file deletion, not secure erasure.
@@ -112,6 +118,6 @@ Duplicate scanning checks byte-for-byte identity only; it does not detect visual
 
 ## Safety and limitations
 
-MetaClean is not a secure-erasure utility. Flash storage wear levelling, filesystem snapshots, cloud backups, and Android media caches make guaranteed forensic erasure impossible through ordinary file deletion. The automatic workflow never overwrites originals. Metadata tools have format-specific coverage; a clean verification scan is evidence only for the tags those tools can inspect, not proof that every hidden provenance or C2PA structure is absent. Keep backups of important files.
+MetaClean is not a secure-erasure utility. Flash storage wear levelling, filesystem snapshots, cloud backups, and Android media caches make guaranteed forensic erasure impossible through ordinary file deletion. The automatic workflow does not replace original files, except for the documented targeted FBMD byte scrub on original JPEGs after a cleaned copy has been created. Metadata tools have format-specific coverage; FBMD handling targets valid JPEG APP13/IPTC records and does not remove server-side records or every possible Facebook-related identifier. A clean verification scan is evidence only for the tags those tools can inspect, not proof that every hidden provenance or C2PA structure is absent. Keep backups of important files.
 
 The normal dashboard and API remain local-only. The network listener is guarded so only the separate upload portal can be reached by private-LAN clients after Host mode is explicitly enabled and a sharing link is supplied. Termux notifications and Host-mode wake locks require both the `termux-api` package and the matching Android Termux:API app.
