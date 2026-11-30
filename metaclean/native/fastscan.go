@@ -119,24 +119,43 @@ func (n *bkNode) query(value [4]uint64, radius int, found *[]visualMatch) {
 		for edge, child := range current.children { if edge>=low && edge<=high { stack=append(stack,child) } }
 	}
 }
-type unionFind struct { parent []int; rank []uint8; maxEdge []int }
-func newUnionFind(n int) *unionFind {
-	u:=&unionFind{parent:make([]int,n),rank:make([]uint8,n),maxEdge:make([]int,n)}
-	for i:=range u.parent { u.parent[i]=i }
-	return u
-}
-func (u *unionFind) find(x int) int {
-	if u.parent[x]!=x { u.parent[x]=u.find(u.parent[x]) }
-	return u.parent[x]
-}
-func (u *unionFind) union(a,b,d int) {
-	ra,rb:=u.find(a),u.find(b)
-	if ra==rb { if d>u.maxEdge[ra] { u.maxEdge[ra]=d }; return }
-	maxD:=u.maxEdge[ra]; if u.maxEdge[rb]>maxD { maxD=u.maxEdge[rb] }; if d>maxD { maxD=d }
-	if u.rank[ra]<u.rank[rb] { ra,rb=rb,ra }
-	u.parent[rb]=ra
-	if u.rank[ra]==u.rank[rb] { u.rank[ra]++ }
-	u.maxEdge[ra]=maxD
+// visualClusters uses representative-anchored groups. It deliberately avoids
+// transitive A~B~C merging: each additional file must match the group's keeper.
+func visualClusters(valid []visualResult, radius int) (map[int][]int, map[int]int) {
+	clusters := make(map[int][]int)
+	distances := make(map[int]int)
+	var tree *bkNode
+	for i, item := range valid {
+		matches := make([]visualMatch, 0, 4)
+		if tree != nil {
+			tree.query(item.value, radius, &matches)
+		}
+		best := visualMatch{index: -1, distance: radius + 1}
+		for _, match := range matches {
+			if valid[match.index].file.SHA256 == item.file.SHA256 {
+				continue
+			}
+			if match.distance < best.distance ||
+				(match.distance == best.distance && match.index < best.index) {
+				best = match
+			}
+		}
+		if best.index < 0 {
+			clusters[i] = []int{i}
+			distances[i] = 0
+			if tree == nil {
+				tree = &bkNode{value: item.value, items: []int{i}}
+			} else {
+				tree.add(item.value, i)
+			}
+			continue
+		}
+		clusters[best.index] = append(clusters[best.index], i)
+		if best.distance > distances[best.index] {
+			distances[best.index] = best.distance
+		}
+	}
+	return clusters, distances
 }
 
 var noiseDirs = map[string]bool{
@@ -388,19 +407,12 @@ func visualScan(ctx context.Context, root string, records []fileRecord, workers,
 		if item.err==nil { valid=append(valid,item) }
 	}
 	if ctx.Err()!=nil { return groups,done,skipped,"",ctx.Err() }
-	sort.Slice(valid,func(i,j int)bool{return valid[i].file.Rel<valid[j].file.Rel})
-	rootNode:=(*bkNode)(nil)
-	uf:=newUnionFind(len(valid))
-	for i,item:=range valid {
-		matches:=make([]visualMatch,0,4)
-		if rootNode!=nil { rootNode.query(item.value,18,&matches) }
-		for _,match:=range matches {
-			if item.file.SHA256!=valid[match.index].file.SHA256 { uf.union(i,match.index,match.distance) }
-		}
-		if rootNode==nil { rootNode=&bkNode{value:item.value,items:[]int{i}} } else { rootNode.add(item.value,i) }
-	}
-	components:=make(map[int][]int)
-	for i:=range valid { rootIndex:=uf.find(i); components[rootIndex]=append(components[rootIndex],i) }
+	sort.Slice(valid,func(i,j int)bool{
+		if valid[i].file.Size!=valid[j].file.Size { return valid[i].file.Size>valid[j].file.Size }
+		if valid[i].file.MTimeNS!=valid[j].file.MTimeNS { return valid[i].file.MTimeNS>valid[j].file.MTimeNS }
+		return strings.ToLower(valid[i].file.Rel)<strings.ToLower(valid[j].file.Rel)
+	})
+	components,distances:=visualClusters(valid,18)
 	for rootIndex,members:=range components {
 		unique:=make(map[string]bool,len(members))
 		files:=make([]visualFile,0,len(members))
@@ -420,7 +432,7 @@ func visualScan(ctx context.Context, root string, records []fileRecord, workers,
 		for i,file:=range files { rels[i]=file.Rel; if i>0 { wasted+=file.Size } }
 		sort.Strings(rels)
 		groupHash:=sha256.Sum256([]byte(strings.Join(rels,"\n")))
-		similarity:=100-(uf.maxEdge[uf.find(rootIndex)]*100+128)/256
+		similarity:=100-(distances[rootIndex]*100+128)/256
 		if similarity<0 { similarity=0 }
 		groups=append(groups,visualGroup{
 			Hash:"visual:"+hex.EncodeToString(groupHash[:]),Size:files[0].Size,Files:files,
