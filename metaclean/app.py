@@ -323,6 +323,9 @@ def send_notification(title, content, job_id):
 
 
 def native_engine_path():
+    override = os.environ.get("MCLEAN_NATIVE_BIN", "").strip()
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
     exe = "metaclean-fast.exe" if IS_WINDOWS else "metaclean-fast"
     local = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", exe)
     if os.path.isfile(local) and (IS_WINDOWS or os.access(local, os.X_OK)):
@@ -1305,6 +1308,11 @@ def entry_for(full, st=None):
         "cleaned": is_cleaned_name(name),
         "twin": False,
     }
+
+
+# The inventory index is shared by scan jobs, the file API, and cleanup operations.
+INDEX = {"items": {}, "scanned_at": None}
+INDEX_LOCK = threading.Lock()
 
 
 def index_upsert(full):
