@@ -146,7 +146,7 @@ For a direct-curl or ZIP installation, download and extract the newest archive a
 
 ## Fast processing and native engine
 
-MetaClean requires a compiled, dependency-free Go engine for file hashing, exact duplicate grouping, perceptual image fingerprints, and visual candidate clustering. The installer provisions Go and builds the native executable; startup checks fail visibly if that engine is missing. The scanner uses a same-size prefilter, bounded goroutines, and streaming buffers. Whole media files are never loaded into RAM for hashing. The Flask dashboard/API still uses Python, but Python is not a fallback for native scanning, hashing, or visual matching.
+MetaClean requires a compiled, dependency-free Go engine for file hashing, exact duplicate grouping, perceptual image fingerprints, visual candidate clustering, and duplicate-group ranking. The installer provisions Go and builds the native executable; startup checks fail visibly if that engine is missing. The scanner uses a same-size prefilter, bounded goroutines, fixed-size streaming buffers, and a bounded top-K image inventory. It does not retain full image pixels or load whole media files into RAM for hashing. The Flask dashboard/API still uses Python, but Python is not a fallback for native scanning, hashing, or visual matching.
 
 Metadata cleaning also uses bounded concurrency across independent files. This is not an unbounded thread-per-file design: tools such as FFmpeg and ExifTool can consume substantial memory themselves. Defaults are conservative and can be tuned before startup:
 
@@ -157,7 +157,7 @@ Metadata cleaning also uses bounded concurrency across independent files. This i
 | `MCLEAN_CLEAN_WORKERS` | Up to 4 | Concurrent file-cleaning workers |
 | `MCLEAN_VISUAL_LIMIT` | 5000 | Maximum photos analysed in a deep visual pass |
 
-All worker values are clamped internally. Increasing concurrency may improve SSD throughput but also increases battery use, memory pressure and heat on phones. The dashboard reports whether the required Go engine is active; if it is unavailable, it reports an installation error rather than switching to Python.
+All worker values are clamped internally. Visual decoding uses at most two concurrent FFmpeg workers to limit memory pressure. Increasing concurrency may improve SSD throughput but also increases battery use, memory pressure and heat on phones. The dashboard reports whether the required Go engine is active; if it is unavailable, it reports an installation error rather than switching to Python.
 
 ## Intelligent duplicate detection
 
