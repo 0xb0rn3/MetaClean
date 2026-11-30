@@ -323,7 +323,7 @@ class PlatformAndHostTests(unittest.TestCase):
             with open(original, "wb") as handle:
                 handle.write(b"source")
             job = metaclean.new_job("clean", 1)
-            fake_result = {"rel": "photo.jpg", "status": "ok", "dest": output, "notes": []}
+            fake_result = {"rel": "photo.jpg", "status": "ok", "dest": output, "verified": True, "residual": [], "notes": []}
             with patch.object(metaclean, "tools", return_value={}), \
                  patch.object(metaclean, "clean_one", return_value=fake_result), \
                  patch.object(metaclean, "resolve", return_value=original), \
@@ -359,13 +359,69 @@ class PlatformAndHostTests(unittest.TestCase):
                  patch.object(metaclean, "run_scan_job", side_effect=lambda scan_job, hidden: scan_job.update(status="done")), \
                  patch.object(metaclean.os.path, "exists", return_value=False), \
                  patch.object(metaclean, "run_clean_job") as clean:
-                metaclean.run_all_job(job, False, False, True)
+                metaclean.run_all_job(job, False, False, True, "copy")
             clean.assert_called_once_with(
                 job, ["DCIM/photo.jpg"], "copy", "auto", False, True
             )
         finally:
             metaclean.INDEX["items"] = previous_items
 
+
+
+    def test_recommended_sort_puts_supported_originals_first(self):
+        previous = metaclean.INDEX["items"]
+        items = [
+            {"rel": "cleaned.cleaned.jpg", "name": "cleaned.cleaned.jpg", "type": "image", "supported": True, "cleaned": True, "size": 900, "mtime": 30},
+            {"rel": "unsupported.bin", "name": "unsupported.bin", "type": "other", "supported": False, "cleaned": False, "size": 9999, "mtime": 40},
+            {"rel": "older.jpg", "name": "older.jpg", "type": "image", "supported": True, "cleaned": False, "size": 100, "mtime": 10},
+            {"rel": "large.jpg", "name": "large.jpg", "type": "image", "supported": True, "cleaned": False, "size": 1000, "mtime": 20},
+        ]
+        try:
+            metaclean.INDEX["items"] = {item["rel"]: item for item in items}
+            with patch.object(metaclean, "int_arg", side_effect=[0, 20]):
+                with self.client.application.test_request_context("/api/files?type=all&sort=smart&order=asc"):
+                    response = metaclean.api_files()
+            data = response.get_json()
+            self.assertEqual([item["rel"] for item in data["items"][:2]], ["large.jpg", "older.jpg"])
+        finally:
+            metaclean.INDEX["items"] = previous
+
+    def test_visual_similarity_hashing_uses_hamming_distance_tree(self):
+        tree = metaclean._BKTree()
+        base = int("12" * 32, 16)
+        near = base ^ 0b101
+        far = base ^ ((1 << 128) - 1)
+        tree.add(base, {"rel": "base.jpg"})
+        self.assertEqual(tree.query(near, 3)[0][0]["rel"], "base.jpg")
+        self.assertEqual(tree.query(far, 3), [])
+
+    def test_visual_duplicate_delete_rechecks_file_hash_and_fingerprint(self):
+        with tempfile.TemporaryDirectory() as folder:
+            keep = os.path.join(folder, "keep.jpg")
+            duplicate = os.path.join(folder, "similar.jpg")
+            for path in (keep, duplicate):
+                with open(path, "wb") as handle:
+                    handle.write(b"fixture")
+            digest = metaclean.sha256_file(keep)
+            fingerprint = "0" * 64
+            group = {
+                "hash": "visual:fixture", "size": 7, "match_type": "visual",
+                "files": [
+                    {"rel": "keep.jpg", "size": 7, "sha256": digest, "fingerprint": fingerprint},
+                    {"rel": "similar.jpg", "size": 7, "sha256": digest, "fingerprint": fingerprint},
+                ],
+            }
+            job = metaclean.new_job("duplicate-delete", 1)
+            with patch.object(metaclean, "ROOT", folder), \\
+                 patch.object(metaclean, "ROOT_REAL", os.path.realpath(folder)), \\
+                 patch.object(metaclean, "image_dhash", return_value=0), \\
+                 patch.object(metaclean, "sha256_file", return_value=digest):
+                metaclean.run_duplicate_delete_job(
+                    job, [{"hash": "visual:fixture", "keep": "keep.jpg"}], [group]
+                )
+            self.assertTrue(os.path.exists(keep))
+            self.assertTrue(os.path.exists(duplicate))
+            self.assertEqual(job["failed"], 1)
 
 if __name__ == "__main__":
     unittest.main()
