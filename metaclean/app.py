@@ -339,12 +339,12 @@ def native_engine_status():
                 "message": "Native Go accelerator failed to start; Python fallback is active: " + explain(exc)}
 
 
-def run_native_duplicate_scan(job, include_hidden):
+def run_native_duplicate_scan(job, include_hidden, visual=False):
     path = native_engine_path()
     if not path:
         return None
     cmd = [path, "--root", ROOT, "--include-hidden=" + ("true" if include_hidden else "false"),
-           "--workers", str(HASH_WORKERS)]
+           "--visual=" + ("true" if visual else "false"), "--workers", str(HASH_WORKERS)]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     while True:
         try:
@@ -506,7 +506,7 @@ def run_visual_duplicate_scan(job, image_records):
     if not shutil.which("ffmpeg"):
         job.setdefault("notes", []).append("Visual matching skipped: FFmpeg is not installed.")
         return [], 0, len(image_records)
-    selected = image_records[:VISUAL_SCAN_LIMIT]
+    selected = sorted(image_records, key=lambda item: (-int(item.get("size", 0)), -float(item.get("mtime", 0)), item.get("rel", "").lower()))[:VISUAL_SCAN_LIMIT]
     skipped = max(0, len(image_records) - len(selected))
     tree = _BKTree()
     parent = {}
@@ -524,14 +524,17 @@ def run_visual_duplicate_scan(job, image_records):
 
     def union(left, right, distance):
         a, b = find(left), find(right)
-        if a != b:
-            if rank.get(a, 0) < rank.get(b, 0):
-                a, b = b, a
-            parent[b] = a
-            if rank.get(a, 0) == rank.get(b, 0):
-                rank[a] = rank.get(a, 0) + 1
-        root = find(a)
-        max_edge[root] = max(max_edge.get(root, 0), distance)
+        if a == b:
+            max_edge[a] = max(max_edge.get(a, 0), distance)
+            return
+        edge_max = max(max_edge.get(a, 0), max_edge.get(b, 0), distance)
+        if rank.get(a, 0) < rank.get(b, 0):
+            a, b = b, a
+        parent[b] = a
+        if rank.get(a, 0) == rank.get(b, 0):
+            rank[a] = rank.get(a, 0) + 1
+        max_edge[a] = edge_max
+        max_edge.pop(b, None)
 
     def fingerprint(item):
         full = os.path.join(ROOT, item["rel"])
@@ -1417,7 +1420,7 @@ def run_duplicate_scan_job(job, include_hidden=True, notify=True, visual=False):
     job["status"] = "running"
     job["started"] = time.time()
     try:
-        native = run_native_duplicate_scan(job, include_hidden)
+        native = run_native_duplicate_scan(job, include_hidden, visual)
         if native is None:
             size_buckets = {}
             images = []
