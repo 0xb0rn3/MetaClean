@@ -418,7 +418,7 @@ def run_native_duplicate_scan(job, include_hidden, visual=False):
     job["visual_skipped"] = int(payload.get("VisualSkipped", 0))
     note = str(payload.get("VisualNote", "") or "")
     if note:
-        job.setdefault("notes", []).append(note)
+        job["visual_note"] = note
     return {"groups": groups, "visual_groups": visual_groups, "scanned": job["found"]}
 
 
@@ -1258,13 +1258,6 @@ def sha256_file(path, cancel=None):
     return payload.get("Hash")
 
 
-def image_dhash(path):
-    """Return the Go engine's 256-bit image fingerprint; FFmpeg decoding is native-side."""
-    payload = native_file_hash(path, visual=True)
-    value = payload.get("Fingerprint")
-    return int(value, 16) if isinstance(value, str) and value else None
-
-
 def _hamming(left, right):
     return (left ^ right).bit_count()
 
@@ -1309,10 +1302,10 @@ def run_duplicate_scan_job(job, include_hidden=True, notify=True, visual=False):
             f"across {duplicate_files} files; up to {fmt_bytes(wasted_bytes)} may be reclaimed by keeping one per group."
             if all_groups else f"No duplicate files found among {native['scanned']} scanned files."
         )
-        if job.get("visual_skipped"):
+        if job.get("visual_skipped") and not job.get("visual_note"):
             summary += f" Visual matching was capped; {job['visual_skipped']} images were not analysed."
-        if job.get("notes"):
-            summary += " " + " ".join(job["notes"])
+        if job.get("visual_note"):
+            summary += " " + job["visual_note"]
         if job["failed"]:
             summary += f" {job['failed']} candidate files changed or could not be read."
         job["engine"] = "required native Go engine"
