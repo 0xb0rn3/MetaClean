@@ -131,8 +131,17 @@ else
 fi
 chmod +x "$INSTALL_DIR/app.py" "$INSTALL_DIR/run.sh" "$INSTALL_DIR/setup.sh" "$INSTALL_DIR/update.sh"
 ln -sf "$INSTALL_DIR/run.sh" "$PREFIX/bin/metaclean"
-ln -sf "$INSTALL_DIR/update.sh" "$PREFIX/bin/metaclean-update"
-ln -sf "$INSTALL_DIR/update.sh" "$PREFIX/bin/metaclean-setup"
+# Keep the updater outside the replaceable app tree. If a future upstream
+# archive removes update.sh, the already-installed updater remains functional.
+if [ -s "$INSTALL_DIR/update.sh" ]; then
+  rm -f "$PREFIX/bin/metaclean-update"
+  cp "$INSTALL_DIR/update.sh" "$PREFIX/bin/metaclean-update"
+  chmod +x "$PREFIX/bin/metaclean-update"
+elif [ ! -x "$PREFIX/bin/metaclean-update" ]; then
+  fail "No installed updater is available and the downloaded source has no update.sh."
+  exit 1
+fi
+ln -sf "$PREFIX/bin/metaclean-update" "$PREFIX/bin/metaclean-setup"
 case ":$PATH:" in *":$PREFIX/bin:"*) ;; *) warn "$PREFIX/bin is not currently in PATH; add export PATH=\"$PREFIX/bin:\$PATH\" to ~/.bashrc" ;; esac
 ok "Installed globally: metaclean"
 ok "Installed upstream updater: metaclean-update (metaclean-setup is an alias)"
