@@ -28,5 +28,7 @@ if [ ! -s "$LATEST_SETUP" ] || [ ! -s "$TMP_DIR/source/metaclean/app.py" ]; then
   exit 1
 fi
 
+echo "[MetaClean] Stopping the running service before updating..."
+metaclean stop >/dev/null 2>&1 || true
 echo "[MetaClean] Running setup from the downloaded upstream source..."
-exec bash "$LATEST_SETUP"
+bash "$LATEST_SETUP"
