@@ -67,7 +67,8 @@ metaclean status   # show service state
 metaclean stop     # stop the service
 metaclean restart  # restart the service
 metaclean logs     # follow the service log
-metaclean-update   # fetch latest upstream archive and update in place\nmetaclean-setup    # compatibility alias for metaclean-update
+metaclean-update   # fetch latest upstream archive and update in place
+metaclean-setup    # compatibility alias for metaclean-update
 ```
 
 ## Linux installation
