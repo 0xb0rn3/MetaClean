@@ -373,10 +373,11 @@ class PlatformAndHostTests(unittest.TestCase):
     def test_recommended_sort_puts_supported_originals_first(self):
         previous = metaclean.INDEX["items"]
         items = [
-            {"rel": "cleaned.cleaned.jpg", "name": "cleaned.cleaned.jpg", "type": "image", "supported": True, "cleaned": True, "size": 900, "mtime": 30},
-            {"rel": "unsupported.bin", "name": "unsupported.bin", "type": "other", "supported": False, "cleaned": False, "size": 9999, "mtime": 40},
-            {"rel": "older.jpg", "name": "older.jpg", "type": "image", "supported": True, "cleaned": False, "size": 100, "mtime": 10},
-            {"rel": "large.jpg", "name": "large.jpg", "type": "image", "supported": True, "cleaned": False, "size": 1000, "mtime": 20},
+            {"rel": "cleaned.cleaned.jpg", "name": "cleaned.cleaned.jpg", "type": "image", "supported": True, "cleaned": True, "twin": False, "size": 9000, "mtime": 30},
+            {"rel": "unsupported.bin", "name": "unsupported.bin", "type": "other", "supported": False, "cleaned": False, "twin": False, "size": 99999, "mtime": 40},
+            {"rel": "older.jpg", "name": "older.jpg", "type": "image", "supported": True, "cleaned": False, "twin": False, "size": 100, "mtime": 10},
+            {"rel": "large.jpg", "name": "large.jpg", "type": "image", "supported": True, "cleaned": False, "twin": False, "size": 1000, "mtime": 20},
+            {"rel": "has-copy.jpg", "name": "has-copy.jpg", "type": "image", "supported": True, "cleaned": False, "twin": True, "size": 50000, "mtime": 50},
         ]
         try:
             metaclean.INDEX["items"] = {item["rel"]: item for item in items}
@@ -384,7 +385,7 @@ class PlatformAndHostTests(unittest.TestCase):
                 with self.client.application.test_request_context("/api/files?type=all&sort=smart&order=asc"):
                     response = metaclean.api_files()
             data = response.get_json()
-            self.assertEqual([item["rel"] for item in data["items"][:2]], ["large.jpg", "older.jpg"])
+            self.assertEqual([item["rel"] for item in data["items"]], ["large.jpg", "older.jpg", "has-copy.jpg", "cleaned.cleaned.jpg"])
         finally:
             metaclean.INDEX["items"] = previous
 
