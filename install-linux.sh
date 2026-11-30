@@ -86,6 +86,28 @@ exec "$APP_HOME/.venv/bin/python" "$APP_HOME/app.py" "$@"
 LAUNCHER
 chmod +x "$HOME/.local/bin/metaclean"
 
+# This updater downloads the complete latest branch archive rather than relying
+# on individual raw-file URLs that may be renamed or removed upstream.
+cat > "$HOME/.local/bin/metaclean-update" <<'UPDATER'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ARCHIVE="https://codeload.github.com/0xb0rn3/MetaClean/tar.gz/refs/heads/main"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+command -v curl >/dev/null 2>&1 || { echo "curl is required." >&2; exit 1; }
+command -v tar >/dev/null 2>&1 || { echo "tar is required." >&2; exit 1; }
+curl -fL --retry 3 --retry-delay 2 -H 'Cache-Control: no-cache' "$ARCHIVE" -o "$TMP/source.tar.gz"
+mkdir -p "$TMP/source"
+tar -xzf "$TMP/source.tar.gz" -C "$TMP/source" --strip-components=1
+[[ -s "$TMP/source/install-linux.sh" && -s "$TMP/source/metaclean/app.py" ]] || {
+  echo "Latest upstream archive is incomplete; current installation was not changed." >&2
+  exit 1
+}
+bash "$TMP/source/install-linux.sh"
+UPDATER
+chmod +x "$HOME/.local/bin/metaclean-update"
+ln -sf "$HOME/.local/bin/metaclean-update" "$HOME/.local/bin/metaclean-setup"
+
 for profile in "$HOME/.bashrc" "$HOME/.zshrc"; do
   if [[ -f "$profile" ]] && ! grep -Fq 'export PATH="$HOME/.local/bin:$PATH"' "$profile"; then
     printf '\n# MetaClean command\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$profile"
@@ -101,6 +123,7 @@ printf '  qpdf:      %s\n' "$(qpdf --version 2>/dev/null | head -n 1 || echo 'no
 printf '  MAT2:      %s\n' "$(mat2 --version 2>/dev/null | head -n 1 || echo 'not installed; optional on Linux')"
 echo
 echo "Run: metaclean"
+echo "Update from latest upstream: metaclean-update"
 echo "Then open: http://127.0.0.1:5000"
 echo "Default file root: $HOME/MetaClean/Files"
 echo "To host uploads for trusted devices, open Cleaning options > Host for devices on your local network."
