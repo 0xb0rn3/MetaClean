@@ -11,7 +11,8 @@ $Packages = @(
     "Python.Python.3.12",
     "Gyan.FFmpeg",
     "OliverBetz.ExifTool",
-    "QPDF.QPDF"
+    "QPDF.QPDF",
+    "GoLang.Go"
 )
 
 function Write-Step([string]$Message) {
@@ -62,6 +63,22 @@ try {
     if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
     New-Item -ItemType Directory -Force -Path $InstallDir, (Join-Path $HOME "MetaClean\Files"), $BinDir | Out-Null
     Copy-Item -Path (Join-Path $SourceDir "*") -Destination $InstallDir -Recurse -Force
+
+    Write-Step "Building the native Go duplicate scanner"
+    $Go = Get-Command go -ErrorAction SilentlyContinue
+    $NativeDir = Join-Path $InstallDir "bin"
+    New-Item -ItemType Directory -Force -Path $NativeDir | Out-Null
+    if ($Go) {
+        $NativeExe = Join-Path $NativeDir "metaclean-fast.exe"
+        & go build -trimpath -ldflags "-s -w" -o $NativeExe (Join-Path $InstallDir "native\fastscan.go")
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Native Go build failed; MetaClean will use its bounded Python fallback."
+        } else {
+            Write-Host "  Native Go duplicate scanner built." -ForegroundColor Green
+        }
+    } else {
+        Write-Warning "Go compiler unavailable; MetaClean will use its bounded Python fallback."
+    }
 
     $VenvPython = Join-Path $InstallDir ".venv\Scripts\python.exe"
     if ($Py) {
