@@ -334,7 +334,7 @@ def native_engine_status():
     path = native_engine_path()
     if not path:
         return {"available": False, "version": "", "workers": HASH_WORKERS,
-                "message": "Native Go accelerator not built; bounded Python fallback is active."}
+                "message": "Required native Go engine is missing. Rerun the MetaClean installer to build it."}
     try:
         proc = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=3)
         version = (proc.stdout or "").strip() if proc.returncode == 0 else ""
@@ -344,15 +344,16 @@ def native_engine_status():
                 "message": "Native Go scanner active."}
     except Exception as exc:
         return {"available": False, "version": "", "workers": HASH_WORKERS,
-                "message": "Native Go accelerator failed to start; Python fallback is active: " + explain(exc)}
+                "message": "Required native Go engine failed its version check: " + explain(exc)}
 
 
 def run_native_duplicate_scan(job, include_hidden, visual=False):
     path = native_engine_path()
     if not path:
-        return None
+        raise ToolError("The required native Go engine is missing. Run metaclean-setup (Termux) or rerun the platform installer.")
     cmd = [path, "--root", ROOT, "--include-hidden=" + ("true" if include_hidden else "false"),
-           "--visual=" + ("true" if visual else "false"), "--workers", str(HASH_WORKERS)]
+           "--visual=" + ("true" if visual else "false"), "--workers", str(HASH_WORKERS),
+           "--visual-limit", str(VISUAL_SCAN_LIMIT)]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     while True:
         try:
@@ -393,14 +394,29 @@ def run_native_duplicate_scan(job, include_hidden, visual=False):
             "files": files, "copies": int(group.get("Copies", len(files))),
             "wasted_bytes": int(group.get("WastedBytes", 0)), "match_type": "exact",
         })
-    images = []
-    for item in payload.get("Images", []):
-        images.append({
-            "rel": item.get("Rel", ""), "name": item.get("Name", ""),
-            "size": int(item.get("Size", 0)), "mtime": float(item.get("MTime", 0)),
-            "mtime_ns": int(item.get("MTimeNS", 0)),
+    visual_groups = []
+    for group in payload.get("VisualGroups", []):
+        files = []
+        for item in group.get("Files", []):
+            files.append({
+                "rel": item.get("Rel", ""), "name": item.get("Name", ""),
+                "size": int(item.get("Size", 0)), "mtime": float(item.get("MTime", 0)),
+                "mtime_ns": int(item.get("MTimeNS", 0)), "sha256": item.get("SHA256", ""),
+                "fingerprint": item.get("Fingerprint", ""),
+            })
+        visual_groups.append({
+            "hash": group.get("Hash", ""), "size": int(group.get("Size", 0)),
+            "files": files, "copies": int(group.get("Copies", len(files))),
+            "wasted_bytes": int(group.get("WastedBytes", 0)), "match_type": "visual",
+            "similarity": int(group.get("Similarity", 0)),
         })
-    return {"groups": groups, "images": images, "scanned": job["found"]}
+    job["visual_done"] = int(payload.get("VisualDone", 0))
+    job["visual_total"] = job["visual_done"] + int(payload.get("VisualSkipped", 0))
+    job["visual_skipped"] = int(payload.get("VisualSkipped", 0))
+    note = str(payload.get("VisualNote", "") or "")
+    if note:
+        job.setdefault("notes", []).append(note)
+    return {"groups": groups, "visual_groups": visual_groups, "scanned": job["found"]}
 
 
 def _walk_image_records(include_hidden):
@@ -1396,135 +1412,62 @@ def run_scan_job(job, include_hidden):
 
 
 
+def native_file_hash(path, visual=False):
+    """Ask the required Go engine to hash/fingerprint one file; never fall back to Python."""
+    binary = native_engine_path()
+    if not binary:
+        raise ToolError("The required native Go engine is missing. Rerun the MetaClean installer.")
+    command = [binary, "--fingerprint" if visual else "--hash", os.path.abspath(path)]
+    try:
+        proc = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=180)
+    except subprocess.TimeoutExpired:
+        raise ToolError("The native file fingerprint operation timed out.")
+    except OSError as exc:
+        raise ToolError("Could not start the native Go engine: " + str(exc))
+    if proc.returncode != 0:
+        raise ToolError("Native file fingerprint failed: " + tail(proc.stderr, 240))
+    try:
+        return json.loads(proc.stdout)
+    except ValueError as exc:
+        raise ToolError("Native engine returned invalid fingerprint data: " + str(exc))
+
+
 def sha256_file(path, cancel=None):
-    """Return an exact SHA-256 digest, checking cancellation between read blocks."""
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        while True:
-            if cancel is not None and cancel.is_set():
-                return None
-            block = handle.read(1024 * 1024)
-            if not block:
-                break
-            digest.update(block)
-    return digest.hexdigest()
+    """Hash with Go; the cancel argument is retained for API compatibility."""
+    if cancel is not None and cancel.is_set():
+        return None
+    payload = native_file_hash(path, visual=False)
+    return payload.get("Hash")
+
+
+def image_dhash(path):
+    """Return the Go engine's 256-bit image fingerprint; FFmpeg decoding is native-side."""
+    payload = native_file_hash(path, visual=True)
+    value = payload.get("Fingerprint")
+    return int(value, 16) if isinstance(value, str) and value else None
+
+
+def _hamming(left, right):
+    return (left ^ right).bit_count()
 
 
 def run_duplicate_scan_job(job, include_hidden=True, notify=True, visual=False):
-    """Use the native Go scanner when installed; otherwise run a bounded Python fallback."""
+    """Run exact and optional perceptual duplicate detection entirely in the required Go engine."""
     job["status"] = "running"
     job["started"] = time.time()
     try:
         native = run_native_duplicate_scan(job, include_hidden, visual)
+        if native is None and job["_cancel"].is_set():
+            finish_job(job, "cancelled", "Duplicate scan cancelled. No files were changed.")
+            return
         if native is None:
-            size_buckets = {}
-            images = []
-            folders = skipped = scanned = 0
-            stack = [ROOT]
-            while stack:
-                if job["_cancel"].is_set():
-                    finish_job(job, "cancelled", "Duplicate scan cancelled. No files were changed.")
-                    return
-                current = stack.pop()
-                folders += 1
-                job["folders"] = folders
-                job["current"] = os.path.relpath(current, ROOT) if current != ROOT else ""
-                try:
-                    with os.scandir(current) as entries:
-                        for entry in entries:
-                            if job["_cancel"].is_set():
-                                break
-                            if entry.name.startswith(".") and not include_hidden:
-                                continue
-                            try:
-                                if entry.is_dir(follow_symlinks=False):
-                                    rel_dir = os.path.relpath(entry.path, ROOT)
-                                    if rel_dir not in SKIP_DIRS and not is_noise_path(rel_dir + "/"):
-                                        stack.append(entry.path)
-                                elif entry.is_file(follow_symlinks=False):
-                                    rel = os.path.relpath(entry.path, ROOT)
-                                    if is_noise_path(rel):
-                                        continue
-                                    st = entry.stat(follow_symlinks=False)
-                                    rec = {"rel": rel, "name": entry.name, "size": st.st_size,
-                                           "mtime": st.st_mtime, "mtime_ns": st.st_mtime_ns}
-                                    if visual and os.path.splitext(entry.name)[1].lower() in DISCOVERY_TYPES["image"]:
-                                        images.append(rec)
-                                    size_buckets.setdefault(st.st_size, []).append(rec)
-                                    scanned += 1
-                                    job["found"] = scanned
-                            except OSError:
-                                continue
-                except OSError:
-                    skipped += 1
-                    job["skipped_dirs"] = skipped
-            if job["_cancel"].is_set():
-                finish_job(job, "cancelled", "Duplicate scan cancelled. No files were changed.")
-                return
-            candidates = [item for group in size_buckets.values() if len(group) > 1 for item in group]
-            job["total"] = len(candidates)
-            hashes = {}
-            def hash_candidate(item):
-                full = os.path.join(ROOT, item["rel"])
-                try:
-                    before = os.stat(full, follow_symlinks=False)
-                    if os.path.islink(full) or not os.path.isfile(full) or before.st_size != item["size"]:
-                        return None
-                    digest = sha256_file(full, job["_cancel"])
-                    if digest is None:
-                        return None
-                    after = os.stat(full, follow_symlinks=False)
-                    if (before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns
-                            or before.st_ino != after.st_ino):
-                        return None
-                    return (item, digest, after)
-                except OSError:
-                    return None
-            with ThreadPoolExecutor(max_workers=HASH_WORKERS, thread_name_prefix="exact-hash") as pool:
-                for start in range(0, len(candidates), HASH_WORKERS * 8):
-                    chunk = candidates[start:start + HASH_WORKERS * 8]
-                    for result in pool.map(hash_candidate, chunk):
-                        if job["_cancel"].is_set():
-                            finish_job(job, "cancelled", "Duplicate scan cancelled. No files were changed.")
-                            return
-                        if result is None:
-                            job["failed"] += 1
-                        else:
-                            item, digest, after = result
-                            rec = dict(item, inode=getattr(after, "st_ino", None), device=getattr(after, "st_dev", None))
-                            hashes.setdefault((item["size"], digest), []).append(rec)
-                        job["done"] += 1
-            groups = []
-            for (size, digest), files in hashes.items():
-                physical = {}
-                for item in files:
-                    identity = (item.get("device"), item.get("inode")) if item.get("inode") else ("path", item["rel"])
-                    physical.setdefault(identity, item)
-                files = list(physical.values())
-                if len(files) < 2:
-                    continue
-                files.sort(key=lambda item: recommended_keeper_key(item, "exact"))
-                for item in files:
-                    item.pop("inode", None)
-                    item.pop("device", None)
-                groups.append({"hash": digest, "size": size, "files": files, "copies": len(files),
-                               "wasted_bytes": size * (len(files) - 1), "match_type": "exact"})
-            groups.sort(key=lambda group: (-group["wasted_bytes"], -group["size"], group["hash"]))
-            native = {"groups": groups, "images": images, "scanned": scanned}
-            job["found"], job["folders"], job["skipped_dirs"] = scanned, folders, skipped
+            raise ToolError("Native duplicate scan ended without a result.")
         if job["_cancel"].is_set():
             finish_job(job, "cancelled", "Duplicate scan cancelled. No files were changed.")
             return
+
         groups = native["groups"]
-        visual_groups = []
-        visual_done = visual_skipped = 0
-        if visual:
-            exact_duplicate_rels = {item["rel"] for group in groups for item in group["files"]}
-            visual_images = [item for item in native["images"] if item["rel"] not in exact_duplicate_rels]
-            visual_groups, visual_done, visual_skipped = run_visual_duplicate_scan(job, visual_images)
-            if job["_cancel"].is_set():
-                finish_job(job, "cancelled", "Visual duplicate scan cancelled. No files were changed.")
-                return
+        visual_groups = native["visual_groups"]
         all_groups = groups + visual_groups
         all_groups.sort(key=lambda group: (
             -group["wasted_bytes"], 0 if group.get("match_type") == "exact" else 1,
@@ -1542,34 +1485,25 @@ def run_duplicate_scan_job(job, include_hidden=True, notify=True, visual=False):
         job["duplicate_files"] = duplicate_files
         job["wasted_bytes"] = wasted_bytes
         job["visual_groups"] = len(visual_groups)
-        job["visual_done"] = visual_done
-        job["visual_skipped"] = visual_skipped
         exact_count = len(groups)
         summary = (
             f"Found {len(all_groups)} duplicate groups ({exact_count} exact, {len(visual_groups)} visually similar) "
             f"across {duplicate_files} files; up to {fmt_bytes(wasted_bytes)} may be reclaimed by keeping one per group."
             if all_groups else f"No duplicate files found among {native['scanned']} scanned files."
         )
-        if visual and visual_skipped:
-            summary += f" Visual matching was capped; {visual_skipped} images were not analysed."
+        if job.get("visual_skipped"):
+            summary += f" Visual matching was capped; {job['visual_skipped']} images were not analysed."
+        if job.get("notes"):
+            summary += " " + " ".join(job["notes"])
         if job["failed"]:
             summary += f" {job['failed']} candidate files changed or could not be read."
-        engine = "native Go" if native_engine_path() else "Python fallback"
-        job["engine"] = engine
-        finish_job(job, "done", summary + f" Scanner: {engine}; up to {HASH_WORKERS} hash workers.")
+        job["engine"] = "required native Go engine"
+        finish_job(job, "done", summary + f" Scanner: Go; up to {HASH_WORKERS} exact-hash workers.")
         if notify and IS_TERMUX:
             job["notify_status"] = send_notification("MetaClean duplicate scan finished", summary, job["id"])
     except Exception as exc:
         app.logger.exception("duplicate scan failed")
         finish_job(job, "failed", explain(exc))
-
-def fmt_bytes(value):
-    value = float(value or 0)
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if value < 1024 or unit == "TB":
-            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
-        value /= 1024
-
 
 def run_duplicate_delete_job(job, selections, report):
     """Delete selected extra copies only after keeper and candidate validation."""
