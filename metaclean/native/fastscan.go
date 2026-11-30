@@ -248,6 +248,8 @@ func hashFile(ctx context.Context, root, full string, before fs.FileInfo) (fileR
 func scan(ctx context.Context, root string, includeHidden bool, visual bool, workers int, visualLimit int) (output, error) {
 	result := output{Version: version, Images: make([]fileRecord, 0), Groups: make([]groupRecord, 0), VisualGroups: make([]visualGroup, 0)}
 	if visualLimit < 1 { visualLimit = 5000 }
+	captureLimit := visualLimit * 2
+	if captureLimit > 40000 { captureLimit = 40000 }
 	imageCandidates := imageHeap{}
 	sizeCounts := make(map[int64]int)
 	err := filepath.WalkDir(root, func(full string, entry fs.DirEntry, walkErr error) error {
@@ -272,7 +274,7 @@ func scan(ctx context.Context, root string, includeHidden bool, visual bool, wor
 		result.Scanned++
 		if visual && imageExts[strings.ToLower(filepath.Ext(entry.Name()))] {
 			result.ImageCount++
-			retainImageCandidate(&imageCandidates, rec, visualLimit)
+			retainImageCandidate(&imageCandidates, rec, captureLimit)
 		}
 		sizeCounts[info.Size()]++
 		return nil
@@ -281,7 +283,6 @@ func scan(ctx context.Context, root string, includeHidden bool, visual bool, wor
 	if visual {
 		result.Images = []fileRecord(imageCandidates)
 		sort.Slice(result.Images, func(i, j int) bool { return imageBetter(result.Images[i], result.Images[j]) })
-		result.VisualSkipped = result.ImageCount - len(result.Images)
 	}
 
 	candidateCount := 0
@@ -368,20 +369,21 @@ func scan(ctx context.Context, root string, includeHidden bool, visual bool, wor
 		return result.Groups[i].Hash < result.Groups[j].Hash
 	})
 if visual && len(result.Images)>0 {
-		// Keep visual-similarity groups disjoint from exact-duplicate groups. Exact
-		// duplicate paths are already actionable and must not be offered twice.
-		exactPaths := make(map[string]struct{})
+		// Exact groups own their extra copies. Keep one exact representative eligible
+		// for visual matching so the same source cannot be offered twice.
+		exactCopies := make(map[string]struct{})
 		for _, group := range result.Groups {
-			for _, file := range group.Files {
-				exactPaths[file.Rel] = struct{}{}
+			for index, file := range group.Files {
+				if index > 0 { exactCopies[file.Rel] = struct{}{} }
 			}
 		}
 		visualRecords := make([]fileRecord, 0, len(result.Images))
 		for _, record := range result.Images {
-			if _, exact := exactPaths[record.Rel]; !exact {
+			if _, duplicate := exactCopies[record.Rel]; !duplicate {
 				visualRecords = append(visualRecords, record)
 			}
 		}
+		result.VisualSkipped = result.ImageCount - len(visualRecords)
 		visualGroups, done, skipped, note, visualErr := visualScan(ctx, root, visualRecords, workers, visualLimit)
 		if visualErr != nil { return result, visualErr }
 		result.VisualGroups = visualGroups
