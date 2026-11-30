@@ -387,14 +387,19 @@ class PlatformAndHostTests(unittest.TestCase):
         finally:
             metaclean.INDEX["items"] = previous
 
-    def test_visual_similarity_hashing_uses_hamming_distance_tree(self):
-        tree = metaclean._BKTree()
-        base = int("12" * 32, 16)
-        near = base ^ 0b101
-        far = base ^ ((1 << 128) - 1)
-        tree.add(base, {"rel": "base.jpg"})
-        self.assertEqual(tree.query(near, 3)[0][0]["rel"], "base.jpg")
-        self.assertEqual(tree.query(far, 3), [])
+    def test_native_duplicate_engine_is_required_without_python_fallback(self):
+        job = metaclean.new_job("duplicate-scan")
+        with patch.object(metaclean, "native_engine_path", return_value=None):
+            with self.assertRaises(metaclean.ToolError):
+                metaclean.run_native_duplicate_scan(job, True, False)
+
+    def test_native_hashing_is_used_for_original_file_rechecks(self):
+        payload = {"Hash": "ab" * 32}
+        proc = mock.Mock(returncode=0, stdout=json.dumps(payload), stderr="")
+        with patch.object(metaclean, "native_engine_path", return_value="/native/metaclean-fast"), \
+             patch.object(metaclean.subprocess, "run", return_value=proc) as native_run:
+            self.assertEqual(metaclean.sha256_file("/tmp/file.bin"), "ab" * 32)
+        self.assertEqual(native_run.call_args.args[0], ["/native/metaclean-fast", "--hash", "/tmp/file.bin"])
 
     def test_visual_groups_do_not_chain_through_nonrepresentative_images(self):
         with tempfile.TemporaryDirectory() as folder:
