@@ -327,7 +327,21 @@ func scan(ctx context.Context, root string, includeHidden bool, visual bool, wor
 		return result.Groups[i].Hash < result.Groups[j].Hash
 	})
 if visual && len(result.Images)>0 {
-		visualGroups, done, skipped, note, visualErr := visualScan(ctx, root, result.Images, workers, visualLimit)
+		// Keep visual-similarity groups disjoint from exact-duplicate groups. Exact
+		// duplicate paths are already actionable and must not be offered twice.
+		exactPaths := make(map[string]struct{})
+		for _, group := range result.Groups {
+			for _, file := range group.Files {
+				exactPaths[file.Rel] = struct{}{}
+			}
+		}
+		visualRecords := make([]fileRecord, 0, len(result.Images))
+		for _, record := range result.Images {
+			if _, exact := exactPaths[record.Rel]; !exact {
+				visualRecords = append(visualRecords, record)
+			}
+		}
+		visualGroups, done, skipped, note, visualErr := visualScan(ctx, root, visualRecords, workers, visualLimit)
 		if visualErr != nil { return result, visualErr }
 		result.VisualGroups = visualGroups
 		result.VisualDone = done
