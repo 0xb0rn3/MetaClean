@@ -30,7 +30,7 @@ try {
         throw "winget is required. Install Microsoft's App Installer from the Microsoft Store, then rerun this command."
     }
 
-    Write-Step "Installing Python, FFmpeg, ExifTool, qpdf and Go"
+    Write-Step "Installing Python, FFmpeg/ffprobe, ExifTool, qpdf and Go"
     foreach ($Package in $Packages) {
         Write-Host "Installing $Package ..."
         & winget install --exact --id $Package --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
@@ -113,12 +113,14 @@ try {
     if (($env:Path -split ";") -notcontains $BinDir) { $env:Path = "$env:Path;$BinDir" }
 
     Write-Step "Verifying all required native tools"
-    foreach ($Tool in @("exiftool", "ffmpeg", "qpdf")) {
+    foreach ($Tool in @("exiftool", "ffmpeg", "ffprobe", "qpdf", "go")) {
         if (-not (Get-Command $Tool -ErrorAction SilentlyContinue)) {
             throw "Required tool $Tool is unavailable after installation. Check winget output and PATH, then rerun install.ps1."
         }
         Write-Host "  $Tool : available" -ForegroundColor Green
     }
+    & $VenvPython -c "import flask, werkzeug, waitress"
+    if ($LASTEXITCODE -ne 0) { throw "The Python web dependencies failed their import check." }
 
     Write-Host ([Environment]::NewLine + "MetaClean is installed.") -ForegroundColor Green
     Write-Host "Open a NEW PowerShell window, then run: metaclean" -ForegroundColor Green
