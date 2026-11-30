@@ -9,6 +9,19 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import app as metaclean
 
 
+def make_jpeg_with_fbmd(record=b"FBMD01000012345678"):
+    iptc = b"\\x1c\\x02\\x28" + len(record).to_bytes(2, "big") + record
+    irb = (
+        b"8BIM" + (0x0404).to_bytes(2, "big")
+        + b"\\x00\\x00" + len(iptc).to_bytes(4, "big") + iptc
+    )
+    if len(iptc) % 2:
+        irb += b"\\x00"
+    payload = b"Photoshop 3.0\\x00" + irb
+    segment = b"\\xff\\xed" + (len(payload) + 2).to_bytes(2, "big") + payload
+    return b"\\xff\\xd8" + segment + b"\\xff\\xd9"
+
+
 class PlatformAndHostTests(unittest.TestCase):
     def setUp(self):
         self.client = metaclean.app.test_client()
@@ -213,6 +226,74 @@ class PlatformAndHostTests(unittest.TestCase):
             headers={"X-MC-Token": metaclean.TOKEN},
         )
         self.assertEqual(response.status_code, 400)
+
+    def test_fbmd_parser_finds_record_only_inside_jpeg_photoshop_iptc(self):
+        jpeg = make_jpeg_with_fbmd()
+        ranges = metaclean.find_fbmd_ranges_in_jpeg(jpeg)
+        self.assertEqual(len(ranges), 1)
+        start, end = ranges[0]
+        self.assertEqual(jpeg[start:end], b"FBMD01000012345678")
+
+    def test_fbmd_parser_ignores_malformed_or_unrelated_occurrences(self):
+        jpeg = make_jpeg_with_fbmd(b"FBMD01G00012345678")
+        self.assertEqual(metaclean.find_fbmd_ranges_in_jpeg(jpeg), [])
+        unrelated = b"\\xff\\xd8FBMD01000012345678\\xff\\xd9"
+        self.assertEqual(metaclean.find_fbmd_ranges_in_jpeg(unrelated), [])
+
+    def test_fbmd_cleaning_preserves_jpeg_length_and_unrelated_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "photo.jpg")
+            with open(source, "wb") as handle:
+                handle.write(make_jpeg_with_fbmd())
+            before = open(source, "rb").read()
+            start, end = metaclean.find_fbmd_ranges_in_jpeg(before)[0]
+            notes = []
+            output = metaclean.step_fbmd(source, folder, ".jpg", "image", 0, notes)
+            after = open(output, "rb").read()
+            self.assertEqual(len(before), len(after))
+            self.assertEqual(after[:start], before[:start])
+            self.assertEqual(after[end:], before[end:])
+            self.assertEqual(after[start:end], b"\\x00" * (end - start))
+            self.assertEqual(metaclean.find_fbmd_ranges_in_jpeg(after), [])
+            self.assertTrue(any("Meta FBMD" in note for note in notes))
+
+    def test_fbmd_original_scrub_preserves_source_photo_and_cleans_marker(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "photo.jpg")
+            with open(source, "wb") as handle:
+                handle.write(make_jpeg_with_fbmd())
+            before = open(source, "rb").read()
+            start, end = metaclean.find_fbmd_ranges_in_jpeg(before)[0]
+            count = metaclean.remove_fbmd_from_file_in_place(source)
+            after = open(source, "rb").read()
+            self.assertEqual(count, 1)
+            self.assertEqual(len(before), len(after))
+            self.assertEqual(after[:start], before[:start])
+            self.assertEqual(after[end:], before[end:])
+            self.assertEqual(after[start:end], b"\\x00" * (end - start))
+            self.assertEqual(metaclean.find_fbmd_ranges_in_jpeg(after), [])
+
+    def test_copy_cleanup_removes_fbmd_from_cleaned_copy_and_original(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "photo.jpg")
+            with open(source, "wb") as handle:
+                handle.write(make_jpeg_with_fbmd())
+            fake_tools = {"exiftool": {"available": False}}
+            with mock.patch.object(metaclean, "ROOT", folder), \\
+                 mock.patch.object(metaclean, "ROOT_REAL", os.path.realpath(folder)), \\
+                 mock.patch.object(metaclean, "WORK_BASE", folder), \\
+                 mock.patch.object(metaclean, "tools", return_value=fake_tools), \\
+                 mock.patch.object(metaclean, "plan_for", return_value=["fbmd"]), \\
+                 mock.patch.object(metaclean, "check_plan"), \\
+                 mock.patch.object(metaclean, "verify", return_value=None), \\
+                 mock.patch.object(metaclean, "index_upsert"):
+                result = metaclean.clean_one("photo.jpg", "copy", "auto", fake_tools)
+            original = open(source, "rb").read()
+            cleaned = open(os.path.join(folder, "photo.cleaned.jpg"), "rb").read()
+            self.assertEqual(result["status"], "ok")
+            self.assertEqual(result["fbmd_removed_from_original"], 1)
+            self.assertEqual(metaclean.find_fbmd_ranges_in_jpeg(original), [])
+            self.assertEqual(metaclean.find_fbmd_ranges_in_jpeg(cleaned), [])
 
     def test_termux_disables_mat2_and_uses_native_fallback_plan(self):
         old_termux = metaclean.IS_TERMUX
