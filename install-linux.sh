@@ -65,6 +65,8 @@ done
 
 say "Installing MetaClean into $INSTALL_DIR"
 mkdir -p "$INSTALL_DIR" "$HOME/.local/bin" "$HOME/MetaClean/Files"
+# Mirror upstream source so files removed upstream are not left stale in the install.
+find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 cp -a "$SOURCE_DIR/." "$INSTALL_DIR/"
 say "Building the required native Go engine"
 command -v go >/dev/null 2>&1 || fail "Go is required. Install the Go compiler package for this distribution, then rerun the installer."
