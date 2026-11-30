@@ -46,6 +46,7 @@ if IS_WINDOWS:
 else:
     DEFAULT_DATA = "~/.cache/metaclean"
 DATA_DIR = os.path.abspath(os.path.expanduser(os.environ.get("MCLEAN_DATA", DEFAULT_DATA)))
+MONITOR_CONFIG = os.path.join(DATA_DIR, "monitor.json")
 THUMB_DIR = os.path.join(DATA_DIR, "thumbs")
 TOKEN = secrets.token_urlsafe(24)
 MAX_REMOTE_FILES = 25
