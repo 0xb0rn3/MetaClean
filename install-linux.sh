@@ -58,6 +58,11 @@ else
   fail "Unsupported package manager. Install Python 3, ExifTool, FFmpeg and qpdf, then rerun this installer."
 fi
 
+say "Verifying required runtime tools"
+for tool in python3 go exiftool ffmpeg qpdf; do
+  command -v "$tool" >/dev/null 2>&1 || fail "Required executable '$tool' is missing after package installation."
+done
+
 say "Installing MetaClean into $INSTALL_DIR"
 mkdir -p "$INSTALL_DIR" "$HOME/.local/bin" "$HOME/MetaClean/Files"
 cp -a "$SOURCE_DIR/." "$INSTALL_DIR/"
