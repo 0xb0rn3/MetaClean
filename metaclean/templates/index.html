@@ -11,7 +11,7 @@
 :root{
   --bg:#0e1217;--panel:#161c23;--panel2:#1d252e;--text:#e9eef3;--muted:#8e9baa;--line:#27313c;
   --accent:#5b7cff;--accent-ink:#ffffff;--danger:#ff6b6b;--warn:#f5b84b;--ok:#47c98b;
-  --c-ai:#b78bff;--c-location:#4cc3ff;--c-identity:#ff9a55;--c-software:#e3d45c;--c-device:#8fa3b5;--c-other:#3a4653;
+  --c-ai:#b78bff;--c-location:#4cc3ff;--c-identity:#ff9a55;--c-software:#e3d45c;--c-device:#8fa3b5;--c-social:#55c8ce;--c-other:#3a4653;
   --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
   color-scheme:dark;
 }
@@ -19,7 +19,7 @@
   :root{
     --bg:#eef1f5;--panel:#ffffff;--panel2:#e7ecf2;--text:#121a24;--muted:#5a6a7b;--line:#d3dce6;
     --accent:#3552e8;--danger:#d63a3a;--warn:#a96a00;--ok:#16794d;
-    --c-ai:#7b4de0;--c-location:#0b78b0;--c-identity:#c2540a;--c-software:#8a7a00;--c-device:#5d7184;--c-other:#b9c5d1;
+    --c-ai:#7b4de0;--c-location:#0b78b0;--c-identity:#c2540a;--c-software:#8a7a00;--c-device:#5d7184;--c-social:#087e84;--c-other:#b9c5d1;
     color-scheme:light;
   }
 }
@@ -208,7 +208,8 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
         <label class="chk"><input type="checkbox" id="optDeleteOriginal"> Delete original after successful cleanup (copy mode only)</label>
       </div>
       <p class="hint" id="engineHint"></p>
-      <p class="hint">When enabled, the original is deleted only after a cleaned copy has been created successfully. This cannot guarantee secure erasure on flash storage.</p>
+      <p class="hint">For JPEGs containing a valid Meta FBMD identifier, MetaClean also removes only the FBMD record bytes from the source JPEG after the cleaned copy is created. The photo data and unrelated IPTC records are kept. This is a targeted change to the original file, separate from the option below.</p>
+      <p class="hint">When enabled, the original file is deleted only after a cleaned copy has been created successfully. This cannot guarantee secure erasure on flash storage.</p>
     </details>
     <details class="opts" id="duplicateOptions">
       <summary>Find and remove duplicate files</summary>
@@ -300,8 +301,8 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ICON = { image: '\u{1F5BC}\uFE0F', video: '\u{1F39E}\uFE0F', audio: '\u{1F3B5}', document: '\u{1F4C4}', other: '\u{1F4C1}' };
-  const CATS = { ai: 'AI / provenance', location: 'Location', identity: 'Identity', software: 'Software', device: 'Device', other: 'Other' };
-  const FLAG = ['ai', 'location', 'identity', 'software'];
+  const CATS = { ai: 'AI / provenance', location: 'Location', identity: 'Identity', software: 'Software', device: 'Device', social: 'Meta / social identifiers', other: 'Other' };
+  const FLAG = ['ai', 'location', 'identity', 'software', 'social'];
   const FINAL = ['done', 'failed', 'cancelled'];
   const HINTS = {
     auto: 'Choose the best available cleaner for each supported format on this operating system.',
@@ -582,9 +583,14 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
       h += '<div class="sum">' + segs.map((k) => '<span class="pill c-' + k + '">' + CATS[k] + ' ' + s[k] + '</span>').join('') + '</div>';
     }
     d.notes.forEach((n) => { h += '<div class="banner warn">' + esc(n) + '</div>'; });
+    if (d.fbmd && d.fbmd.present) {
+      h += '<div class="banner warn">Meta FBMD identifier detected in the original JPEG (' +
+        d.fbmd.count + ' valid record' + (d.fbmd.count === 1 ? '' : 's') +
+        '). Cleaning removes this record from the cleaned copy and, after that copy is verified, from the original JPEG as well.</div>';
+    }
     if (d.hidden_streams) h += '<div class="banner warn">' + d.hidden_streams + ' hidden data or attachment stream' + (d.hidden_streams === 1 ? '' : 's') + ' found. Cleaning removes them.</div>';
     if (d.tags.length) {
-      h += '<div class="tagbar"><label class="chk"><input type="checkbox" id="onlyFlag"' + (flagged ? ' checked' : '') + '> Only AI, location, identity and software tags</label></div><div class="tags" id="tagList"></div>';
+      h += '<div class="tagbar"><label class="chk"><input type="checkbox" id="onlyFlag"' + (flagged ? ' checked' : '') + '> Only AI, location, identity, software and Meta/social tags</label></div><div class="tags" id="tagList"></div>';
     }
     if (d.streams.length) {
       h += '<div class="sect">Streams</div>' + d.streams.map((st) =>
