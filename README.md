@@ -67,7 +67,7 @@ metaclean status   # show service state
 metaclean stop     # stop the service
 metaclean restart  # restart the service
 metaclean logs     # follow the service log
-metaclean-setup    # rerun the installer/updater
+metaclean-update   # fetch latest upstream archive and update in place\nmetaclean-setup    # compatibility alias for metaclean-update
 ```
 
 ## Linux installation
@@ -96,7 +96,7 @@ A single Unix bootstrapper detects Termux or a standard Linux distribution and s
 curl -fsSL https://raw.githubusercontent.com/0xb0rn3/MetaClean/main/install.sh | bash
 ```
 
-Use the Windows PowerShell command in the Windows section above on Windows.
+Use the Windows PowerShell command in the Windows section above on Windows. The installed Windows command `metaclean-update` refreshes from the latest complete upstream ZIP archive.
 
 ## Windows installation
 
@@ -116,16 +116,21 @@ The default file root is `%USERPROFILE%\MetaClean\Files`.
 
 ### Updating
 
-For a Git clone installation:
+Use the installed updater on Termux and Linux:
 
 ```bash
-cd ~/MetaClean
-git pull
-cd metaclean
-bash setup.sh
+metaclean-update
 ```
 
-For a direct-curl or ZIP installation, download and extract the newest archive again, then rerun `bash setup.sh` from the updated project directory. The installer refreshes the global copy under `~/.local/share/metaclean`.
+On Windows, open PowerShell and run:
+
+```powershell
+metaclean-update
+```
+
+The updater downloads the **complete latest `main` branch archive** from GitHub (codeload), extracts it into a temporary directory, validates that the expected application and installer files exist, and runs the newest platform installer. It does not fetch individual `raw.githubusercontent.com` files, so deleting or renaming an individual raw-file URL does not break an existing installation's update command. The updater is installed locally and remains available even if its original source file is later removed upstream. The current installation is not overwritten if the downloaded archive is incomplete. A working network connection and the platform's package/bootstrap tools are still required.
+
+This updates application source and rebuilds the required Go engine. It does not delete the user's media, settings stored outside the application directory, or recovery backups. Git users can still use `git pull` for source-checkout development; use `metaclean-update` to refresh the installed application.
 
 ## Features
 
