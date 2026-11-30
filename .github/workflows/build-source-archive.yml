@@ -8,6 +8,7 @@ on:
       - "install.sh"
       - "install-linux.sh"
       - "install.ps1"
+      - "update.ps1"
       - "README.md"
       - ".github/workflows/build-source-archive.yml"
   workflow_dispatch:
@@ -43,6 +44,7 @@ jobs:
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/metaclean-fast.exe metaclean/native/fastscan.go
           bash -n metaclean/setup.sh
           bash -n metaclean/run.sh
+          bash -n metaclean/update.sh
           bash -n install.sh
           bash -n install-linux.sh
           python - <<'PY'
@@ -52,6 +54,18 @@ jobs:
           assert "CGO_ENABLED=0 go build" in linux
           assert "ffprobe" in linux and "curl tar" in linux
           termux = Path("metaclean/setup.sh").read_text()
+          termux_updater = Path("metaclean/update.sh").read_text()
+          assert "codeload.github.com/0xb0rn3/MetaClean" in termux_updater
+          assert "raw.githubusercontent.com" not in termux_updater
+          assert "metaclean-update" in termux
+          assert 'find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} +' in termux
+          linux_updater = Path("install-linux.sh").read_text()
+          assert "codeload.github.com/0xb0rn3/MetaClean" in linux_updater
+          assert "metaclean-update" in linux_updater
+          windows_updater = Path("update.ps1").read_text()
+          assert "MetaClean/archive/refs/heads/main.zip" in windows_updater
+          assert "raw.githubusercontent.com" not in windows_updater
+          assert "update.ps1" in Path("install.ps1").read_text()
           assert "for package in python ffmpeg exiftool golang qpdf termux-tools;" in termux
           assert 'pkg install -y termux-api' in termux
           assert "for tool in python ffmpeg ffprobe exiftool go qpdf;" in termux
