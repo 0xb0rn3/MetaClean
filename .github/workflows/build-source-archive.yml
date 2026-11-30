@@ -45,7 +45,7 @@ jobs:
             pwsh -NoLogo -NoProfile -Command '$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "install.ps1"), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }'
           fi
           cd metaclean
-          python -m unittest discover -s tests -v
+          MCLEAN_NATIVE_BIN=/tmp/metaclean-fast python -m unittest discover -s tests -v
       - name: Rebuild source archive
         run: tar -cJf MetaClean-Termux.tar.xz metaclean
       - name: Commit refreshed archive
