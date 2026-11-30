@@ -52,7 +52,10 @@ jobs:
           assert "CGO_ENABLED=0 go build" in linux
           assert "ffprobe" in linux and "curl tar" in linux
           termux = Path("metaclean/setup.sh").read_text()
-          assert "for p in python ffmpeg exiftool go qpdf termux-tools termux-api;" in termux
+          assert "for package in python ffmpeg exiftool golang qpdf termux-tools;" in termux
+          assert 'pkg install -y termux-api' in termux
+          assert "for tool in python ffmpeg ffprobe exiftool go qpdf;" in termux
+          assert "pkg install golang" in termux
           assert "termux-notification termux-wake-lock termux-wake-unlock" in termux
           assert "CGO_ENABLED=0 go build" in termux and 'metaclean-fast" --version' in termux
           windows = Path("install.ps1").read_text()
