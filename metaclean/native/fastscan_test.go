@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 )
 
@@ -108,5 +109,30 @@ func TestVisualFingerprintHammingAndBKTree(t *testing.T) {
     tree.query(base, 3, &matches)
     if len(matches) != 2 {
         t.Fatalf("query after insert returned %d matches, want 2", len(matches))
+    }
+}
+
+func TestImageHeapRetainsLargestThenNewestWithinBound(t *testing.T) {
+    candidates := imageHeap{}
+    all := []fileRecord{
+        {Rel: "old-large.jpg", Size: 900, MTimeNS: 10},
+        {Rel: "new-small.jpg", Size: 100, MTimeNS: 99},
+        {Rel: "mid.jpg", Size: 500, MTimeNS: 50},
+        {Rel: "new-large.jpg", Size: 900, MTimeNS: 20},
+        {Rel: "same-size-a.jpg", Size: 500, MTimeNS: 40},
+    }
+    for _, record := range all {
+        retainImageCandidate(&candidates, record, 3)
+    }
+    if len(candidates) != 3 {
+        t.Fatalf("retained %d images, want exactly 3", len(candidates))
+    }
+    sort.Slice(candidates, func(i, j int) bool { return imageBetter(candidates[i], candidates[j]) })
+    got := []string{candidates[0].Rel, candidates[1].Rel, candidates[2].Rel}
+    want := []string{"new-large.jpg", "old-large.jpg", "mid.jpg"}
+    for i := range want {
+        if got[i] != want[i] {
+            t.Fatalf("rank %d = %q, want %q (all: %#v)", i, got[i], want[i], got)
+        }
     }
 }
