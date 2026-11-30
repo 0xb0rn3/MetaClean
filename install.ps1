@@ -70,8 +70,11 @@ try {
     $NativeDir = Join-Path $InstallDir "bin"
     New-Item -ItemType Directory -Force -Path $NativeDir | Out-Null
     $NativeExe = Join-Path $NativeDir "metaclean-fast.exe"
+    $env:CGO_ENABLED = "0"
     & go build -trimpath -ldflags "-s -w" -o $NativeExe (Join-Path $InstallDir "native\fastscan.go")
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $NativeExe)) {
+    $GoBuildExit = $LASTEXITCODE
+    Remove-Item Env:CGO_ENABLED -ErrorAction SilentlyContinue
+    if ($GoBuildExit -ne 0 -or -not (Test-Path $NativeExe)) {
         throw "The native Go engine failed to build. MetaClean will not install without it."
     }
     & $NativeExe --version | Out-Null
