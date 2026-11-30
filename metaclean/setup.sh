@@ -27,7 +27,7 @@ DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold upg
 
 step "Installing required packages"
 CORE_FAILED=0
-for p in python ffmpeg exiftool termux-api go; do
+for p in python ffmpeg exiftool go qpdf; do
   if pkg install -y "$p" >/dev/null 2>&1; then ok "$p"; else fail "$p could not be installed"; CORE_FAILED=1; fi
 done
 if [ "$CORE_FAILED" -ne 0 ]; then
@@ -36,7 +36,7 @@ if [ "$CORE_FAILED" -ne 0 ]; then
 fi
 
 step "Installing optional packages"
-for p in qpdf termux-tools libffi openssl clang make pkg-config glib gobject-introspection libcairo gdk-pixbuf poppler; do
+for p in termux-api termux-tools libffi openssl clang make pkg-config glib gobject-introspection libcairo gdk-pixbuf poppler; do
   if pkg install -y "$p" >/dev/null 2>&1; then ok "$p"; else warn "$p not installed (optional)"; fi
 done
 
