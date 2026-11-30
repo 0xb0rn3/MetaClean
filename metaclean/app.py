@@ -508,41 +508,19 @@ class _BKTree:
 
 
 def run_visual_duplicate_scan(job, image_records):
-    """Find visually similar still images. This is opt-in and bounded by VISUAL_SCAN_LIMIT."""
+    """Find perceptually similar still images without transitive similarity chaining."""
     if not image_records:
         return [], 0, 0
     if not shutil.which("ffmpeg"):
         job.setdefault("notes", []).append("Visual matching skipped: FFmpeg is not installed.")
         return [], 0, len(image_records)
-    selected = sorted(image_records, key=lambda item: (-int(item.get("size", 0)), -float(item.get("mtime", 0)), item.get("rel", "").lower()))[:VISUAL_SCAN_LIMIT]
+    selected = sorted(
+        image_records,
+        key=lambda item: (-int(item.get("size", 0)), -float(item.get("mtime", 0)), item.get("rel", "").lower()),
+    )[:VISUAL_SCAN_LIMIT]
     skipped = max(0, len(image_records) - len(selected))
-    tree = _BKTree()
-    parent = {}
-    rank = {}
-    records = {}
-    max_edge = {}
     done = 0
-    lock = threading.Lock()
-
-    def find(value):
-        parent.setdefault(value, value)
-        if parent[value] != value:
-            parent[value] = find(parent[value])
-        return parent[value]
-
-    def union(left, right, distance):
-        a, b = find(left), find(right)
-        if a == b:
-            max_edge[a] = max(max_edge.get(a, 0), distance)
-            return
-        edge_max = max(max_edge.get(a, 0), max_edge.get(b, 0), distance)
-        if rank.get(a, 0) < rank.get(b, 0):
-            a, b = b, a
-        parent[b] = a
-        if rank.get(a, 0) == rank.get(b, 0):
-            rank[a] = rank.get(a, 0) + 1
-        max_edge[a] = edge_max
-        max_edge.pop(b, None)
+    records = []
 
     def fingerprint(item):
         full = os.path.join(ROOT, item["rel"])
@@ -584,52 +562,61 @@ def run_visual_duplicate_scan(job, image_records):
                 except Exception:
                     record = None
                 done += 1
-                with lock:
-                    job["visual_done"] = done
-                    job["visual_total"] = len(selected)
-                    job["current"] = item["rel"]
+                job["visual_done"] = done
+                job["visual_total"] = len(selected)
+                job["current"] = item["rel"]
                 if record:
-                    rel = record["rel"]
-                    value = int(record["fingerprint"], 16)
-                    records[rel] = record
-                    for other, distance in tree.query(value, 18):
-                        if record["sha256"] != other["sha256"]:
-                            union(rel, other["rel"], distance)
-                    tree.add(value, record)
+                    records.append(record)
                 try:
                     nxt = next(iterator)
                     pending[pool.submit(fingerprint, nxt)] = nxt
                 except StopIteration:
                     pass
 
-    components = {}
-    for rel, record in records.items():
-        components.setdefault(find(rel), []).append(record)
-    groups = []
-    for members in components.values():
-        distinct = {item["sha256"] for item in members}
-        if len(members) < 2 or len(distinct) < 2:
+    # Process in keeper-quality order. Each candidate must be close to the group's
+    # representative, preventing A~B~C transitive chains from merging unrelated photos.
+    records.sort(key=lambda item: (-item["size"], -item["mtime"], item["rel"].lower()))
+    tree = _BKTree()
+    clusters = {}
+    distances = {}
+    for record in records:
+        value = int(record["fingerprint"], 16)
+        matches = [
+            (other, distance) for other, distance in tree.query(value, 18)
+            if record["sha256"] != other["sha256"]
+        ]
+        if not matches:
+            clusters[record["rel"]] = [record]
+            distances[record["rel"]] = 0
+            tree.add(value, record)
             continue
+        representative, distance = min(matches, key=lambda pair: (pair[1], pair[0]["rel"].lower()))
+        key = representative["rel"]
+        clusters[key].append(record)
+        distances[key] = max(distances.get(key, 0), distance)
+
+    groups = []
+    for representative_rel, members in clusters.items():
+        if len(members) < 2:
+            continue
+        representative = members[0]
         members.sort(key=lambda item: (-item["size"], -item["mtime"], item["rel"].lower()))
         rels = sorted(item["rel"] for item in members)
         group_id = "visual:" + hashlib.sha256("\\n".join(rels).encode("utf-8")).hexdigest()
-        score = max(0, 100 - round(max_edge.get(find(members[0]["rel"]), 0) * 100 / 256))
-        files = []
-        for item in members:
-            files.append({
-                "rel": item["rel"], "name": item["name"], "size": item["size"],
-                "mtime": item["mtime"], "mtime_ns": item["mtime_ns"],
-                "sha256": item["sha256"], "fingerprint": item["fingerprint"],
-            })
+        similarity = max(0, 100 - round(distances.get(representative_rel, 0) * 100 / 256))
+        files = [{
+            "rel": item["rel"], "name": item["name"], "size": item["size"],
+            "mtime": item["mtime"], "mtime_ns": item["mtime_ns"],
+            "sha256": item["sha256"], "fingerprint": item["fingerprint"],
+        } for item in members]
         wasted = sum(item["size"] for item in members[1:])
         groups.append({
             "hash": group_id, "size": max(item["size"] for item in members),
             "files": files, "copies": len(files), "wasted_bytes": wasted,
-            "match_type": "visual", "similarity": score,
+            "match_type": "visual", "similarity": similarity,
         })
     groups.sort(key=lambda group: (-group["wasted_bytes"], -group["size"], group["hash"]))
     return groups, done, skipped
-
 
 def recommended_keeper_key(item, match_type):
     # Keep the best available version: larger source first, then newest, then stable path.
