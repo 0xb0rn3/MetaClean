@@ -73,6 +73,10 @@ jobs:
           assert 'tail -n 35 "$PIP_LOG"' in termux
           app_source = Path("metaclean/app.py").read_text()
           assert 'MONITOR_CONFIG = os.path.join(DATA_DIR, "monitor.json")' in app_source
+          assert 'MONITOR = {"enabled": False, "interval": 5, "seen": {}, "thread": None}' in app_source
+          assert 'MONITOR_LOCK = threading.RLock()' in app_source
+          import ast
+          ast.parse(app_source)
           termux_run = Path("metaclean/run.sh").read_text()
           assert "READY=0" in termux_run and "urlopen" in termux_run
           assert "Recent server log:" in termux_run
