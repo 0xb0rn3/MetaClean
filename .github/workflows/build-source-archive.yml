@@ -11,6 +11,9 @@ on:
       - ".github/workflows/build-source-archive.yml"
   workflow_dispatch:
 
+concurrency:
+  group: metaclean-source-archive
+  cancel-in-progress: true
 permissions:
   contents: write
 
@@ -41,6 +44,21 @@ jobs:
           bash -n metaclean/run.sh
           bash -n install.sh
           bash -n install-linux.sh
+          python - <<'PY'
+          from pathlib import Path
+          linux = Path("install-linux.sh").read_text()
+          assert linux.index('cp -a "$SOURCE_DIR/." "$INSTALL_DIR/"') < linux.index('go build')
+          termux = Path("metaclean/setup.sh").read_text()
+          assert "for p in python ffmpeg exiftool go qpdf;" in termux
+          assert 'go build' in termux and 'metaclean-fast" --version' in termux
+          windows = Path("install.ps1").read_text()
+          assert "GoLang.Go" in windows and "go build" in windows and "failed its startup check" in windows
+          app = Path("metaclean/app.py").read_text()
+          assert "bounded Python fallback is active" not in app
+          native = app[app.index("def native_file_hash"):app.index("def run_duplicate_scan_job")]
+          assert "hashlib" not in native
+          print("Installer order, required native engine, and no-fallback checks passed.")
+          PY
           if command -v pwsh >/dev/null 2>&1; then
             pwsh -NoLogo -NoProfile -Command '$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "install.ps1"), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }'
           fi
