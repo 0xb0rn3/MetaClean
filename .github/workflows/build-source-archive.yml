@@ -36,6 +36,7 @@ jobs:
           gofmt -w metaclean/native/fastscan.go metaclean/native/fastscan_test.go
           (cd metaclean/native && GO111MODULE=off go test -race -count=1)
           go build -trimpath -ldflags="-s -w" -o /tmp/metaclean-fast metaclean/native/fastscan.go
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/metaclean-fast.exe metaclean/native/fastscan.go
           bash -n metaclean/setup.sh
           bash -n metaclean/run.sh
           bash -n install.sh
