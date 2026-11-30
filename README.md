@@ -2,7 +2,7 @@
 
 **MetaClean** is a cross-platform metadata inspection and sanitization toolkit for Android/Termux, Linux distributions and Windows. It includes a local dashboard and an optional private-LAN upload host.
 
-It inventories accessible files, reports metadata in supported formats, and creates cleaned copies by default. Original files are preserved unless the operator explicitly enables replacement or the separate **Delete original after successful cleanup** option.
+It inventories accessible files, reports metadata in supported formats, and creates cleaned copies by default. One narrow exception: when a JPEG contains a valid Meta FBMD identifier, MetaClean clears only that identifier in the original JPEG after the cleaned copy has been written successfully; the image data and unrelated IPTC resources are preserved. Other original content is preserved unless the operator enables replacement or **Delete original after successful cleanup**.
 
 ## Installation options (Termux)
 
@@ -131,6 +131,7 @@ For a direct-curl or ZIP installation, download and extract the newest archive a
 
 - Recursive inventory of accessible regular files under `~/storage/shared`, including unsupported extensions.
 - Metadata inspection using ExifTool and MAT2 when available. Termux deliberately skips MAT2 and uses ExifTool, FFmpeg and built-in document fallbacks.
+- **Meta FBMD detection and removal for JPEGs**: parses JPEG APP13 → Photoshop IRB → IPTC (resource `0x0404`) and validates FBMD records in IPTC Special Instructions. It clears the FBMD record bytes in the cleaned copy and, after the copy is produced, the source JPEG too. It does not re-encode image pixels or blank unrelated IPTC resources.
 - Image and video thumbnails, file filtering, progress tracking, and batch jobs.
 - **Duplicate finder** scans all accessible file types for byte-identical copies using SHA-256 hashes, groups matching files regardless of names, and estimates reclaimable space. It is read-only until removal is explicitly confirmed; choose one keeper per group and MetaClean rechecks the files before deleting extra copies.
 - **RUN ALL** scans storage and sanitizes supported originals into adjacent `.cleaned` copies.
@@ -172,6 +173,7 @@ Actual cleaning coverage depends on installed tools and each format's support. U
 - A remote upload is temporarily written to the host's system temp directory for processing and download. Normal completion removes the temporary workspace when the response closes; an abrupt power loss or process kill can interrupt that cleanup.
 - Automatic cleaning uses copy mode. Review outputs before sharing or deleting originals.
 - Duplicate detection is exact-content matching, not visual similarity: resized, recompressed or edited photos are not duplicates unless their bytes are identical. Duplicate scan includes all accessible regular files, including formats MetaClean cannot clean. Keep at least one copy in every group; deletion is ordinary filesystem deletion.
+- Meta FBMD scrubbing is currently specific to valid records in JPEG Photoshop/IPTC APP13 blocks. It does not claim to remove every Facebook-related identifier from every format or remove server-side/social-platform records.
 - Metadata removal is format-specific. A clean verification scan is not proof that every possible embedded provenance structure has been removed.
 - MetaClean is **not** a secure-erasure tool. Flash storage wear levelling, snapshots, caches, and cloud backups prevent reliable forensic erasure through ordinary file deletion.
 - Keep independent backups of important files. Use replace and delete actions carefully.
