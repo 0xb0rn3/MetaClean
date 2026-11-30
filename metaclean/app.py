@@ -1196,7 +1196,7 @@ def clean_one(rel, mode, engine, T):
         shutil.rmtree(work, ignore_errors=True)
     after = os.stat(dest, follow_symlinks=False)
     index_upsert(dest)
-    residual = verify(dest, T)
+    residual = staged_residual if staged_residual is not None else verify(dest, T)
     fbmd_removed_from_original = 0
     if mode == "copy" and ext in FBMD_EXTENSIONS:
         try:
@@ -1453,7 +1453,7 @@ def run_duplicate_scan_job(job, include_hidden=True, notify=True, visual=False):
                                     st = entry.stat(follow_symlinks=False)
                                     rec = {"rel": rel, "name": entry.name, "size": st.st_size,
                                            "mtime": st.st_mtime, "mtime_ns": st.st_mtime_ns}
-                                    if os.path.splitext(entry.name)[1].lower() in DISCOVERY_TYPES["image"]:
+                                    if visual and os.path.splitext(entry.name)[1].lower() in DISCOVERY_TYPES["image"]:
                                         images.append(rec)
                                     size_buckets.setdefault(st.st_size, []).append(rec)
                                     scanned += 1
@@ -1524,7 +1524,9 @@ def run_duplicate_scan_job(job, include_hidden=True, notify=True, visual=False):
         visual_groups = []
         visual_done = visual_skipped = 0
         if visual:
-            visual_groups, visual_done, visual_skipped = run_visual_duplicate_scan(job, native["images"])
+            exact_extra_rels = {item["rel"] for group in groups for item in group["files"][1:]}
+            visual_images = [item for item in native["images"] if item["rel"] not in exact_extra_rels]
+            visual_groups, visual_done, visual_skipped = run_visual_duplicate_scan(job, visual_images)
             if job["_cancel"].is_set():
                 finish_job(job, "cancelled", "Visual duplicate scan cancelled. No files were changed.")
                 return
