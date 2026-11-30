@@ -1534,6 +1534,14 @@ def run_duplicate_scan_job(job, include_hidden=True, notify=True, visual=False):
         app.logger.exception("duplicate scan failed")
         finish_job(job, "failed", explain(exc))
 
+def fmt_bytes(value):
+    value = float(value or 0)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024
+
+
 def run_duplicate_delete_job(job, selections, report):
     """Delete selected extra copies only after keeper and candidate validation."""
     job["status"] = "running"
