@@ -36,7 +36,7 @@ if [ "$CORE_FAILED" -ne 0 ]; then
 fi
 
 step "Installing optional packages"
-for p in qpdf termux-tools libffi openssl clang make pkg-config glib gobject-introspection libcairo gdk-pixbuf poppler; do
+for p in qpdf termux-tools libffi openssl clang make go pkg-config glib gobject-introspection libcairo gdk-pixbuf poppler; do
   if pkg install -y "$p" >/dev/null 2>&1; then ok "$p"; else warn "$p not installed (optional)"; fi
 done
 
@@ -92,6 +92,19 @@ SOURCE_REAL="$(cd "$APP_DIR" && pwd -P)"
 TARGET_REAL="$(mkdir -p "$INSTALL_DIR" && cd "$INSTALL_DIR" && pwd -P)"
 if [ "$SOURCE_REAL" != "$TARGET_REAL" ]; then
   cp -a "$APP_DIR/." "$INSTALL_DIR/"
+fi
+
+step "Building the native Go accelerator"
+mkdir -p "$INSTALL_DIR/bin"
+if command -v go >/dev/null 2>&1; then
+  if (cd "$INSTALL_DIR" && go build -trimpath -ldflags="-s -w" -o "$INSTALL_DIR/bin/metaclean-fast" "$INSTALL_DIR/native/fastscan.go"); then
+    chmod +x "$INSTALL_DIR/bin/metaclean-fast"
+    ok "Native Go duplicate scanner built"
+  else
+    warn "Native scanner build failed; MetaClean will use its bounded Python fallback"
+  fi
+else
+  warn "Go compiler is unavailable; MetaClean will use its bounded Python fallback"
 fi
 chmod +x "$INSTALL_DIR/app.py" "$INSTALL_DIR/run.sh" "$INSTALL_DIR/setup.sh"
 ln -sf "$INSTALL_DIR/run.sh" "$PREFIX/bin/metaclean"
