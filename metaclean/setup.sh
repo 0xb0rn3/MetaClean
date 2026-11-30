@@ -27,24 +27,20 @@ DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold upg
 
 step "Installing required packages"
 CORE_FAILED=0
-for p in python ffmpeg exiftool go qpdf; do
+for p in python ffmpeg exiftool go qpdf termux-tools termux-api; do
   if pkg install -y "$p" >/dev/null 2>&1; then ok "$p"; else fail "$p could not be installed"; CORE_FAILED=1; fi
 done
 if [ "$CORE_FAILED" -ne 0 ]; then
   fail "Required packages are missing. Check your connection or run: termux-change-repo"
   exit 1
 fi
-for tool in python ffmpeg exiftool go qpdf; do
+for tool in python ffmpeg ffprobe exiftool go qpdf termux-setup-storage termux-media-scan termux-notification termux-wake-lock termux-wake-unlock; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     fail "Required executable '$tool' is not available after package installation."
     exit 1
   fi
 done
 
-step "Installing optional packages"
-for p in termux-api termux-tools libffi openssl clang make pkg-config glib gobject-introspection libcairo gdk-pixbuf poppler; do
-  if pkg install -y "$p" >/dev/null 2>&1; then ok "$p"; else warn "$p not installed (optional)"; fi
-done
 
 step "Linking shared storage"
 if [ ! -d "$HOME/storage/shared" ]; then
@@ -81,13 +77,9 @@ printf '  exiftool            %s\n' "$(exiftool -ver 2>/dev/null || echo missing
 printf '  ffmpeg              %s\n' "$(ffmpeg -version 2>/dev/null | head -n 1 | cut -d' ' -f3 || echo missing)"
 printf '  qpdf                %s\n' "$(qpdf --version 2>/dev/null | head -n 1 || echo missing)"
 printf '  mat2                disabled on Termux'
-if command -v termux-notification >/dev/null 2>&1; then
-  printf '  termux-notification present\n'
-else
-  printf '  termux-notification missing\n'
-fi
+printf '  Termux:API package and companion app required for notifications and wake locks\n'
 echo
-echo "Notifications and Host-mode wake locks also need the Termux:API Android app, installed from the same source as Termux (F-Droid or GitHub)."
+echo "The separate Termux:API Android companion app is required for notifications and wake locks; install it from the same source as Termux (F-Droid or GitHub)."
 echo "Host mode requests the Android wake lock only while LAN hosting is enabled; it is released when hosting is stopped."
 echo "Start MetaClean with: ./run.sh"
 
