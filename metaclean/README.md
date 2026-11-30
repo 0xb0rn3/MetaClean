@@ -40,7 +40,7 @@ bash setup.sh
 
 ## Complete setup
 
-Grant shared-storage permission when Android prompts you. Setup installs required packages and Python dependencies, attempts to compile the native Go duplicate scanner, and creates the global `metaclean` command. Go is optional; a bounded parallel Python fallback is available.
+Grant shared-storage permission when Android prompts you. Setup installs required packages, the Go compiler, and Python web-app dependencies, then compiles and verifies the required native Go engine before creating the global `metaclean` command. The Flask dashboard/API still uses Python, but hashing and duplicate analysis require Go and never fall back to Python.
 
 Start from any directory:
 
@@ -66,9 +66,9 @@ The upload portal is separate from the personal-storage dashboard. Remote client
 
 ## Native acceleration and low-memory processing
 
-Termux setup attempts to install Go and compile `native/fastscan.go` into the installed `bin/metaclean-fast` executable. The scanner uses a two-pass traversal (count sizes, then hash same-size candidates), bounded goroutines, and 1 MiB streaming buffers. It avoids loading whole files into RAM. When Go is unavailable or the binary cannot start, MetaClean falls back to bounded Python threads and `hashlib`.
+Termux setup installs Go and compiles `native/fastscan.go` into the required `bin/metaclean-fast` executable. Installation fails if the Go compiler or native build is unavailable. The scanner uses a same-size prefilter, bounded goroutines, and streaming buffers; it never loads whole files into RAM for hashing. Exact hashing, visual fingerprints, and duplicate grouping have no Python fallback.
 
-Independent files are cleaned concurrently with a bounded worker pool. Tool processes are not spawned without a cap because ExifTool and FFmpeg can consume significant memory. Defaults can be tuned using `MCLEAN_WORKERS`, `MCLEAN_HASH_WORKERS`, and `MCLEAN_CLEAN_WORKERS`; each is clamped internally. Use lower values on phones with limited RAM. The dashboard reports whether the Go accelerator or Python fallback is active.
+Independent files are cleaned concurrently with a bounded worker pool. Tool processes are not spawned without a cap because ExifTool and FFmpeg can consume significant memory. Defaults can be tuned using `MCLEAN_WORKERS`, `MCLEAN_HASH_WORKERS`, and `MCLEAN_CLEAN_WORKERS`; each is clamped internally. Use lower values on phones with limited RAM. The dashboard reports the required Go engine status and surfaces an installation error if it is missing.
 
 ## Verified replacement and separate-copy mode
 
@@ -78,7 +78,7 @@ Choose **Save a separate .cleaned copy** to preserve the source path. The option
 
 ## Intelligent duplicate detection
 
-The fast exact scan uses the native Go SHA-256 scanner when built. It groups byte-identical files even when names or folders differ, excludes known cache/temp clutter, and does not treat hard links as extra copies. Python multithreaded hashing is the fallback. The suggested keeper favours larger and newer candidates; file size is only a quality heuristic.
+The required Go scanner performs bounded parallel SHA-256 hashing for exact duplicates and 256-bit FFmpeg-based image fingerprinting for optional visual candidates. It groups files regardless of names or folders, excludes known cache/temp clutter, and does not count hard links as extra physical copies. Python is not a scan/hash fallback. The suggested keeper favours larger and newer candidates; file size is only a quality heuristic.
 
 Enable **Deep scan: include visually similar photos** to use FFmpeg-based 256-bit image difference hashes. This can find many resized, recompressed or re-encoded still photos that do not have identical bytes. Visual groups are anchored to one representative rather than merged through transitive matches. The scan is capped by `MCLEAN_VISUAL_LIMIT` (default 5000 photos); it is slower than exact scanning and may produce false positives. It does not compare video clips. Inspect the paths and previews before confirming removal. Both file SHA-256 and the visual fingerprint are rechecked immediately before removal.
 
@@ -132,9 +132,9 @@ Open **Find and remove duplicate files** and run a fast exact scan, or enable th
 ## Workflow
 
 - **Scan** inventories all accessible regular files under `~/storage/shared`, including unknown extensions. Android's protected `Android/data` and `Android/obb` trees are excluded because ordinary Termux storage permission does not grant access to them.
-- **RUN ALL** inventories storage and cleans every supported original using copy mode. Unsupported files remain visible and are never sent through an arbitrary cleaner.
+- **RUN ALL** inventories storage and atomically replaces supported originals by default after the staged output passes verification. A `.metaclean.bak` recovery copy is retained. Separate-copy mode remains available. Unsupported files remain visible and are never sent through an arbitrary cleaner.
 - **Automatic monitoring** watches supported file signatures while MetaClean's server process is running. It cleans new or changed supported files into adjacent `.cleaned` copies. The preference persists and resumes the next time the service starts.
-- Individual inspection and cleaning remain available from file cards. Manual replace mode must be used cautiously; the backend retains a backup before replacing an original.
+- Individual inspection and cleaning remain available from file cards. Replace mode is the default: the staged output is flushed and verified, source extended attributes are not copied back, and the cleaned file atomically takes the original path. A `.metaclean.bak` recovery copy is retained.
 
 ## License and attribution
 
