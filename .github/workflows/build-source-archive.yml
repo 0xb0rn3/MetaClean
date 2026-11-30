@@ -74,6 +74,9 @@ jobs:
           termux_run = Path("metaclean/run.sh").read_text()
           assert "READY=0" in termux_run and "urlopen" in termux_run
           assert "Recent server log:" in termux_run
+          assert 'start|open)' in termux_run
+          assert 'if http_ready; then' in termux_run
+          assert 'MetaClean is responding at $URL' in termux_run
           assert 'pkg install -y termux-api' in termux
           assert "for tool in python ffmpeg ffprobe exiftool go qpdf;" in termux
           assert "pkg install golang" in termux
