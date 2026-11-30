@@ -103,6 +103,18 @@ try {
     $LauncherText = "@echo off" + $NewLine + "cd /d " + $Quote + $InstallDir + $Quote + $NewLine + $Quote + $VenvPython + $Quote + " " + $Quote + $AppFile + $Quote + " %*" + $NewLine
     Set-Content -Path $Launcher -Value $LauncherText -Encoding ASCII
 
+    # Keep a self-contained updater in the installed bin directory. It downloads
+    # the complete upstream ZIP, so it still works if individual raw files move.
+    $UpdaterSource = Join-Path $TempDir "MetaClean-main\\update.ps1"
+    if (Test-Path $UpdaterSource) {
+        Copy-Item -Path $UpdaterSource -Destination (Join-Path $InstallDir "update.ps1") -Force
+    }
+    $UpdaterCmd = Join-Path $BinDir "metaclean-update.cmd"
+    $UpdaterPs1 = Join-Path $InstallDir "update.ps1"
+    $UpdaterText = "@echo off" + $NewLine + "powershell.exe -NoProfile -ExecutionPolicy Bypass -File " + $Quote + $UpdaterPs1 + $Quote + " %*" + $NewLine
+    Set-Content -Path $UpdaterCmd -Value $UpdaterText -Encoding ASCII
+    Copy-Item -Path $UpdaterCmd -Destination (Join-Path $BinDir "metaclean-setup.cmd") -Force
+
     $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
     $PathParts = @()
     if ($UserPath) { $PathParts = $UserPath -split ";" }
