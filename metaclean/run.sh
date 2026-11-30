@@ -29,14 +29,41 @@ case "${1:-start}" in
 esac
 
 if [ ! -d "$APP_HOME" ]; then echo "MetaClean installation not found. Run setup.sh first."; exit 1; fi
-if ! command -v python >/dev/null 2>&1 || ! python -c 'import flask, waitress' >/dev/null 2>&1; then echo "Dependencies missing. Run metaclean-setup."; exit 1; fi
+if ! command -v python >/dev/null 2>&1; then
+  echo "Python is missing. Run: pkg install python"
+  exit 1
+fi
+if ! python -c 'import flask, werkzeug, waitress' >/dev/null 2>&1; then
+  echo "Python web dependencies are missing. Run: metaclean-update"
+  echo "Installer log: $HOME/.cache/metaclean/pip-install.log"
+  exit 1
+fi
 if ! is_running; then
   rm -f "$PIDFILE"
-  (cd "$APP_HOME" && nohup env MCLEAN_PORT="$PORT" GI_TYPELIB_PATH="${PREFIX}/lib/girepository-1.0${GI_TYPELIB_PATH:+:$GI_TYPELIB_PATH}" python app.py >>"$LOGFILE" 2>&1 </dev/null & echo $! > "$PIDFILE")
-  sleep 2
+  cd "$APP_HOME" || exit 1
+  nohup env MCLEAN_PORT="$PORT" GI_TYPELIB_PATH="${PREFIX}/lib/girepository-1.0${GI_TYPELIB_PATH:+:$GI_TYPELIB_PATH}" python app.py >>"$LOGFILE" 2>&1 </dev/null &
+  SERVER_PID=$!
+  echo "$SERVER_PID" > "$PIDFILE"
 fi
-if ! is_running; then echo "MetaClean failed to start. Check: metaclean logs"; exit 1; fi
-echo "MetaClean is available at $URL"
+
+# Do not announce/open the URL until the HTTP server has actually responded.
+READY=0
+for _ in $(seq 1 15); do
+  if python -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=1).read(1)' "$URL" >/dev/null 2>&1; then
+    READY=1
+    break
+  fi
+  if ! is_running; then break; fi
+  sleep 1
+done
+if [ "$READY" -ne 1 ]; then
+  echo "MetaClean server failed to become ready at $URL."
+  echo "Recent server log:"
+  tail -n 50 "$LOGFILE" 2>/dev/null || true
+  rm -f "$PIDFILE"
+  exit 1
+fi
+echo "MetaClean is running at $URL"
 if [ "${1:-}" = "open" ] || [ "${2:-}" = "--open" ]; then
   command -v termux-open-url >/dev/null 2>&1 && termux-open-url "$URL" || echo "Open $URL in your browser."
 else
