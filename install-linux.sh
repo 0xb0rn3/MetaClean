@@ -58,6 +58,9 @@ else
   fail "Unsupported package manager. Install Python 3, ExifTool, FFmpeg and qpdf, then rerun this installer."
 fi
 
+say "Installing MetaClean into $INSTALL_DIR"
+mkdir -p "$INSTALL_DIR" "$HOME/.local/bin" "$HOME/MetaClean/Files"
+cp -a "$SOURCE_DIR/." "$INSTALL_DIR/"
 say "Building the required native Go engine"
 command -v go >/dev/null 2>&1 || fail "Go is required. Install the Go compiler package for this distribution, then rerun the installer."
 mkdir -p "$INSTALL_DIR/bin"
