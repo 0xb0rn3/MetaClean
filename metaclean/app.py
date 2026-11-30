@@ -21,7 +21,7 @@ import threading
 import time
 import uuid
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from urllib.parse import urlsplit
 
 from flask import Flask, jsonify, render_template, request, send_file
@@ -92,6 +92,10 @@ for _ext, _mime in {
 app = Flask(__name__)
 app.json.sort_keys = False
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
+MAX_WORKERS = max(1, min(8, int(os.environ.get("MCLEAN_WORKERS", min(4, max(2, os.cpu_count() or 2))))))
+HASH_WORKERS = max(1, min(8, int(os.environ.get("MCLEAN_HASH_WORKERS", MAX_WORKERS))))
+CLEAN_WORKERS = max(1, min(6, int(os.environ.get("MCLEAN_CLEAN_WORKERS", min(4, MAX_WORKERS)))))
+VISUAL_SCAN_LIMIT = max(100, min(20000, int(os.environ.get("MCLEAN_VISUAL_LIMIT", "5000"))))
 POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="job")
 CLEAN_LOCK = threading.Lock()
 HOSTING = {"enabled": False, "token": "", "wake_lock": None}
@@ -307,6 +311,318 @@ def send_notification(title, content, job_id):
     if proc.returncode != 0:
         return tail(proc.stderr or proc.stdout or "termux-notification failed", 160)
     return "sent"
+
+
+
+def native_engine_path():
+    exe = "metaclean-fast.exe" if IS_WINDOWS else "metaclean-fast"
+    local = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", exe)
+    if os.path.isfile(local) and os.access(local, os.X_OK):
+        return local
+    return shutil.which("metaclean-fast")
+
+
+def native_engine_status():
+    path = native_engine_path()
+    if not path:
+        return {"available": False, "version": "", "workers": HASH_WORKERS,
+                "message": "Native Go accelerator not built; bounded Python fallback is active."}
+    try:
+        proc = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=3)
+        version = (proc.stdout or "").strip() if proc.returncode == 0 else ""
+        if not version:
+            raise RuntimeError(tail(proc.stderr or "version probe failed", 120))
+        return {"available": True, "version": version, "workers": HASH_WORKERS,
+                "message": "Native Go scanner active."}
+    except Exception as exc:
+        return {"available": False, "version": "", "workers": HASH_WORKERS,
+                "message": "Native Go accelerator failed to start; Python fallback is active: " + explain(exc)}
+
+
+def run_native_duplicate_scan(job, include_hidden):
+    path = native_engine_path()
+    if not path:
+        return None
+    cmd = [path, "--root", ROOT, "--include-hidden=" + ("true" if include_hidden else "false"),
+           "--workers", str(HASH_WORKERS)]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    while True:
+        try:
+            out, err = proc.communicate(timeout=0.25)
+            break
+        except subprocess.TimeoutExpired:
+            if job["_cancel"].is_set():
+                proc.terminate()
+                try:
+                    proc.communicate(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
+                return None
+    if proc.returncode != 0:
+        raise ToolError("Native duplicate scanner failed: " + tail(err.decode("utf-8", "replace"), 300))
+    try:
+        payload = json.loads(out.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ToolError("Native duplicate scanner returned invalid output: " + str(exc))
+    job["found"] = int(payload.get("Scanned", 0))
+    job["folders"] = int(payload.get("Folders", 0))
+    job["skipped_dirs"] = int(payload.get("SkippedDirs", 0))
+    job["total"] = int(payload.get("Candidates", 0))
+    job["done"] = int(payload.get("Hashed", 0))
+    job["failed"] += int(payload.get("Failed", 0))
+    groups = []
+    for group in payload.get("Groups", []):
+        files = []
+        for item in group.get("Files", []):
+            files.append({
+                "rel": item.get("Rel", ""), "name": item.get("Name", ""),
+                "size": int(item.get("Size", 0)), "mtime": float(item.get("MTime", 0)),
+                "mtime_ns": int(item.get("MTimeNS", 0)),
+            })
+        groups.append({
+            "hash": group.get("Hash", ""), "size": int(group.get("Size", 0)),
+            "files": files, "copies": int(group.get("Copies", len(files))),
+            "wasted_bytes": int(group.get("WastedBytes", 0)), "match_type": "exact",
+        })
+    images = []
+    for item in payload.get("Images", []):
+        images.append({
+            "rel": item.get("Rel", ""), "name": item.get("Name", ""),
+            "size": int(item.get("Size", 0)), "mtime": float(item.get("MTime", 0)),
+            "mtime_ns": int(item.get("MTimeNS", 0)),
+        })
+    return {"groups": groups, "images": images, "scanned": job["found"]}
+
+
+def _walk_image_records(include_hidden):
+    """Low-memory fallback image inventory for visual matching."""
+    stack = [ROOT]
+    records = []
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    if not include_hidden and entry.name.startswith("."):
+                        continue
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            rel_dir = os.path.relpath(entry.path, ROOT)
+                            if rel_dir not in SKIP_DIRS and not is_noise_path(rel_dir + "/"):
+                                stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            rel = os.path.relpath(entry.path, ROOT)
+                            if is_noise_path(rel):
+                                continue
+                            ext = os.path.splitext(entry.name)[1].lower()
+                            if ext not in DISCOVERY_TYPES["image"]:
+                                continue
+                            st = entry.stat(follow_symlinks=False)
+                            records.append({"rel": rel, "name": entry.name, "size": st.st_size,
+                                            "mtime": st.st_mtime, "mtime_ns": st.st_mtime_ns})
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return records
+
+
+def image_dhash(path):
+    """Return a 256-bit perceptual difference hash from a tiny FFmpeg grayscale frame."""
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        return None
+    cmd = [
+        exe, "-v", "error", "-nostdin", "-i", path,
+        "-vf", "scale=17:16:flags=area,format=gray", "-frames:v", "1",
+        "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
+    ]
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0 or len(proc.stdout) != 17 * 16:
+        return None
+    bits = 0
+    for y in range(16):
+        row = proc.stdout[y * 17:(y + 1) * 17]
+        for x in range(16):
+            bits = (bits << 1) | int(row[x] > row[x + 1])
+    return bits
+
+
+def _hamming(left, right):
+    return (left ^ right).bit_count()
+
+
+class _BKNode:
+    __slots__ = ("value", "items", "children")
+    def __init__(self, value, item):
+        self.value = value
+        self.items = [item]
+        self.children = {}
+
+
+class _BKTree:
+    def __init__(self):
+        self.root = None
+    def add(self, value, item):
+        if self.root is None:
+            self.root = _BKNode(value, item)
+            return
+        node = self.root
+        while True:
+            distance = _hamming(value, node.value)
+            if distance == 0:
+                node.items.append(item)
+                return
+            child = node.children.get(distance)
+            if child is None:
+                node.children[distance] = _BKNode(value, item)
+                return
+            node = child
+    def query(self, value, radius):
+        found = []
+        if self.root is None:
+            return found
+        stack = [self.root]
+        while stack:
+            node = stack.pop()
+            distance = _hamming(value, node.value)
+            if distance <= radius:
+                found.extend((item, distance) for item in node.items)
+            low, high = distance - radius, distance + radius
+            for edge, child in node.children.items():
+                if low <= edge <= high:
+                    stack.append(child)
+        return found
+
+
+def run_visual_duplicate_scan(job, image_records):
+    """Find visually similar still images. This is opt-in and bounded by VISUAL_SCAN_LIMIT."""
+    if not image_records:
+        return [], 0, 0
+    if not shutil.which("ffmpeg"):
+        job.setdefault("notes", []).append("Visual matching skipped: FFmpeg is not installed.")
+        return [], 0, len(image_records)
+    selected = image_records[:VISUAL_SCAN_LIMIT]
+    skipped = max(0, len(image_records) - len(selected))
+    tree = _BKTree()
+    parent = {}
+    rank = {}
+    records = {}
+    max_edge = {}
+    done = 0
+    lock = threading.Lock()
+
+    def find(value):
+        parent.setdefault(value, value)
+        if parent[value] != value:
+            parent[value] = find(parent[value])
+        return parent[value]
+
+    def union(left, right, distance):
+        a, b = find(left), find(right)
+        if a != b:
+            if rank.get(a, 0) < rank.get(b, 0):
+                a, b = b, a
+            parent[b] = a
+            if rank.get(a, 0) == rank.get(b, 0):
+                rank[a] = rank.get(a, 0) + 1
+        root = find(a)
+        max_edge[root] = max(max_edge.get(root, 0), distance)
+
+    def fingerprint(item):
+        full = os.path.join(ROOT, item["rel"])
+        try:
+            before = os.stat(full, follow_symlinks=False)
+            if not os.path.isfile(full) or os.path.islink(full):
+                return None
+            value = image_dhash(full)
+            if value is None:
+                return None
+            digest = sha256_file(full, job["_cancel"])
+            if digest is None:
+                return None
+            after = os.stat(full, follow_symlinks=False)
+            if (before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns
+                    or before.st_ino != after.st_ino):
+                return None
+            return dict(item, fingerprint=f"{value:064x}", sha256=digest)
+        except OSError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=min(3, HASH_WORKERS), thread_name_prefix="visual-hash") as pool:
+        iterator = iter(selected)
+        pending = {}
+        for _ in range(min(6, len(selected))):
+            try:
+                item = next(iterator)
+            except StopIteration:
+                break
+            pending[pool.submit(fingerprint, item)] = item
+        while pending:
+            completed, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in completed:
+                item = pending.pop(future)
+                if job["_cancel"].is_set():
+                    return [], done, skipped
+                try:
+                    record = future.result()
+                except Exception:
+                    record = None
+                done += 1
+                with lock:
+                    job["visual_done"] = done
+                    job["visual_total"] = len(selected)
+                    job["current"] = item["rel"]
+                if record:
+                    rel = record["rel"]
+                    value = int(record["fingerprint"], 16)
+                    records[rel] = record
+                    for other, distance in tree.query(value, 18):
+                        if record["sha256"] != other["sha256"]:
+                            union(rel, other["rel"], distance)
+                    tree.add(value, record)
+                try:
+                    nxt = next(iterator)
+                    pending[pool.submit(fingerprint, nxt)] = nxt
+                except StopIteration:
+                    pass
+
+    components = {}
+    for rel, record in records.items():
+        components.setdefault(find(rel), []).append(record)
+    groups = []
+    for members in components.values():
+        distinct = {item["sha256"] for item in members}
+        if len(members) < 2 or len(distinct) < 2:
+            continue
+        members.sort(key=lambda item: (-item["size"], -item["mtime"], item["rel"].lower()))
+        rels = sorted(item["rel"] for item in members)
+        group_id = "visual:" + hashlib.sha256("\\n".join(rels).encode("utf-8")).hexdigest()
+        score = max(0, 100 - round(max_edge.get(find(members[0]["rel"]), 0) * 100 / 256))
+        files = []
+        for item in members:
+            files.append({
+                "rel": item["rel"], "name": item["name"], "size": item["size"],
+                "mtime": item["mtime"], "mtime_ns": item["mtime_ns"],
+                "sha256": item["sha256"], "fingerprint": item["fingerprint"],
+            })
+        wasted = sum(item["size"] for item in members[1:])
+        groups.append({
+            "hash": group_id, "size": max(item["size"] for item in members),
+            "files": files, "copies": len(files), "wasted_bytes": wasted,
+            "match_type": "visual", "similarity": score,
+        })
+    groups.sort(key=lambda group: (-group["wasted_bytes"], -group["size"], group["hash"]))
+    return groups, done, skipped
+
+
+def recommended_keeper_key(item, match_type):
+    # Keep the best available version: larger source first, then newest, then stable path.
+    return (-int(item.get("size", 0)), -float(item.get("mtime", 0)), item.get("rel", "").lower())
 
 
 # ---------------------------------------------------------------- metadata inspection
@@ -821,7 +1137,7 @@ def check_plan(plan, ext, T):
 
 def clean_one(rel, mode, engine, T):
     src = resolve(rel)
-    st = os.stat(src)
+    st = os.stat(src, follow_symlinks=False)
     ext = os.path.splitext(src)[1].lower()
     ftype = EXT_TYPE.get(ext)
     if not ftype:
@@ -851,6 +1167,16 @@ def clean_one(rel, mode, engine, T):
         part = f"{dest}.{secrets.token_hex(3)}.part"
         shutil.copyfile(cur, part)
         os.utime(part, ns=(st.st_atime_ns, st.st_mtime_ns))
+        staged_residual = verify(part, T)
+        if mode == "replace":
+            if staged_residual is None:
+                raise ToolError("The cleaned output could not be independently verified. The original was kept unchanged.")
+            if staged_residual:
+                raise ToolError("The cleaned output still contains flagged metadata (" + ", ".join(staged_residual[:6]) + "). The original was kept unchanged.")
+        current = os.stat(src, follow_symlinks=False)
+        if (current.st_size != st.st_size or current.st_mtime_ns != st.st_mtime_ns
+                or current.st_ino != st.st_ino or os.path.islink(src)):
+            raise ToolError("The source changed while cleaning. The staged output was discarded and the source was not overwritten.")
         if mode == "replace":
             backup = src + ".metaclean.bak"
             if os.path.exists(backup):
@@ -865,45 +1191,23 @@ def clean_one(rel, mode, engine, T):
             except OSError:
                 pass
         shutil.rmtree(work, ignore_errors=True)
-    after = os.stat(dest)
+    after = os.stat(dest, follow_symlinks=False)
     index_upsert(dest)
     residual = verify(dest, T)
     fbmd_removed_from_original = 0
     if mode == "copy" and ext in FBMD_EXTENSIONS:
         try:
-            # The cleaned copy is already written and verified. Now remove only
-            # FBMD record bytes from the original source, leaving the photo intact.
             fbmd_removed_from_original = remove_fbmd_from_file_in_place(src)
             if fbmd_removed_from_original:
-                notes.append(
-                    f"Also removed {fbmd_removed_from_original} Meta FBMD identifier record(s) "
-                    "from the original JPEG after the cleaned copy was created."
-                )
+                notes.append(f"Also removed {fbmd_removed_from_original} Meta FBMD identifier record(s) from the original JPEG after the cleaned copy was created.")
         except ToolError as exc:
-            notes.append(
-                "The cleaned copy was created, but Meta FBMD could not be removed from the original JPEG: "
-                + str(exc)
-            )
+            notes.append("The cleaned copy was created, but Meta FBMD could not be removed from the original JPEG: " + str(exc))
     return {
-        "rel": rel,
-        "status": "ok",
-        "output": rel_of(dest),
-        "engines": plan,
-        "before": st.st_size,
-        "after": after.st_size,
-        "verified": residual is not None,
-        "residual": residual or [],
-        "fbmd_removed_from_original": fbmd_removed_from_original,
-        "notes": notes,
-        "dest": dest,
+        "rel": rel, "status": "ok", "output": rel_of(dest), "engines": plan,
+        "before": st.st_size, "after": after.st_size,
+        "verified": residual is not None, "residual": residual or [],
+        "fbmd_removed_from_original": fbmd_removed_from_original, "notes": notes, "dest": dest,
     }
-
-
-# ---------------------------------------------------------------- index
-
-INDEX = {"items": {}, "scanned_at": None}
-INDEX_LOCK = threading.Lock()
-
 
 def is_noise_path(rel):
     parts = [part.lower() for part in rel.replace("\\", "/").split("/") if part]
@@ -1108,153 +1412,156 @@ def sha256_file(path, cancel=None):
     return digest.hexdigest()
 
 
-def run_duplicate_scan_job(job, include_hidden=True, notify=True):
-    """Find exact byte-identical files under ROOT without changing any source file."""
+def run_duplicate_scan_job(job, include_hidden=True, notify=True, visual=False):
+    """Use the native Go scanner when installed; otherwise run a bounded Python fallback."""
     job["status"] = "running"
     job["started"] = time.time()
-    size_buckets = {}
-    folders = skipped = scanned = 0
     try:
-        stack = [ROOT]
-        while stack:
+        native = run_native_duplicate_scan(job, include_hidden)
+        if native is None:
+            size_buckets = {}
+            images = []
+            folders = skipped = scanned = 0
+            stack = [ROOT]
+            while stack:
+                if job["_cancel"].is_set():
+                    finish_job(job, "cancelled", "Duplicate scan cancelled. No files were changed.")
+                    return
+                current = stack.pop()
+                folders += 1
+                job["folders"] = folders
+                job["current"] = os.path.relpath(current, ROOT) if current != ROOT else ""
+                try:
+                    with os.scandir(current) as entries:
+                        for entry in entries:
+                            if job["_cancel"].is_set():
+                                break
+                            if entry.name.startswith(".") and not include_hidden:
+                                continue
+                            try:
+                                if entry.is_dir(follow_symlinks=False):
+                                    rel_dir = os.path.relpath(entry.path, ROOT)
+                                    if rel_dir not in SKIP_DIRS and not is_noise_path(rel_dir + "/"):
+                                        stack.append(entry.path)
+                                elif entry.is_file(follow_symlinks=False):
+                                    rel = os.path.relpath(entry.path, ROOT)
+                                    if is_noise_path(rel):
+                                        continue
+                                    st = entry.stat(follow_symlinks=False)
+                                    rec = {"rel": rel, "name": entry.name, "size": st.st_size,
+                                           "mtime": st.st_mtime, "mtime_ns": st.st_mtime_ns}
+                                    if os.path.splitext(entry.name)[1].lower() in DISCOVERY_TYPES["image"]:
+                                        images.append(rec)
+                                    size_buckets.setdefault(st.st_size, []).append(rec)
+                                    scanned += 1
+                                    job["found"] = scanned
+                            except OSError:
+                                continue
+                except OSError:
+                    skipped += 1
+                    job["skipped_dirs"] = skipped
             if job["_cancel"].is_set():
                 finish_job(job, "cancelled", "Duplicate scan cancelled. No files were changed.")
                 return
-            current = stack.pop()
-            folders += 1
-            job["folders"] = folders
-            job["current"] = os.path.relpath(current, ROOT) if current != ROOT else ""
-            try:
-                with os.scandir(current) as entries:
-                    for entry in entries:
+            candidates = [item for group in size_buckets.values() if len(group) > 1 for item in group]
+            job["total"] = len(candidates)
+            hashes = {}
+            def hash_candidate(item):
+                full = os.path.join(ROOT, item["rel"])
+                try:
+                    before = os.stat(full, follow_symlinks=False)
+                    if os.path.islink(full) or not os.path.isfile(full) or before.st_size != item["size"]:
+                        return None
+                    digest = sha256_file(full, job["_cancel"])
+                    if digest is None:
+                        return None
+                    after = os.stat(full, follow_symlinks=False)
+                    if (before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns
+                            or before.st_ino != after.st_ino):
+                        return None
+                    return (item, digest, after)
+                except OSError:
+                    return None
+            with ThreadPoolExecutor(max_workers=HASH_WORKERS, thread_name_prefix="exact-hash") as pool:
+                for start in range(0, len(candidates), HASH_WORKERS * 8):
+                    chunk = candidates[start:start + HASH_WORKERS * 8]
+                    for result in pool.map(hash_candidate, chunk):
                         if job["_cancel"].is_set():
-                            break
-                        if entry.name.startswith(".") and not include_hidden:
-                            continue
-                        try:
-                            if entry.is_dir(follow_symlinks=False):
-                                rel_dir = os.path.relpath(entry.path, ROOT)
-                                if rel_dir not in SKIP_DIRS and not is_noise_path(rel_dir + "/"):
-                                    stack.append(entry.path)
-                            elif entry.is_file(follow_symlinks=False):
-                                rel = os.path.relpath(entry.path, ROOT)
-                                if is_noise_path(rel):
-                                    continue
-                                st = entry.stat(follow_symlinks=False)
-                                size_buckets.setdefault(st.st_size, []).append({
-                                    "rel": rel,
-                                    "size": st.st_size,
-                                    "mtime": st.st_mtime,
-                                    "mtime_ns": st.st_mtime_ns,
-                                    "inode": getattr(st, "st_ino", None),
-                                    "device": getattr(st, "st_dev", None),
-                                })
-                                scanned += 1
-                                job["found"] = scanned
-                        except OSError:
-                            continue
-            except OSError:
-                skipped += 1
-                job["skipped_dirs"] = skipped
-
+                            finish_job(job, "cancelled", "Duplicate scan cancelled. No files were changed.")
+                            return
+                        if result is None:
+                            job["failed"] += 1
+                        else:
+                            item, digest, after = result
+                            rec = dict(item, inode=getattr(after, "st_ino", None), device=getattr(after, "st_dev", None))
+                            hashes.setdefault((item["size"], digest), []).append(rec)
+                        job["done"] += 1
+            groups = []
+            for (size, digest), files in hashes.items():
+                physical = {}
+                for item in files:
+                    identity = (item.get("device"), item.get("inode")) if item.get("inode") else ("path", item["rel"])
+                    physical.setdefault(identity, item)
+                files = list(physical.values())
+                if len(files) < 2:
+                    continue
+                files.sort(key=lambda item: recommended_keeper_key(item, "exact"))
+                for item in files:
+                    item.pop("inode", None)
+                    item.pop("device", None)
+                groups.append({"hash": digest, "size": size, "files": files, "copies": len(files),
+                               "wasted_bytes": size * (len(files) - 1), "match_type": "exact"})
+            groups.sort(key=lambda group: (-group["wasted_bytes"], -group["size"], group["hash"]))
+            native = {"groups": groups, "images": images, "scanned": scanned}
+            job["found"], job["folders"], job["skipped_dirs"] = scanned, folders, skipped
         if job["_cancel"].is_set():
             finish_job(job, "cancelled", "Duplicate scan cancelled. No files were changed.")
             return
-
-        candidates = [
-            item for group in size_buckets.values() if len(group) > 1 for item in group
-        ]
-        job["total"] = len(candidates)
-        hashes = {}
-        for item in candidates:
+        groups = native["groups"]
+        visual_groups = []
+        visual_done = visual_skipped = 0
+        if visual:
+            visual_groups, visual_done, visual_skipped = run_visual_duplicate_scan(job, native["images"])
             if job["_cancel"].is_set():
-                finish_job(job, "cancelled", "Duplicate scan cancelled. No files were changed.")
+                finish_job(job, "cancelled", "Visual duplicate scan cancelled. No files were changed.")
                 return
-            job["current"] = item["rel"]
-            full = os.path.join(ROOT, item["rel"])
-            try:
-                before = os.stat(full, follow_symlinks=False)
-                if os.path.islink(full) or not os.path.isfile(full) or before.st_size != item["size"]:
-                    job["failed"] += 1
-                    continue
-                digest = sha256_file(full, job["_cancel"])
-                if digest is None:
-                    finish_job(job, "cancelled", "Duplicate scan cancelled. No files were changed.")
-                    return
-                after = os.stat(full, follow_symlinks=False)
-                if (
-                    before.st_size != after.st_size
-                    or before.st_mtime_ns != after.st_mtime_ns
-                    or getattr(before, "st_ino", None) != getattr(after, "st_ino", None)
-                    or getattr(before, "st_dev", None) != getattr(after, "st_dev", None)
-                ):
-                    job["failed"] += 1
-                    continue
-                record = {
-                    "rel": item["rel"],
-                    "name": os.path.basename(item["rel"]),
-                    "size": item["size"],
-                    "mtime": item["mtime"],
-                    "inode": getattr(after, "st_ino", None),
-                    "device": getattr(after, "st_dev", None),
-                }
-                hashes.setdefault((item["size"], digest), []).append(record)
-            except (OSError, PermissionError):
-                job["failed"] += 1
-            finally:
-                job["done"] += 1
-
-        groups = []
-        for (size, digest), files in hashes.items():
-            # Two paths to one inode are hard links, not separate duplicate data.
-            physical_files = {}
-            for entry in files:
-                inode = entry.get("inode")
-                identity = (entry.get("device"), inode) if inode else ("path", entry["rel"])
-                physical_files.setdefault(identity, entry)
-            files = list(physical_files.values())
-            if len(files) < 2:
-                continue
-            files.sort(key=lambda entry: (entry["mtime"], entry["rel"].lower()))
-            public_files = [
-                {key: entry[key] for key in ("rel", "name", "size", "mtime")}
-                for entry in files
-            ]
-            groups.append({
-                "hash": digest,
-                "size": size,
-                "files": public_files,
-                "copies": len(public_files),
-                "wasted_bytes": size * (len(public_files) - 1),
-            })
-        groups.sort(key=lambda group: (-group["wasted_bytes"], -group["size"], group["hash"]))
-        duplicate_files = sum(group["copies"] for group in groups)
-        wasted_bytes = sum(group["wasted_bytes"] for group in groups)
+        all_groups = groups + visual_groups
+        all_groups.sort(key=lambda group: (
+            -group["wasted_bytes"], 0 if group.get("match_type") == "exact" else 1,
+            -group["size"], group["hash"]
+        ))
         with JOBS_LOCK:
             known_jobs = set(JOBS)
         with DUPLICATE_REPORTS_LOCK:
-            DUPLICATE_REPORTS[job["id"]] = groups
-            # Keep reports in step with the existing bounded job history.
-            stale = set(DUPLICATE_REPORTS) - known_jobs
-            for old_id in stale:
+            DUPLICATE_REPORTS[job["id"]] = all_groups
+            for old_id in set(DUPLICATE_REPORTS) - known_jobs:
                 DUPLICATE_REPORTS.pop(old_id, None)
-        job["duplicate_groups"] = len(groups)
+        duplicate_files = sum(group["copies"] for group in all_groups)
+        wasted_bytes = sum(group["wasted_bytes"] for group in all_groups)
+        job["duplicate_groups"] = len(all_groups)
         job["duplicate_files"] = duplicate_files
         job["wasted_bytes"] = wasted_bytes
+        job["visual_groups"] = len(visual_groups)
+        job["visual_done"] = visual_done
+        job["visual_skipped"] = visual_skipped
+        exact_count = len(groups)
         summary = (
-            f"Found {len(groups)} exact duplicate groups across {duplicate_files} files; "
-            f"{fmt_bytes(wasted_bytes)} could be reclaimed by keeping one copy per group."
-            if groups else f"No exact duplicate files found among {scanned} scanned files."
+            f"Found {len(all_groups)} duplicate groups ({exact_count} exact, {len(visual_groups)} visually similar) "
+            f"across {duplicate_files} files; up to {fmt_bytes(wasted_bytes)} may be reclaimed by keeping one per group."
+            if all_groups else f"No duplicate files found among {native['scanned']} scanned files."
         )
+        if visual and visual_skipped:
+            summary += f" Visual matching was capped; {visual_skipped} images were not analysed."
         if job["failed"]:
             summary += f" {job['failed']} candidate files changed or could not be read."
-        finish_job(job, "done", summary)
+        engine = "native Go" if native_engine_path() else "Python fallback"
+        job["engine"] = engine
+        finish_job(job, "done", summary + f" Scanner: {engine}; up to {HASH_WORKERS} hash workers.")
         if notify and IS_TERMUX:
             job["notify_status"] = send_notification("MetaClean duplicate scan finished", summary, job["id"])
     except Exception as exc:
         app.logger.exception("duplicate scan failed")
         finish_job(job, "failed", explain(exc))
-
 
 def fmt_bytes(value):
     value = float(value or 0)
@@ -1265,7 +1572,7 @@ def fmt_bytes(value):
 
 
 def run_duplicate_delete_job(job, selections, report):
-    """Delete matching extra copies only after validating one keeper per group."""
+    """Delete selected extra copies only after keeper and candidate validation."""
     job["status"] = "running"
     job["started"] = time.time()
     removed = 0
@@ -1281,15 +1588,22 @@ def run_duplicate_delete_job(job, selections, report):
                 if not group:
                     job["failed"] += 1
                     job["done"] += 1
-                    job["results"].append({
-                        "rel": keep_rel, "status": "error",
-                        "message": "Duplicate report is no longer available. Run a new duplicate scan.",
-                    })
+                    job["results"].append({"rel": keep_rel, "status": "error",
+                        "message": "Duplicate report is no longer available. Run a new duplicate scan."})
                     continue
                 job["current"] = keep_rel
+                match_type = group.get("match_type", "exact")
+                keep_item = next((item for item in group["files"] if item["rel"] == keep_rel), None)
                 try:
                     keep_full = resolve(keep_rel)
-                    if sha256_file(keep_full) != expected_hash:
+                    if match_type == "visual":
+                        current_hash = sha256_file(keep_full)
+                        current_fingerprint = image_dhash(keep_full)
+                        if (not keep_item or current_hash != keep_item.get("sha256")
+                                or current_fingerprint is None
+                                or f"{current_fingerprint:064x}" != keep_item.get("fingerprint")):
+                            raise ApiError("The selected keeper changed since the scan. No files in this group were deleted.")
+                    elif sha256_file(keep_full) != expected_hash:
                         raise ApiError("The selected keeper changed since the scan. No files in this group were deleted.")
                 except Exception as exc:
                     job["failed"] += 1
@@ -1305,25 +1619,32 @@ def run_duplicate_delete_job(job, selections, report):
                     rel = item["rel"]
                     job["current"] = rel
                     try:
-                        if sha256_file(keep_full) != expected_hash:
-                            raise ApiError("The selected keeper changed during removal. Remaining copies in this group were retained.")
-                        full = resolve(rel)
-                        current_stat = os.stat(full, follow_symlinks=False)
-                        if current_stat.st_size != group["size"] or sha256_file(full) != expected_hash:
-                            raise ApiError("File changed since the scan; it was not deleted.")
+                        if match_type == "visual":
+                            if sha256_file(keep_full) != keep_item["sha256"]:
+                                raise ApiError("The selected keeper changed during removal; remaining copies were retained.")
+                            full = resolve(rel)
+                            current_hash = sha256_file(full)
+                            current_fingerprint = image_dhash(full)
+                            if (current_hash != item.get("sha256") or current_fingerprint is None
+                                    or f"{current_fingerprint:064x}" != item.get("fingerprint")
+                                    or _hamming(int(keep_item["fingerprint"], 16), int(item["fingerprint"], 16)) > 18):
+                                raise ApiError("Image changed or no longer matches the selected visual duplicate group; it was not deleted.")
+                        else:
+                            if sha256_file(keep_full) != expected_hash:
+                                raise ApiError("The selected keeper changed during removal. Remaining copies were retained.")
+                            full = resolve(rel)
+                            current_stat = os.stat(full, follow_symlinks=False)
+                            if current_stat.st_size != group["size"] or sha256_file(full) != expected_hash:
+                                raise ApiError("File changed since the scan; it was not deleted.")
                         os.remove(full)
                         index_remove(rel)
                         removed += 1
-                        freed += group["size"]
-                        job["results"].append({
-                            "rel": rel, "status": "ok", "before": group["size"],
-                            "message": f"Deleted duplicate. Kept: {keep_rel}",
-                        })
+                        freed += item["size"]
+                        job["results"].append({"rel": rel, "status": "ok", "before": item["size"],
+                            "message": f"Removed duplicate. Kept: {keep_rel}"})
                     except Exception as exc:
                         job["failed"] += 1
-                        job["results"].append({
-                            "rel": rel, "status": "error", "message": explain(exc),
-                        })
+                        job["results"].append({"rel": rel, "status": "error", "message": explain(exc)})
                     finally:
                         job["done"] += 1
 
@@ -1342,7 +1663,6 @@ def run_duplicate_delete_job(job, selections, report):
         app.logger.exception("duplicate removal failed")
         finish_job(job, "failed", explain(exc))
 
-
 def run_clean_job(job, paths, mode, engine, notify, delete_original=False):
     try:
         with CLEAN_LOCK:
@@ -1350,42 +1670,65 @@ def run_clean_job(job, paths, mode, engine, notify, delete_original=False):
             job["started"] = time.time()
             T = tools()
             written = []
-            for rel in paths:
-                if job["_cancel"].is_set():
-                    break
-                job["current"] = rel
-                try:
-                    res = clean_one(rel, mode, engine, T)
-                    if res.get("dest"):
-                        written.append(res.pop("dest"))
-                    if res.get("status") == "ok" and delete_original and mode == "copy":
+            iterator = iter(paths)
+            pending = {}
+            workers = min(CLEAN_WORKERS, max(1, len(paths)))
+            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="clean-file") as pool:
+                for _ in range(workers * 2):
+                    try:
+                        rel = next(iterator)
+                    except StopIteration:
+                        break
+                    future = pool.submit(clean_one, rel, mode, engine, T)
+                    pending[future] = rel
+                while pending:
+                    completed, _ = wait(pending, return_when=FIRST_COMPLETED)
+                    for future in completed:
+                        rel = pending.pop(future)
+                        job["current"] = rel
                         try:
-                            original = resolve(rel)
-                            os.remove(original)
-                            index_remove(rel)
-                            res["original_deleted"] = True
-                        except Exception as delete_exc:
-                            res["original_deleted"] = False
-                            res.setdefault("notes", []).append(
-                                "Cleaned copy was created, but the original could not be deleted: " + explain(delete_exc)
-                            )
-                except Exception as exc:
-                    if not isinstance(exc, (ApiError, ToolError, OSError)):
-                        app.logger.exception("clean failed for %s", rel)
-                    res = {"rel": rel, "status": "error", "message": explain(exc)}
-                job["results"].append(res)
-                job["done"] += 1
-                if res["status"] == "error":
-                    job["failed"] += 1
+                            res = future.result()
+                            if res.get("dest"):
+                                written.append(res.pop("dest"))
+                            if res.get("status") == "ok" and delete_original and mode == "copy":
+                                try:
+                                    if not res.get("verified") or res.get("residual"):
+                                        raise ToolError("The copy did not pass clean verification; the original was retained.")
+                                    original = resolve(rel)
+                                    os.remove(original)
+                                    index_remove(rel)
+                                    res["original_deleted"] = True
+                                except Exception as delete_exc:
+                                    res["original_deleted"] = False
+                                    res.setdefault("notes", []).append("Cleaned copy was created, but the original was retained: " + explain(delete_exc))
+                        except Exception as exc:
+                            if not isinstance(exc, (ApiError, ToolError, OSError)):
+                                app.logger.exception("clean failed for %s", rel)
+                            res = {"rel": rel, "status": "error", "message": explain(exc)}
+                        job["results"].append(res)
+                        job["done"] += 1
+                        if res["status"] == "error":
+                            job["failed"] += 1
+                        if not job["_cancel"].is_set():
+                            try:
+                                next_rel = next(iterator)
+                                next_future = pool.submit(clean_one, next_rel, mode, engine, T)
+                                pending[next_future] = next_rel
+                            except StopIteration:
+                                pass
             media_scan(written)
         ok = sum(1 for r in job["results"] if r["status"] == "ok")
         warned = sum(1 for r in job["results"] if r["status"] == "ok" and r.get("residual"))
         deleted_originals = sum(1 for r in job["results"] if r.get("original_deleted"))
+        replaced = sum(1 for r in job["results"] if r["status"] == "ok" and mode == "replace")
         summary = f"{ok} cleaned, {job['failed']} failed"
+        if replaced:
+            summary += f", {replaced} originals atomically replaced (recovery backups retained)"
         if deleted_originals:
-            summary += f", {deleted_originals} originals deleted after cleanup"
+            summary += f", {deleted_originals} originals deleted after verified cleanup"
         if warned:
             summary += f", {warned} with leftover tags"
+        summary += f", up to {workers if paths else 0} files processed concurrently"
         if job["_cancel"].is_set():
             finish_job(job, "cancelled", "Cancelled. " + summary)
         elif job["failed"] and job["failed"] == job["total"]:
@@ -1397,7 +1740,6 @@ def run_clean_job(job, paths, mode, engine, notify, delete_original=False):
     except Exception as exc:
         app.logger.exception("clean job crashed")
         finish_job(job, "failed", explain(exc))
-
 
 def shred(path):
     size = os.path.getsize(path)
@@ -1836,6 +2178,7 @@ def api_status():
         )
     return jsonify(
         root=ROOT,
+        performance={"native": native_engine_status(), "clean_workers": CLEAN_WORKERS, "hash_workers": HASH_WORKERS},
         port=PORT,
         platform={"name": PLATFORM_NAME, "termux": IS_TERMUX, "windows": IS_WINDOWS, "linux": IS_LINUX},
         host=host_status(),
@@ -2018,7 +2361,7 @@ def api_duplicate_scan():
             if existing["kind"] == "duplicate-scan" and existing["status"] in ("queued", "running"):
                 return jsonify(job_id=existing["id"], reused=True)
     job = new_job("duplicate-scan")
-    POOL.submit(run_duplicate_scan_job, job, bool(body.get("include_hidden", True)), bool(body.get("notify", True)))
+    POOL.submit(run_duplicate_scan_job, job, bool(body.get("include_hidden", True)), bool(body.get("notify", True)), bool(body.get("visual", False)))
     return jsonify(job_id=job["id"], reused=False)
 
 
@@ -2119,8 +2462,8 @@ def api_clean():
     return jsonify(job_id=job["id"])
 
 
-def run_all_job(job, include_hidden, notify=True, delete_original=False):
-    """Inventory all accessible files, then clean every supported original as copies."""
+def run_all_job(job, include_hidden, notify=True, delete_original=False, mode="replace"):
+    """Inventory storage, then clean supported originals using the selected output policy."""
     try:
         scan = new_job("scan")
         run_scan_job(scan, include_hidden)
@@ -2128,24 +2471,21 @@ def run_all_job(job, include_hidden, notify=True, delete_original=False):
             finish_job(job, scan["status"], scan["message"])
             return
         with INDEX_LOCK:
-            paths = [e["rel"] for e in INDEX["items"].values()
-                     if e.get("supported") and not e.get("cleaned")
-                     and not os.path.exists(os.path.join(ROOT, twin_rel(e["rel"]))) ]
+            paths = [
+                e["rel"] for e in INDEX["items"].values()
+                if e.get("supported") and not e.get("cleaned")
+                and (mode == "replace" or not os.path.exists(os.path.join(ROOT, twin_rel(e["rel"]))))
+            ]
         job["total"] = len(paths)
         if not paths:
             finish_job(job, "done", "Inventory complete. No supported original files need cleaning.")
             if notify and IS_TERMUX:
                 job["notify_status"] = send_notification("MetaClean finished", job["message"], job["id"])
             return
-        run_clean_job(job, paths, "copy", "auto", notify, delete_original)
+        run_clean_job(job, paths, mode, "auto", notify, delete_original)
     except Exception as exc:
         app.logger.exception("run-all job failed")
         finish_job(job, "failed", explain(exc))
-
-
-MONITOR = {"enabled": False, "thread": None, "interval": 30, "seen": {}}
-MONITOR_LOCK = threading.Lock()
-MONITOR_CONFIG = os.path.join(DATA_DIR, "monitor.json")
 
 def save_monitor_setting(enabled):
     os.makedirs(DATA_DIR, exist_ok=True)
@@ -2220,8 +2560,13 @@ def api_run_all():
             if existing["kind"] == "run-all" and existing["status"] in ("queued", "running"):
                 return jsonify(job_id=existing["id"], reused=True)
     delete_original = bool(body.get("delete_original", False))
+    mode = body.get("mode", "replace")
+    if mode not in MODES:
+        raise ApiError("Invalid RUN ALL mode.", 400, "bad_mode")
+    if delete_original and mode != "copy":
+        raise ApiError("Delete original is available only when saving separate copies.", 400, "bad_delete_original_mode")
     job = new_job("run-all")
-    POOL.submit(run_all_job, job, bool(body.get("include_hidden", True)), bool(body.get("notify", True)), delete_original)
+    POOL.submit(run_all_job, job, bool(body.get("include_hidden", True)), bool(body.get("notify", True)), delete_original, mode)
     return jsonify(job_id=job["id"], reused=False)
 
 
