@@ -34,6 +34,12 @@ if [ "$CORE_FAILED" -ne 0 ]; then
   fail "Required packages are missing. Check your connection or run: termux-change-repo"
   exit 1
 fi
+for tool in python ffmpeg exiftool go qpdf; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    fail "Required executable '$tool' is not available after package installation."
+    exit 1
+  fi
+done
 
 step "Installing optional packages"
 for p in termux-api termux-tools libffi openssl clang make pkg-config glib gobject-introspection libcairo gdk-pixbuf poppler; do
