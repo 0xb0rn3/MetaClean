@@ -106,7 +106,7 @@ if ! command -v go >/dev/null 2>&1; then
   fail "The required Go compiler is missing. Run: pkg install go"
   exit 1
 fi
-if (cd "$INSTALL_DIR" && go build -trimpath -ldflags="-s -w" -o "$INSTALL_DIR/bin/metaclean-fast" "$INSTALL_DIR/native/fastscan.go"); then
+if (cd "$INSTALL_DIR" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$INSTALL_DIR/bin/metaclean-fast" "$INSTALL_DIR/native/fastscan.go"); then
   chmod +x "$INSTALL_DIR/bin/metaclean-fast"
   "$INSTALL_DIR/bin/metaclean-fast" --version >/dev/null 2>&1 || { fail "The native Go engine failed its startup check."; exit 1; }
   ok "Required native Go engine built and verified"
