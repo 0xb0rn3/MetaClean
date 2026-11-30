@@ -54,7 +54,6 @@ elif command -v apk >/dev/null 2>&1; then
 elif command -v xbps-install >/dev/null 2>&1; then
   "${SUDO[@]}" xbps-install -Syu python3 python3-pip ffmpeg perl-Image-ExifTool qpdf
   "${SUDO[@]}" xbps-install -y mat2 >/dev/null 2>&1 || true
-  "${SUDO[@]}" xbps-install -y mat2 >/dev/null 2>&1 || true
 else
   fail "Unsupported package manager. Install Python 3, ExifTool, FFmpeg and qpdf, then rerun this installer."
 fi
