@@ -8,7 +8,7 @@ It inventories accessible files, reports metadata in supported formats, and clea
 
 Choose any one of the following methods. All three install the same application.
 
-### Option 1 — Git clone (recommended for updates)
+### Option 1 — Git clone (source checkout)
 
 Install Git, clone the repository, then run the setup script:
 
@@ -129,7 +129,21 @@ On Windows, open PowerShell and run:
 metaclean-update
 ```
 
-The updater downloads the **complete latest `main` branch archive** from GitHub (codeload), extracts it into a temporary directory, validates that the expected application and installer files exist, and runs the newest platform installer. It does not fetch individual `raw.githubusercontent.com` files, so deleting or renaming an individual raw-file URL does not break an existing installation's update command. The updater is installed locally and remains available even if its original source file is later removed upstream. The current installation is not overwritten if the downloaded archive is incomplete. A working network connection and the platform's package/bootstrap tools are still required.
+The updater downloads the **complete latest `main` branch archive** from GitHub (codeload), extracts it into a temporary directory, validates that the expected application and installer files exist, and runs the newest platform installer.
+
+**Existing installations created before `metaclean-update` was introduced need a one-time updater bootstrap.** On Termux, run this once from any directory:
+
+```bash
+pkg install curl tar -y
+TMP="$(mktemp -d)"
+curl -fL --retry 3 https://codeload.github.com/0xb0rn3/MetaClean/tar.gz/refs/heads/main -o "$TMP/source.tar.gz"
+mkdir -p "$TMP/source"
+tar -xzf "$TMP/source.tar.gz" -C "$TMP/source" --strip-components=1
+bash "$TMP/source/metaclean/setup.sh"
+rm -rf "$TMP"
+```
+
+On Linux or Windows, rerun the current full-archive installer once using the installation commands above. Subsequent updates use the persistent `metaclean-update` command. It does not fetch individual `raw.githubusercontent.com` files, so deleting or renaming an individual raw-file URL does not break an existing installation's update command. The updater is installed locally and remains available even if its original source file is later removed upstream. The current installation is not overwritten if the downloaded archive is incomplete. A working network connection and the platform's package/bootstrap tools are still required.
 
 This updates application source and rebuilds the required Go engine. It does not delete the user's media, settings stored outside the application directory, or recovery backups. Git users can still use `git pull` for source-checkout development; use `metaclean-update` to refresh the installed application.
 
