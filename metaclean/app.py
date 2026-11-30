@@ -1519,8 +1519,8 @@ def run_duplicate_scan_job(job, include_hidden=True, notify=True, visual=False):
         visual_groups = []
         visual_done = visual_skipped = 0
         if visual:
-            exact_extra_rels = {item["rel"] for group in groups for item in group["files"][1:]}
-            visual_images = [item for item in native["images"] if item["rel"] not in exact_extra_rels]
+            exact_duplicate_rels = {item["rel"] for group in groups for item in group["files"]}
+            visual_images = [item for item in native["images"] if item["rel"] not in exact_duplicate_rels]
             visual_groups, visual_done, visual_skipped = run_visual_duplicate_scan(job, visual_images)
             if job["_cancel"].is_set():
                 finish_job(job, "cancelled", "Visual duplicate scan cancelled. No files were changed.")
