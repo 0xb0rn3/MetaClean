@@ -24,11 +24,18 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
       - name: Install test dependencies
         run: python -m pip install -r metaclean/requirements.txt
       - name: Validate Python, shell, PowerShell and application tests
         run: |
           python -m py_compile metaclean/app.py
+          gofmt -w metaclean/native/fastscan.go metaclean/native/fastscan_test.go
+          (cd metaclean/native && GO111MODULE=off go test -race -count=1)
+          go build -trimpath -ldflags="-s -w" -o /tmp/metaclean-fast metaclean/native/fastscan.go
           bash -n metaclean/setup.sh
           bash -n metaclean/run.sh
           bash -n install.sh
