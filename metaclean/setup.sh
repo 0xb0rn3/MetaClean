@@ -27,7 +27,7 @@ DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold upg
 
 step "Installing required packages"
 CORE_FAILED=0
-for package in python ffmpeg exiftool golang qpdf termux-tools; do
+for package in python python-pip ffmpeg exiftool golang qpdf termux-tools; do
   if pkg install -y "$package" >/dev/null 2>&1; then
     ok "$package"
   else
@@ -79,10 +79,25 @@ else
 fi
 
 step "Installing Python packages"
-if python -m pip install -r requirements.txt >/dev/null 2>&1 || python -m pip install --break-system-packages -r requirements.txt >/dev/null 2>&1; then
+# Current Termux splits pip out of the base python package.
+if ! python -m pip --version >/dev/null 2>&1; then
+  pkg install -y python-pip || { fail "Could not install python-pip."; exit 1; }
+fi
+PIP_LOG="$HOME/.cache/metaclean/pip-install.log"
+mkdir -p "$(dirname "$PIP_LOG")"
+if python -m pip install --no-cache-dir -r requirements.txt >"$PIP_LOG" 2>&1; then
+  ok "flask, werkzeug, waitress"
+elif python -m pip install --break-system-packages --no-cache-dir -r requirements.txt >>"$PIP_LOG" 2>&1; then
   ok "flask, werkzeug, waitress"
 else
-  fail "pip could not install requirements.txt"
+  fail "Python dependencies could not be installed. Last pip output:"
+  tail -n 35 "$PIP_LOG" >&2
+  fail "Full log: $PIP_LOG"
+  exit 1
+fi
+if ! python -c 'import flask, werkzeug, waitress' >/dev/null 2>&1; then
+  fail "Python packages were installed but Flask/Werkzeug/Waitress imports failed."
+  python -c 'import flask, werkzeug, waitress' 2>&1 || true
   exit 1
 fi
 
