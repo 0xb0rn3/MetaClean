@@ -317,7 +317,7 @@ def send_notification(title, content, job_id):
 def native_engine_path():
     exe = "metaclean-fast.exe" if IS_WINDOWS else "metaclean-fast"
     local = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", exe)
-    if os.path.isfile(local) and os.access(local, os.X_OK):
+    if os.path.isfile(local) and (IS_WINDOWS or os.access(local, os.X_OK)):
         return local
     return shutil.which("metaclean-fast")
 
@@ -2231,6 +2231,15 @@ def api_files():
         chosen.sort(key=lambda e: e["name"].lower(), reverse=reverse)
     elif sort == "size":
         chosen.sort(key=lambda e: e["size"], reverse=reverse)
+    elif sort == "type":
+        type_order = {"image": 0, "video": 1, "audio": 2, "document": 3, "other": 4}
+        chosen.sort(key=lambda e: (type_order.get(e["type"], 9), e["cleaned"], e["name"].lower()), reverse=reverse)
+    elif sort in ("smart", "cleanup"):
+        # Supported originals first; then larger jobs, newest files and stable names.
+        chosen.sort(key=lambda e: (
+            0 if e["supported"] and not e["cleaned"] else 1 if e["supported"] else 2,
+            -e["size"], -e["mtime"], e["name"].lower()
+        ))
     else:
         chosen.sort(key=lambda e: e["mtime"], reverse=reverse)
     if args.get("ids") == "1":
