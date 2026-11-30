@@ -1,6 +1,7 @@
 package main
 
 import (
+	"container/heap"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -47,7 +48,8 @@ type output struct {
 	Failed int
 	Folders int
 	SkippedDirs int
-	Images []fileRecord
+	Images []fileRecord `json:"-"`
+	ImageCount int `json:"-"`
 	Groups []groupRecord
 	VisualGroups []visualGroup
 	VisualDone int
@@ -55,6 +57,34 @@ type output struct {
 	VisualNote string
 }
 type hashResult struct { record fileRecord; err error }
+
+type imageHeap []fileRecord
+func (h imageHeap) Len() int { return len(h) }
+// The least desirable retained image is at the root for O(log n) top-K updates.
+func (h imageHeap) Less(i, j int) bool { return imageBetter(h[j], h[i]) }
+func (h imageHeap) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h *imageHeap) Push(value interface{}) { *h = append(*h, value.(fileRecord)) }
+func (h *imageHeap) Pop() interface{} {
+	old := *h
+	last := len(old)-1
+	value := old[last]
+	old[last] = fileRecord{}
+	*h = old[:last]
+	return value
+}
+func imageBetter(a, b fileRecord) bool {
+	if a.Size != b.Size { return a.Size > b.Size }
+	if a.MTimeNS != b.MTimeNS { return a.MTimeNS > b.MTimeNS }
+	return strings.ToLower(a.Rel) < strings.ToLower(b.Rel)
+}
+func retainImageCandidate(h *imageHeap, record fileRecord, limit int) {
+	if limit < 1 { return }
+	if h.Len() < limit { heap.Push(h, record); return }
+	if h.Len() > 0 && imageBetter(record, (*h)[0]) {
+		heap.Pop(h)
+		heap.Push(h, record)
+	}
+}
 
 type visualFile struct {
 	Rel string
@@ -217,6 +247,8 @@ func hashFile(ctx context.Context, root, full string, before fs.FileInfo) (fileR
 
 func scan(ctx context.Context, root string, includeHidden bool, visual bool, workers int, visualLimit int) (output, error) {
 	result := output{Version: version, Images: make([]fileRecord, 0), Groups: make([]groupRecord, 0), VisualGroups: make([]visualGroup, 0)}
+	if visualLimit < 1 { visualLimit = 5000 }
+	imageCandidates := imageHeap{}
 	sizeCounts := make(map[int64]int)
 	err := filepath.WalkDir(root, func(full string, entry fs.DirEntry, walkErr error) error {
 		if ctx.Err() != nil { return ctx.Err() }
@@ -238,11 +270,19 @@ func scan(ctx context.Context, root string, includeHidden bool, visual bool, wor
 			MTimeNS: info.ModTime().UnixNano(), info: info,
 		}
 		result.Scanned++
-		if visual && imageExts[strings.ToLower(filepath.Ext(entry.Name()))] { result.Images = append(result.Images, rec) }
+		if visual && imageExts[strings.ToLower(filepath.Ext(entry.Name()))] {
+			result.ImageCount++
+			retainImageCandidate(&imageCandidates, rec, visualLimit)
+		}
 		sizeCounts[info.Size()]++
 		return nil
 	})
 	if err != nil { return result, err }
+	if visual {
+		result.Images = []fileRecord(imageCandidates)
+		sort.Slice(result.Images, func(i, j int) bool { return imageBetter(result.Images[i], result.Images[j]) })
+		result.VisualSkipped = result.ImageCount - len(result.Images)
+	}
 
 	candidateCount := 0
 	for _, count := range sizeCounts { if count > 1 { candidateCount += count } }
@@ -346,7 +386,7 @@ if visual && len(result.Images)>0 {
 		if visualErr != nil { return result, visualErr }
 		result.VisualGroups = visualGroups
 		result.VisualDone = done
-		result.VisualSkipped = skipped
+		result.VisualSkipped += skipped
 		result.VisualNote = note
 	}
 	for i := range result.Images { result.Images[i].info = nil }
@@ -387,7 +427,7 @@ func visualScan(ctx context.Context, root string, records []fileRecord, workers,
 	skipped:=0
 	if len(selected)>limit { skipped=len(selected)-limit; selected=selected[:limit] }
 	if len(selected)==0 { return groups,0,skipped,"",nil }
-	if workers<1 { workers=1 }; if workers>4 { workers=4 }; if workers>runtime.NumCPU() { workers=runtime.NumCPU() }; if workers<1 { workers=1 }
+	if workers<1 { workers=1 }; if workers>2 { workers=2 }; if workers>runtime.NumCPU() { workers=runtime.NumCPU() }; if workers<1 { workers=1 }
 	jobs:=make(chan visualWork,workers*2)
 	results:=make(chan visualResult,workers*2)
 	var wg sync.WaitGroup
