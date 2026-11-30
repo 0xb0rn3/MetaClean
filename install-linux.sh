@@ -69,7 +69,7 @@ cp -a "$SOURCE_DIR/." "$INSTALL_DIR/"
 say "Building the required native Go engine"
 command -v go >/dev/null 2>&1 || fail "Go is required. Install the Go compiler package for this distribution, then rerun the installer."
 mkdir -p "$INSTALL_DIR/bin"
-(cd "$INSTALL_DIR" && go build -trimpath -ldflags="-s -w" -o "$INSTALL_DIR/bin/metaclean-fast" "$INSTALL_DIR/native/fastscan.go") \
+(cd "$INSTALL_DIR" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$INSTALL_DIR/bin/metaclean-fast" "$INSTALL_DIR/native/fastscan.go") \
   || fail "Native Go engine build failed; MetaClean will not install without it."
 chmod +x "$INSTALL_DIR/bin/metaclean-fast"
 "$INSTALL_DIR/bin/metaclean-fast" --version >/dev/null 2>&1 || fail "Native Go engine failed its startup check."
