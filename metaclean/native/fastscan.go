@@ -112,7 +112,7 @@ func scan(ctx context.Context, root string, includeHidden bool, visual bool, wor
 	sizeCounts := make(map[int64]int)
 	err := filepath.WalkDir(root, func(full string, entry fs.DirEntry, walkErr error) error {
 		if ctx.Err() != nil { return ctx.Err() }
-		if walkErr != nil { return nil }
+		if walkErr != nil { result.SkippedDirs++; return nil }
 		if full == root { return nil }
 		rel, err := filepath.Rel(root, full)
 		if err != nil { return nil }
@@ -232,6 +232,8 @@ func main() {
 	if *showVersion { fmt.Println(version); return }
 	abs, err := filepath.Abs(*root)
 	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(2) }
+	// Termux shared storage is commonly a symlink; resolve the root so WalkDir descends into it.
+	if resolved, resolveErr := filepath.EvalSymlinks(abs); resolveErr == nil { abs = resolved }
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	result, err := scan(ctx, abs, *includeHidden, *visual, *workers)
