@@ -64,21 +64,19 @@ try {
     New-Item -ItemType Directory -Force -Path $InstallDir, (Join-Path $HOME "MetaClean\Files"), $BinDir | Out-Null
     Copy-Item -Path (Join-Path $SourceDir "*") -Destination $InstallDir -Recurse -Force
 
-    Write-Step "Building the native Go duplicate scanner"
+    Write-Step "Building the required native Go engine"
     $Go = Get-Command go -ErrorAction SilentlyContinue
+    if (-not $Go) { throw "The Go compiler is required. Install GoLang.Go, open a new PowerShell window, and rerun the installer." }
     $NativeDir = Join-Path $InstallDir "bin"
     New-Item -ItemType Directory -Force -Path $NativeDir | Out-Null
-    if ($Go) {
-        $NativeExe = Join-Path $NativeDir "metaclean-fast.exe"
-        & go build -trimpath -ldflags "-s -w" -o $NativeExe (Join-Path $InstallDir "native\fastscan.go")
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Native Go build failed; MetaClean will use its bounded Python fallback."
-        } else {
-            Write-Host "  Native Go duplicate scanner built." -ForegroundColor Green
-        }
-    } else {
-        Write-Warning "Go compiler unavailable; MetaClean will use its bounded Python fallback."
+    $NativeExe = Join-Path $NativeDir "metaclean-fast.exe"
+    & go build -trimpath -ldflags "-s -w" -o $NativeExe (Join-Path $InstallDir "native\fastscan.go")
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $NativeExe)) {
+        throw "The native Go engine failed to build. MetaClean will not install without it."
     }
+    & $NativeExe --version | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "The native Go engine failed its startup check." }
+    Write-Host "  Required native Go engine built and verified." -ForegroundColor Green
 
     $VenvPython = Join-Path $InstallDir ".venv\Scripts\python.exe"
     if ($Py) {
