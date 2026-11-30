@@ -8,6 +8,7 @@ on:
       - "install.sh"
       - "install-linux.sh"
       - "install.ps1"
+      - "README.md"
       - ".github/workflows/build-source-archive.yml"
   workflow_dispatch:
 
@@ -49,11 +50,13 @@ jobs:
           linux = Path("install-linux.sh").read_text()
           assert linux.index('cp -a "$SOURCE_DIR/." "$INSTALL_DIR/"') < linux.index('go build')
           assert "CGO_ENABLED=0 go build" in linux
+          assert "ffprobe" in linux and "curl tar" in linux
           termux = Path("metaclean/setup.sh").read_text()
-          assert "for p in python ffmpeg exiftool go qpdf;" in termux
+          assert "for p in python ffmpeg exiftool go qpdf termux-tools termux-api;" in termux
+          assert "termux-notification termux-wake-lock termux-wake-unlock" in termux
           assert "CGO_ENABLED=0 go build" in termux and 'metaclean-fast" --version' in termux
           windows = Path("install.ps1").read_text()
-          assert "GoLang.Go" in windows and '$env:CGO_ENABLED = "0"' in windows and "go build" in windows and "failed its startup check" in windows
+          assert "GoLang.Go" in windows and "ffprobe" in windows and "import flask, werkzeug, waitress" in windows and '$env:CGO_ENABLED = "0"' in windows and "go build" in windows and "failed its startup check" in windows
           app = Path("metaclean/app.py").read_text()
           assert "bounded Python fallback is active" not in app
           native = app[app.index("def native_file_hash"):app.index("def run_duplicate_scan_job")]
