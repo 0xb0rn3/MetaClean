@@ -241,7 +241,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
     <details class="opts" id="duplicateOptions">
       <summary>Find and remove duplicate files</summary>
       <div class="optgrid">
-        <p class="hint">Fast mode finds byte-identical files with streaming SHA-256 and the native Go worker engine when installed. Different names and folders do not matter. Optional visual matching uses FFmpeg perceptual fingerprints to find recompressed, resized or re-encoded photos; it is slower and may include similar-looking frames, so inspect every group before removal.</p>
+        <p class="hint">Exact and deep-visual analysis both run in the required Go engine. Exact mode uses bounded streaming SHA-256 workers. Deep visual mode asks FFmpeg to decode each still image, then builds 256-bit fingerprints and similarity groups in Go. There is no Python scan/hash fallback; the installer builds and verifies the native engine. Visual matches are candidates, not proof that photos are interchangeable, so inspect every preview and path before removal.</p>
         <label class="chk"><input type="checkbox" id="optVisualDupes"> Deep scan: include visually similar photos (slower)</label>
         <button class="btn primary" id="btnDuplicates" type="button">Scan for duplicates</button>
         <div id="duplicateResults" class="duplicate-results" hidden>
@@ -422,7 +422,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
       const perf = status.performance || {};
       const native = perf.native || {};
       $('#root').textContent = status.root + ' · ' +
-        (native.available ? 'Go accelerator ' + (native.version || '') : 'Python fallback') +
+        (native.available ? 'Required Go engine ' + (native.version || '') : 'NATIVE ENGINE MISSING — rerun installer') +
         ' · ' + (perf.clean_workers || 1) + ' cleaning workers';
       if (status.platform && status.platform.termux) {
         $('#optEngine option[value="mat2"]').hidden = true;
@@ -701,7 +701,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
       duplicateGroups = [];
       duplicateKeepers = new Map();
       $('#duplicateResults').hidden = false;
-      $('#duplicateSummary').textContent = prefs.visualDupes ? 'Native exact hashing + deep visual photo matching…' : 'Fast exact duplicate scan…';
+      $('#duplicateSummary').textContent = prefs.visualDupes ? 'Native Go exact hashing + perceptual photo matching…' : 'Native Go exact duplicate scan…';
       $('#duplicateGroups').innerHTML = '';
       $('#btnRemoveDuplicates').disabled = true;
       toast(d.reused ? 'Duplicate scan already running' : 'Duplicate scan started');
