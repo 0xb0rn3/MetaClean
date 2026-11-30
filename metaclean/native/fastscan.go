@@ -283,6 +283,7 @@ func scan(ctx context.Context, root string, includeHidden bool, visual bool, wor
 	if visual {
 		result.Images = []fileRecord(imageCandidates)
 		sort.Slice(result.Images, func(i, j int) bool { return imageBetter(result.Images[i], result.Images[j]) })
+		result.VisualSkipped = result.ImageCount - len(result.Images)
 	}
 
 	candidateCount := 0
@@ -383,7 +384,6 @@ if visual && len(result.Images)>0 {
 				visualRecords = append(visualRecords, record)
 			}
 		}
-		result.VisualSkipped = result.ImageCount - len(visualRecords)
 		visualGroups, done, skipped, note, visualErr := visualScan(ctx, root, visualRecords, workers, visualLimit)
 		if visualErr != nil { return result, visualErr }
 		result.VisualGroups = visualGroups
