@@ -110,6 +110,8 @@ mkdir -p "$HOME/.local/share" "$PREFIX/bin"
 SOURCE_REAL="$(cd "$APP_DIR" && pwd -P)"
 TARGET_REAL="$(mkdir -p "$INSTALL_DIR" && cd "$INSTALL_DIR" && pwd -P)"
 if [ "$SOURCE_REAL" != "$TARGET_REAL" ]; then
+  # Mirror the current upstream source, removing files deleted upstream.
+  find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   cp -a "$APP_DIR/." "$INSTALL_DIR/"
 fi
 
