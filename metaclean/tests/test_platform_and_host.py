@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from unittest.mock import patch
@@ -394,6 +395,34 @@ class PlatformAndHostTests(unittest.TestCase):
         tree.add(base, {"rel": "base.jpg"})
         self.assertEqual(tree.query(near, 3)[0][0]["rel"], "base.jpg")
         self.assertEqual(tree.query(far, 3), [])
+
+    def test_visual_groups_do_not_chain_through_nonrepresentative_images(self):
+        with tempfile.TemporaryDirectory() as folder:
+            names = ["a.jpg", "b.jpg", "c.jpg"]
+            for name in names:
+                with open(os.path.join(folder, name), "wb") as handle:
+                    handle.write(name.encode("ascii"))
+            # A~B (18 bits), B~C (18 bits), but A and C are 36 bits apart.
+            values = {"a.jpg": 0, "b.jpg": (1 << 18) - 1, "c.jpg": (1 << 36) - 1}
+            digests = {"a.jpg": "a" * 64, "b.jpg": "b" * 64, "c.jpg": "c" * 64}
+            now = time.time()
+            records = []
+            for index, name in enumerate(names):
+                path = os.path.join(folder, name)
+                os.utime(path, (now - index, now - index))
+                st = os.stat(path)
+                records.append({"rel": name, "name": name, "size": st.st_size,
+                                "mtime": st.st_mtime, "mtime_ns": st.st_mtime_ns})
+            job = metaclean.new_job("duplicate-scan", 3)
+            with patch.object(metaclean, "ROOT", folder), \
+                 patch.object(metaclean, "image_dhash", side_effect=lambda path: values[os.path.basename(path)]), \
+                 patch.object(metaclean, "sha256_file", side_effect=lambda path, cancel=None: digests[os.path.basename(path)]), \
+                 patch.object(metaclean.shutil, "which", return_value="/usr/bin/ffmpeg"):
+                groups, done, skipped = metaclean.run_visual_duplicate_scan(job, records)
+            self.assertEqual(done, 3)
+            self.assertEqual(skipped, 0)
+            self.assertEqual(len(groups), 1)
+            self.assertEqual({item["name"] for item in groups[0]["files"]}, {"a.jpg", "b.jpg"})
 
     def test_visual_duplicate_delete_rechecks_file_hash_and_fingerprint(self):
         with tempfile.TemporaryDirectory() as folder:
