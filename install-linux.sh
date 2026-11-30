@@ -37,29 +37,29 @@ fi
 say "Detecting Linux distribution and installing native tools"
 if command -v apt-get >/dev/null 2>&1; then
   "${SUDO[@]}" apt-get update
-  "${SUDO[@]}" apt-get install -y python3 python3-venv python3-pip golang-go ffmpeg libimage-exiftool-perl qpdf
+  "${SUDO[@]}" apt-get install -y curl tar python3 python3-venv python3-pip golang-go ffmpeg libimage-exiftool-perl qpdf
   if apt-cache show mat2 >/dev/null 2>&1; then "${SUDO[@]}" apt-get install -y mat2 || true; fi
 elif command -v dnf >/dev/null 2>&1; then
-  "${SUDO[@]}" dnf install -y python3 python3-pip golang ffmpeg perl-Image-ExifTool qpdf
+  "${SUDO[@]}" dnf install -y curl tar python3 python3-pip golang ffmpeg perl-Image-ExifTool qpdf
   "${SUDO[@]}" dnf install -y mat2 >/dev/null 2>&1 || true
 elif command -v pacman >/dev/null 2>&1; then
-  "${SUDO[@]}" pacman -Sy --needed --noconfirm python python-pip go ffmpeg perl-image-exiftool qpdf
+  "${SUDO[@]}" pacman -Sy --needed --noconfirm curl tar python python-pip go ffmpeg perl-image-exiftool qpdf
   "${SUDO[@]}" pacman -S --needed --noconfirm mat2 >/dev/null 2>&1 || true
 elif command -v zypper >/dev/null 2>&1; then
-  "${SUDO[@]}" zypper --non-interactive install python3 python3-pip go ffmpeg perl-Image-ExifTool qpdf
+  "${SUDO[@]}" zypper --non-interactive install curl tar python3 python3-pip go ffmpeg perl-Image-ExifTool qpdf
   "${SUDO[@]}" zypper --non-interactive install mat2 >/dev/null 2>&1 || true
 elif command -v apk >/dev/null 2>&1; then
-  "${SUDO[@]}" apk add python3 py3-pip py3-virtualenv go ffmpeg exiftool qpdf
+  "${SUDO[@]}" apk add curl tar python3 py3-pip py3-virtualenv go ffmpeg exiftool qpdf
   "${SUDO[@]}" apk add mat2 >/dev/null 2>&1 || true
 elif command -v xbps-install >/dev/null 2>&1; then
-  "${SUDO[@]}" xbps-install -Syu python3 python3-pip go ffmpeg perl-Image-ExifTool qpdf
+  "${SUDO[@]}" xbps-install -Syu curl tar python3 python3-pip go ffmpeg perl-Image-ExifTool qpdf
   "${SUDO[@]}" xbps-install -y mat2 >/dev/null 2>&1 || true
 else
-  fail "Unsupported package manager. Install Python 3, ExifTool, FFmpeg and qpdf, then rerun this installer."
+  fail "Unsupported package manager. Install curl, tar, Python 3 with pip/venv, Go, ExifTool, FFmpeg/ffprobe and qpdf, then rerun this installer."
 fi
 
 say "Verifying required runtime tools"
-for tool in python3 go exiftool ffmpeg qpdf; do
+for tool in curl tar python3 go exiftool ffmpeg ffprobe qpdf; do
   command -v "$tool" >/dev/null 2>&1 || fail "Required executable '$tool' is missing after package installation."
 done
 
