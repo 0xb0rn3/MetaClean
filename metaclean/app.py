@@ -110,6 +110,10 @@ CLEAN_LOCK = threading.Lock()
 HOSTING = {"enabled": False, "token": "", "wake_lock": None}
 HOSTING_LOCK = threading.RLock()
 
+# Persistent background monitor state. Monitoring is opt-in and disabled by default.
+MONITOR = {"enabled": False, "interval": 5, "seen": {}, "thread": None}
+MONITOR_LOCK = threading.RLock()
+
 
 class ApiError(Exception):
     def __init__(self, message, status=400, code="error"):
