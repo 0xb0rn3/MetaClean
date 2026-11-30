@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"testing"
@@ -135,4 +136,43 @@ func TestImageHeapRetainsLargestThenNewestWithinBound(t *testing.T) {
             t.Fatalf("rank %d = %q, want %q (all: %#v)", i, got[i], want[i], got)
         }
     }
+}
+
+func writePPMFixture(t *testing.T, root, name string, offset byte) {
+    t.Helper()
+    path := filepath.Join(root, name)
+    file, err := os.Create(path)
+    if err != nil { t.Fatal(err) }
+    if _, err := file.WriteString("P6\\n17 16\\n255\\n"); err != nil {
+        file.Close()
+        t.Fatal(err)
+    }
+    pixels := make([]byte, 17*16*3)
+    for y := 0; y < 16; y++ {
+        for x := 0; x < 17; x++ {
+            value := byte(x*9) + offset
+            index := (y*17 + x)*3
+            pixels[index], pixels[index+1], pixels[index+2] = value, value, value
+        }
+    }
+    if _, err := file.Write(pixels); err != nil {
+        file.Close()
+        t.Fatal(err)
+    }
+    if err := file.Close(); err != nil { t.Fatal(err) }
+}
+
+func TestNativeVisualScanFindsReencodedStillImages(t *testing.T) {
+    ffmpeg, err := exec.LookPath("ffmpeg")
+    if err != nil { t.Skip("FFmpeg is not installed in this test environment") }
+    _ = ffmpeg
+    root := t.TempDir()
+    writePPMFixture(t, root, "camera-a.jpg", 0)
+    writePPMFixture(t, root, "camera-b.jpg", 1)
+    result, err := scan(context.Background(), root, true, true, 2, 20)
+    if err != nil { t.Fatal(err) }
+    if result.Scanned != 2 { t.Fatalf("scanned = %d, want 2", result.Scanned) }
+    if len(result.Groups) != 0 { t.Fatalf("exact groups = %d, want 0", len(result.Groups)) }
+    if len(result.VisualGroups) != 1 { t.Fatalf("visual groups = %d, want 1", len(result.VisualGroups)) }
+    if result.VisualGroups[0].Copies != 2 { t.Fatalf("visual copies = %d, want 2", result.VisualGroups[0].Copies) }
 }
