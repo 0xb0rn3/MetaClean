@@ -50,7 +50,7 @@ metaclean
 
 Then open [http://127.0.0.1:5000](http://127.0.0.1:5000).
 
-Commands: `metaclean`, `metaclean open`, `metaclean status`, `metaclean stop`, `metaclean restart`, and `metaclean logs`. Run `metaclean-setup` to rerun the installer/updater.
+Commands: `metaclean`, `metaclean open`, `metaclean status`, `metaclean stop`, `metaclean restart`, and `metaclean logs`. Run `metaclean-update` to fetch and install the latest upstream version; `metaclean-setup` remains an alias.
 
 ## Termux MAT2 policy
 
