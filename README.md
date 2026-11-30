@@ -48,7 +48,7 @@ bash setup.sh
 
 ### Finish setup
 
-During installation, Android may ask for shared-storage permission. Tap **Allow**. The setup script installs required Termux packages, Go, and Python web-app dependencies. It compiles and startup-checks the required native Go engine before installing the global `metaclean` launcher. The Go engine is mandatory: native scanning, hashing, and visual matching do not fall back to Python.
+During installation, Android may ask for shared-storage permission. Tap **Allow**. The setup script automatically installs and verifies the required Termux packages (Python, Go, ExifTool, FFmpeg/ffprobe, qpdf, `termux-tools`, and `termux-api`) plus Python web-app dependencies. It compiles and startup-checks the required native Go engine before installing the global `metaclean` launcher. The Go engine is mandatory: native scanning, hashing, and visual matching do not fall back to Python.
 
 Start the dashboard from any directory:
 
@@ -72,7 +72,7 @@ metaclean-setup    # rerun the installer/updater
 
 ## Linux installation
 
-Supported package-manager families: APT, DNF, Pacman, Zypper, APK and XBPS. The installer provisions Python, Go, ExifTool, FFmpeg, qpdf, a virtual environment, the required native Go engine, and the global `metaclean` command. MAT2 is optional on Linux; Go is not.
+Supported package-manager families: APT, DNF, Pacman, Zypper, APK and XBPS. The installer provisions curl/tar bootstrap utilities, Python with pip/venv, Go, ExifTool, FFmpeg/ffprobe, qpdf, a virtual environment, the required native Go engine, and the global `metaclean` command. It verifies required executables before declaring success. MAT2 is optional on Linux; Go is not.
 
 Run from a cloned repository:
 
@@ -106,7 +106,7 @@ Windows 10/11 with [Windows Package Manager (winget)](https://learn.microsoft.co
 irm https://raw.githubusercontent.com/0xb0rn3/MetaClean/main/install.ps1 | iex
 ```
 
-The bootstrapper installs Python 3.12, Go, FFmpeg, ExifTool and qpdf, compiles and verifies the required native Go engine, creates a virtual environment, installs the Flask dashboard requirements, and adds `metaclean` to the user's PATH. Open a new PowerShell window and run:
+The bootstrapper installs Python 3.12, Go, FFmpeg/ffprobe, ExifTool and qpdf, verifies required executables and Python imports, compiles and verifies the required native Go engine, creates a virtual environment, installs the Flask dashboard requirements, and adds `metaclean` to the user's PATH. Windows Package Manager (winget/App Installer) must already be available. Termux setup also installs the `termux-api` package automatically; Android still requires the separate Termux:API companion app from the same distribution source as Termux. Open a new PowerShell window and run:
 
 ```powershell
 metaclean
