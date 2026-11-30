@@ -1,6 +1,6 @@
 # MetaClean for Termux
 
-MetaClean is a Flask dashboard and optional private-LAN processing server for Android/Termux. It inventories shared Android storage, inspects metadata, and cleans supported files into separate `.cleaned` copies. When Host mode is enabled, the Termux device can receive uploads from other phones and computers and process them locally.
+MetaClean is a Flask dashboard and optional private-LAN processing server for Android/Termux. It inventories shared Android storage, inspects metadata, and cleans supported files. The default output policy is verified atomic replacement at the original path, with a retained `.metaclean.bak` recovery file. The separate `.cleaned` copy mode remains available. When Host mode is enabled, the Termux device can receive uploads from other phones and computers and process them locally.
 
 ## Installation options
 
@@ -40,7 +40,7 @@ bash setup.sh
 
 ## Complete setup
 
-Grant shared-storage permission when Android prompts you. Setup installs required packages and Python dependencies and creates the global `metaclean` command.
+Grant shared-storage permission when Android prompts you. Setup installs required packages and Python dependencies, attempts to compile the native Go duplicate scanner, and creates the global `metaclean` command. Go is optional; a bounded parallel Python fallback is available.
 
 Start from any directory:
 
@@ -64,6 +64,36 @@ Termux is a real LAN host in this mode, not just a client: MetaClean listens on 
 
 The upload portal is separate from the personal-storage dashboard. Remote clients cannot browse the host's shared storage. Uploaded sources and cleaned outputs are kept in a temporary host directory only during processing and download, then removed when the response closes. Original files on the uploading phone/computer are not modified. Stop hosting to revoke the current link. Do not port-forward the host or expose it to the public internet.
 
+## Native acceleration and low-memory processing
+
+Termux setup attempts to install Go and compile `native/fastscan.go` into the installed `bin/metaclean-fast` executable. The scanner uses a two-pass traversal (count sizes, then hash same-size candidates), bounded goroutines, and 1 MiB streaming buffers. It avoids loading whole files into RAM. When Go is unavailable or the binary cannot start, MetaClean falls back to bounded Python threads and `hashlib`.
+
+Independent files are cleaned concurrently with a bounded worker pool. Tool processes are not spawned without a cap because ExifTool and FFmpeg can consume significant memory. Defaults can be tuned using `MCLEAN_WORKERS`, `MCLEAN_HASH_WORKERS`, and `MCLEAN_CLEAN_WORKERS`; each is clamped internally. Use lower values on phones with limited RAM. The dashboard reports whether the Go accelerator or Python fallback is active.
+
+## Verified replacement and separate-copy mode
+
+The default mode stages output, verifies it, confirms the source file has not changed, creates a recovery backup ending in `.metaclean.bak`, and atomically replaces the original at the same path. If the staged output still has flagged metadata or cannot be independently verified, the original is not replaced. Keep the recovery backup until the result is checked.
+
+Choose **Save a separate .cleaned copy** to preserve the source path. The optional **Delete source after verified separate copy** switch is disabled by default and removes the source only after verification succeeds. This is ordinary deletion, not secure erasure.
+
+## Intelligent duplicate detection
+
+The fast exact scan uses the native Go SHA-256 scanner when built. It groups byte-identical files even when names or folders differ, excludes known cache/temp clutter, and does not treat hard links as extra copies. Python multithreaded hashing is the fallback. The suggested keeper favours larger and newer candidates; file size is only a quality heuristic.
+
+Enable **Deep scan: include visually similar photos** to use FFmpeg-based 256-bit image difference hashes. This can find many resized, recompressed or re-encoded still photos that do not have identical bytes. Visual groups are anchored to one representative rather than merged through transitive matches. The scan is capped by `MCLEAN_VISUAL_LIMIT` (default 5000 photos); it is slower than exact scanning and may produce false positives. It does not compare video clips. Inspect the paths and previews before confirming removal. Both file SHA-256 and the visual fingerprint are rechecked immediately before removal.
+
+## Smart sorting and worker settings
+
+The recommended dashboard order places supported originals needing cleanup first, then sorts by descending file size and newer modification time. Other sorts group by media type, date, size and filename. Duplicate groups are ordered by reclaimable space; keeper suggestions favour larger and newer copies.
+
+| Variable | Default | Use |
+|---|---:|---|
+| `MCLEAN_WORKERS` | CPU-aware, 2–4 | Worker ceiling |
+| `MCLEAN_HASH_WORKERS` | Worker ceiling | Exact hash concurrency |
+| `MCLEAN_CLEAN_WORKERS` | Up to 4 | Parallel clean jobs |
+| `MCLEAN_VISUAL_LIMIT` | 5000 | Deep visual scan cap |
+
+Higher concurrency can increase throughput on SSDs, but can also increase memory, battery and thermal load on a phone.
 ## Meta FBMD identification and removal
 
 JPEG inspection now checks the APP13 Photoshop Image Resource Blocks for IPTC resource `0x0404`, then validates `FBMD` records in IPTC Special Instructions. Valid records are displayed under **Meta / social identifiers** in the metadata viewer. During cleanup, MetaClean clears only the FBMD record bytes in the cleaned JPEG and then, after the cleaned copy has been created successfully, clears those same record bytes in the original source JPEG. This is a targeted in-place byte update: image data, JPEG file length, and unrelated IPTC resources remain unchanged. The operation is independent of the separate option that deletes the entire original file.
@@ -97,7 +127,7 @@ The dashboard's **Media & docs** view prioritises recognised user content rather
 
 ## Duplicate scanning
 
-Open **Find and remove duplicate files** in the dashboard and run a scan. MetaClean compares exact file contents with SHA-256 (using file size as a fast prefilter), so different names are detected and visually similar but re-encoded images are not treated as exact duplicates. Scanning does not modify files. For each group, select the copy to keep, then explicitly confirm removal. Each file is revalidated before deletion, and at least the selected keeper is retained. This uses ordinary filesystem deletion, not secure erasure.
+Open **Find and remove duplicate files** and run a fast exact scan, or enable the slower visual-photo pass. Exact groups use SHA-256 with file size as a prefilter. Visual groups use FFmpeg difference hashes and are labelled as similarity candidates. Scanning does not modify files. Inspect each path/preview, choose one keeper, then confirm removal. Exact and visual candidates are rechecked before deletion; at least the selected keeper is retained. This uses ordinary filesystem deletion, not secure erasure.
 
 ## Workflow
 
@@ -118,6 +148,6 @@ Duplicate scanning checks byte-for-byte identity only; it does not detect visual
 
 ## Safety and limitations
 
-MetaClean is not a secure-erasure utility. Flash storage wear levelling, filesystem snapshots, cloud backups, and Android media caches make guaranteed forensic erasure impossible through ordinary file deletion. The automatic workflow does not replace original files, except for the documented targeted FBMD byte scrub on original JPEGs after a cleaned copy has been created. Metadata tools have format-specific coverage; FBMD handling targets valid JPEG APP13/IPTC records and does not remove server-side records or every possible Facebook-related identifier. A clean verification scan is evidence only for the tags those tools can inspect, not proof that every hidden provenance or C2PA structure is absent. Keep backups of important files.
+MetaClean is not a secure-erasure utility. Flash storage wear levelling, filesystem snapshots, cloud backups, and Android media caches make guaranteed forensic erasure impossible through ordinary file deletion. The default workflow replaces original paths only after staged verification and retains `.metaclean.bak` recovery copies. Separate-copy mode preserves originals except for the documented targeted FBMD byte scrub on original JPEGs after a cleaned copy has been created; optional delete-source is a separate confirmation. Metadata tools have format-specific coverage; FBMD handling targets valid JPEG APP13/IPTC records and does not remove server-side records or every possible Facebook-related identifier. A clean verification scan is evidence only for the tags those tools can inspect, not proof that every hidden provenance or C2PA structure is absent. Keep backups of important files.
 
 The normal dashboard and API remain local-only. The network listener is guarded so only the separate upload portal can be reached by private-LAN clients after Host mode is explicitly enabled and a sharing link is supplied. Termux notifications and Host-mode wake locks require both the `termux-api` package and the matching Android Termux:API app.
