@@ -605,6 +605,36 @@ def step_fbmd(cur, work, ext, ftype, idx, notes):
     return out
 
 
+def remove_fbmd_from_file_in_place(path):
+    """Remove only valid FBMD record bytes from an original JPEG, preserving its size and other bytes."""
+    if os.path.splitext(path)[1].lower() not in FBMD_EXTENSIONS:
+        return 0
+    try:
+        original_stat = os.stat(path, follow_symlinks=False)
+        if not os.path.isfile(path) or os.path.islink(path) or original_stat.st_size == 0:
+            raise ToolError("Refusing to modify a non-regular or empty source JPEG.")
+        with open(path, "r+b") as handle:
+            if os.fstat(handle.fileno()).st_ino != original_stat.st_ino:
+                raise ToolError("Source JPEG changed before the FBMD update; original was not modified.")
+            with mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_WRITE) as data:
+                ranges = find_fbmd_ranges_in_jpeg(data)
+                for start, end in ranges:
+                    data[start:end] = b"\x00" * (end - start)
+                if ranges:
+                    data.flush()
+                    os.fsync(handle.fileno())
+        if find_fbmd_ranges_in_file(path):
+            raise ToolError("A Meta FBMD identifier remains in the original JPEG after the update.")
+        if ranges:
+            try:
+                os.utime(path, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+            except OSError:
+                pass
+        return len(ranges)
+    except (OSError, ValueError) as exc:
+        raise ToolError("Could not remove Meta FBMD from the original JPEG: " + str(exc))
+
+
 # ---------------------------------------------------------------- cleaning steps
 
 _CORE_XML = (
@@ -838,6 +868,22 @@ def clean_one(rel, mode, engine, T):
     after = os.stat(dest)
     index_upsert(dest)
     residual = verify(dest, T)
+    fbmd_removed_from_original = 0
+    if mode == "copy" and ext in FBMD_EXTENSIONS:
+        try:
+            # The cleaned copy is already written and verified. Now remove only
+            # FBMD record bytes from the original source, leaving the photo intact.
+            fbmd_removed_from_original = remove_fbmd_from_file_in_place(src)
+            if fbmd_removed_from_original:
+                notes.append(
+                    f"Also removed {fbmd_removed_from_original} Meta FBMD identifier record(s) "
+                    "from the original JPEG after the cleaned copy was created."
+                )
+        except ToolError as exc:
+            notes.append(
+                "The cleaned copy was created, but Meta FBMD could not be removed from the original JPEG: "
+                + str(exc)
+            )
     return {
         "rel": rel,
         "status": "ok",
@@ -847,6 +893,7 @@ def clean_one(rel, mode, engine, T):
         "after": after.st_size,
         "verified": residual is not None,
         "residual": residual or [],
+        "fbmd_removed_from_original": fbmd_removed_from_original,
         "notes": notes,
         "dest": dest,
     }
