@@ -48,7 +48,7 @@ bash setup.sh
 
 ### Finish setup
 
-During installation, Android may ask for shared-storage permission. Tap **Allow**. The setup script installs required Termux packages and Python dependencies, attempts to build the native Go scanner, then installs a global `metaclean` launcher. Go is optional; a bounded Python fallback remains available.
+During installation, Android may ask for shared-storage permission. Tap **Allow**. The setup script installs required Termux packages, Go, and Python web-app dependencies. It compiles and startup-checks the required native Go engine before installing the global `metaclean` launcher. The Go engine is mandatory: native scanning, hashing, and visual matching do not fall back to Python.
 
 Start the dashboard from any directory:
 
@@ -72,7 +72,7 @@ metaclean-setup    # rerun the installer/updater
 
 ## Linux installation
 
-Supported package-manager families: APT, DNF, Pacman, Zypper, APK and XBPS. The installer provisions Python, ExifTool, FFmpeg, qpdf, attempts to install Go and build the native scanner, then creates a virtual environment and the global `metaclean` command. MAT2 is optional on Linux; Python fallback remains available.
+Supported package-manager families: APT, DNF, Pacman, Zypper, APK and XBPS. The installer provisions Python, Go, ExifTool, FFmpeg, qpdf, a virtual environment, the required native Go engine, and the global `metaclean` command. MAT2 is optional on Linux; Go is not.
 
 Run from a cloned repository:
 
@@ -106,7 +106,7 @@ Windows 10/11 with [Windows Package Manager (winget)](https://learn.microsoft.co
 irm https://raw.githubusercontent.com/0xb0rn3/MetaClean/main/install.ps1 | iex
 ```
 
-The bootstrapper installs Python 3.12, FFmpeg, ExifTool, qpdf and Go, creates a virtual environment, compiles the native duplicate scanner when Go is available, installs Python requirements, and adds `metaclean` to the user's PATH. Open a new PowerShell window and run:
+The bootstrapper installs Python 3.12, Go, FFmpeg, ExifTool and qpdf, compiles and verifies the required native Go engine, creates a virtual environment, installs the Flask dashboard requirements, and adds `metaclean` to the user's PATH. Open a new PowerShell window and run:
 
 ```powershell
 metaclean
@@ -133,20 +133,20 @@ For a direct-curl or ZIP installation, download and extract the newest archive a
 - Metadata inspection using ExifTool and MAT2 when available. Termux deliberately skips MAT2 and uses ExifTool, FFmpeg and built-in document fallbacks.
 - **Meta FBMD detection and removal for JPEGs**: parses JPEG APP13 → Photoshop IRB → IPTC (resource `0x0404`) and validates FBMD records in IPTC Special Instructions. It clears the FBMD record bytes in the cleaned copy and, after the copy is produced, the source JPEG too. It does not re-encode image pixels or blank unrelated IPTC resources.
 - Image and video thumbnails, file filtering, progress tracking, and batch jobs.
-- **Intelligent duplicate finder** has a fast exact mode (streaming SHA-256) and an opt-in deep visual mode. The Go scanner uses bounded workers and streaming buffers; Python is the fallback. Deep visual mode uses FFmpeg perceptual fingerprints to find many resized, recompressed or re-encoded photos. Visual candidates are separate from exact matches, are never auto-deleted, and are rechecked before confirmed removal.
+- **Native duplicate engine** uses bounded Go worker pools for streaming SHA-256 matching and optional perceptual image matching. Exact mode finds byte-identical files regardless of names or folders. Deep visual mode uses FFmpeg-decoded 256-bit fingerprints to find likely resized, recompressed or re-encoded images. Visual matches are candidates, not proof of equivalence; they require manual selection and are re-fingerprinted before removal. No Python hashing or visual-scan fallback is used.
 - **RUN ALL** scans storage and applies the selected output mode to each supported original. The default is verified atomic replacement at the original path with a retained `.metaclean.bak` recovery copy.
 - **Separate copy mode** writes adjacent `.cleaned` files and retains originals by default. Its optional delete-source switch is off by default and only removes a source after verification succeeds.
 - Optional **Host for devices on your local network** turns the computer or Termux device into a processing server. Another device opens a generated link, uploads supported files, and downloads a ZIP cleaned by the host's CPU and installed tools.
 - Termux uses the same all-interface server listener, token-protected upload portal and temporary-file processing path as Linux and Windows. While Termux Host mode is enabled, MetaClean requests an Android wake lock through Termux:API and releases it when hosting is stopped.
 - Remote uploads and outputs use a temporary host directory and are removed when the download response closes. Remote source files are never written into the host's normal inventory and the source on the uploading device is not changed.
 - Optional monitoring detects new or changed supported files and sanitizes them into copies while the MetaClean service is running.
-- Optional replacement mode retains a backup before replacing an original.
+- Verified atomic replacement is the default: staged output is flushed and checked, a recovery backup is retained, then the cleaned file takes the original path. Separate-copy mode remains available.
 - Explicitly confirmed deletion; Termux:API notifications when the matching package and Android app are installed.
 - Local dashboard protected by a per-process API token. LAN uploads are disabled until the host explicitly enables them and shares the generated access link.
 
 ## Fast processing and native engine
 
-MetaClean uses a small dependency-free Go scanner for exact-duplicate hashing when the installer can build it. It uses two-pass inventory (count file sizes, then hash only same-size candidates), bounded worker goroutines, and 1 MiB streaming buffers. Whole media files are never loaded into RAM for hashing. If Go is unavailable or the native executable cannot start, the service falls back to bounded Python worker threads using `hashlib`.
+MetaClean requires a compiled, dependency-free Go engine for file hashing, exact duplicate grouping, perceptual image fingerprints, and visual candidate clustering. The installer provisions Go and builds the native executable; startup checks fail visibly if that engine is missing. The scanner uses a same-size prefilter, bounded goroutines, and streaming buffers. Whole media files are never loaded into RAM for hashing. The Flask dashboard/API still uses Python, but Python is not a fallback for native scanning, hashing, or visual matching.
 
 Metadata cleaning also uses bounded concurrency across independent files. This is not an unbounded thread-per-file design: tools such as FFmpeg and ExifTool can consume substantial memory themselves. Defaults are conservative and can be tuned before startup:
 
@@ -157,7 +157,7 @@ Metadata cleaning also uses bounded concurrency across independent files. This i
 | `MCLEAN_CLEAN_WORKERS` | Up to 4 | Concurrent file-cleaning workers |
 | `MCLEAN_VISUAL_LIMIT` | 5000 | Maximum photos analysed in a deep visual pass |
 
-All worker values are clamped internally. Increasing concurrency may improve SSD throughput but also increases battery use, memory pressure and heat on phones. The dashboard reports whether the Go accelerator or Python fallback is active.
+All worker values are clamped internally. Increasing concurrency may improve SSD throughput but also increases battery use, memory pressure and heat on phones. The dashboard reports whether the required Go engine is active; if it is unavailable, it reports an installation error rather than switching to Python.
 
 ## Intelligent duplicate detection
 
@@ -200,7 +200,7 @@ Actual cleaning coverage depends on installed tools and each format's support. U
 - On Termux, install the separate Termux:API Android app from the same source as the Termux app; the `termux-api` package alone does not install that Android companion. Host mode displays whether the wake-lock request succeeded. The lock uses additional battery power, and Android vendor battery controls or Wi-Fi changes can still interrupt service. Keep the phone on the same Wi-Fi network as clients and stop hosting when finished.
 - A remote upload is temporarily written to the host's system temp directory for processing and download. Normal completion removes the temporary workspace when the response closes; an abrupt power loss or process kill can interrupt that cleanup.
 - Default cleaning uses verified atomic replacement and retains a `.metaclean.bak` recovery copy. Separate-copy mode remains available; its optional delete-source switch is independent and off by default.
-- Exact matching requires byte-identical content. Deep visual matching is a separate still-image heuristic and may return false positives; inspect those groups carefully. Duplicate scanning includes accessible regular files even when MetaClean cannot clean the format. Keep one copy per group; deletion is ordinary filesystem deletion.
+- Exact matching requires byte-identical content. Deep visual matching uses a 256-bit fingerprint as a still-image heuristic and may return false positives; inspect previews and paths carefully. Visual analysis is capped at 5,000 images per scan by default. Duplicate scanning includes accessible regular files even when MetaClean cannot clean the format. Keep one copy per group; deletion is ordinary filesystem deletion.
 - Meta FBMD scrubbing is currently specific to valid records in JPEG Photoshop/IPTC APP13 blocks. It does not claim to remove every Facebook-related identifier from every format or remove server-side/social-platform records.
 - Metadata removal is format-specific. A clean verification scan is not proof that every possible embedded provenance structure has been removed.
 - MetaClean is **not** a secure-erasure tool. Flash storage wear levelling, snapshots, caches, and cloud backups prevent reliable forensic erasure through ordinary file deletion.
