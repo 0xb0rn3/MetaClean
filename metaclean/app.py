@@ -1191,6 +1191,11 @@ def clean_one(rel, mode, engine, T):
             staged.flush()
             os.fsync(staged.fileno())
         staged_residual = verify(part, T)
+        if mode == "replace":
+            if staged_residual is None:
+                raise ToolError("The staged output could not be independently verified. The original was kept unchanged.")
+            if staged_residual:
+                raise ToolError("The staged output still contains flagged metadata (" + ", ".join(staged_residual[:6]) + "). The original was kept unchanged.")
         current = os.stat(src, follow_symlinks=False)
         if (current.st_size != st.st_size or current.st_mtime_ns != st.st_mtime_ns
                 or current.st_ino != st.st_ino or os.path.islink(src)):
