@@ -30,7 +30,7 @@ try {
         throw "winget is required. Install Microsoft's App Installer from the Microsoft Store, then rerun this command."
     }
 
-    Write-Step "Installing Python, FFmpeg, ExifTool and qpdf"
+    Write-Step "Installing Python, FFmpeg, ExifTool, qpdf and Go"
     foreach ($Package in $Packages) {
         Write-Host "Installing $Package ..."
         & winget install --exact --id $Package --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
