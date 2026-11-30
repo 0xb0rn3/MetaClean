@@ -128,6 +128,9 @@ select{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);b
 .duplicate-files{display:flex;flex-direction:column;gap:7px}
 .duplicate-file{display:flex;align-items:flex-start;gap:8px;font-size:13px;min-width:0}
 .duplicate-file input{width:18px;height:18px;flex:none;accent-color:var(--accent);margin:2px 0 0}
+.dup-thumb{width:64px;height:64px;flex:none;object-fit:cover;border-radius:8px;background:var(--panel)}
+.duplicate-file>span{display:block;flex:1;min-width:0}
+.duplicate-file small{overflow-wrap:anywhere}
 .duplicate-file span{min-width:0;overflow-wrap:anywhere}
 .duplicate-file small{display:block;color:var(--muted);font-size:11px}
 .duplicate-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
@@ -340,6 +343,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
   const prefs = Object.assign({ engine: 'auto', mode: 'replace', notify: true, hidden: false, deleteOriginal: false, visualDupes: false }, savedPrefs);
   if (!savedPrefs.schemaVersion || savedPrefs.schemaVersion < 2) { prefs.mode = 'replace'; prefs.schemaVersion = 2; }
   const savePrefs = () => { try { localStorage.setItem('mc-prefs', JSON.stringify(prefs)); } catch (_) { /* storage unavailable */ } };
+  if (!savedPrefs.schemaVersion || savedPrefs.schemaVersion < 2) savePrefs();
 
   const S = { type: 'all', q: '', filter: 'all', sort: 'smart', order: 'asc', items: [], total: 0, totalSize: 0, counts: {}, loading: false, done: false, pending: false, sel: new Map(), scannedAt: null };
   let status = null, lastJobs = [], autoScanned = false, curMeta = null, curTags = [], jobsKey = '', serverBanners = [];
@@ -563,13 +567,6 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
     if (!rels.length) return;
     if (prefs.mode === 'replace') {
       const r = await confirmDlg({
-        title: 'Replace originals', ok: 'Clean and replace', danger: true,
-        body: '<p>' + rels.length.toLocaleString() + ' source file(s) will be replaced at their existing paths after verification. A recovery backup ending in <code>.metaclean.bak</code> will be retained.</p>'
-      });
-      if (!r.ok) return;
-    }
-    if (prefs.mode === 'replace') {
-      const r = await confirmDlg({
         title: 'Clean and replace originals?', ok: 'Verify and replace', danger: true,
         body: '<p>' + rels.length.toLocaleString() + ' source file(s) will be replaced at their existing paths only after the cleaned output passes verification. A recovery backup ending in <code>.metaclean.bak</code> will be retained. If verification fails, the source remains unchanged.</p>'
       });
@@ -730,7 +727,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
     const panel = $('#duplicateResults');
     panel.hidden = false;
     if (!duplicateTotal) {
-      $('#duplicateSummary').textContent = 'No exact duplicate files were found. The scan did not change any files.';
+      $('#duplicateSummary').textContent = 'No duplicate groups were found. The scan did not change any files.';
       $('#duplicateGroups').innerHTML = '';
       $('#duplicatePage').textContent = '0 groups';
       $('#btnDupPrev').disabled = true;
@@ -750,10 +747,13 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
         fmtSize(group.wasted_bytes) + ' possible reclaim';
       const files = group.files.map((file) => {
         const chosen = duplicateKeepers.get(group.hash) === file.rel;
-        return '<label class="duplicate-file"><input type="radio" name="keep-' + group.hash +
+        const thumb = isVisual ? '<img class="dup-thumb" loading="lazy" alt="" src="' + fileUrl(file.rel, 'thumb') + '">' : '';
+        const keeperTip = chosen ? ' <small class="keeper-tip">Suggested keeper</small>' : '';
+        const meta = fmtSize(file.size) + ' · ' + fmtDate(file.mtime);
+        return '<label class="duplicate-file">' + thumb + '<input type="radio" name="keep-' + group.hash +
           '" data-dupe-keep="' + group.hash + '" value="' + esc(file.rel) + '"' +
-          (chosen ? ' checked' : '') + '><span>Keep this copy: <b>' + esc(file.name) +
-          '</b><small>' + esc(file.rel) + '</small></span></label>';
+          (chosen ? ' checked' : '') + '><span><b>' + esc(file.name) + '</b>' + keeperTip +
+          '<small>' + esc(file.rel) + ' · ' + meta + '</small></span></label>';
       }).join('');
       return '<section class="duplicate-group ' + (isVisual ? 'visual' : 'exact') + '"><div class="duplicate-kind">' +
         (isVisual ? 'Visual candidate — inspect before removal' : 'Exact duplicate') +
@@ -811,9 +811,11 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
 
   function jobHtml(j) {
     const fin = FINAL.includes(j.status);
-    const title = { scan: 'Scanning storage', 'duplicate-scan': 'Scanning for exact duplicates', 'duplicate-delete': 'Removing duplicate copies', clean: 'Cleaning metadata', delete: 'Deleting files' }[j.kind] || j.kind;
+    const title = { scan: 'Scanning storage', 'duplicate-scan': 'Intelligent duplicate scan', 'duplicate-delete': 'Removing duplicate copies', clean: 'Cleaning metadata', delete: 'Deleting files' }[j.kind] || j.kind;
     const indet = (j.kind === 'scan' || (j.kind === 'duplicate-scan' && !j.total)) && !fin;
-    const pct = (j.kind === 'scan' || j.kind === 'duplicate-scan') ? (fin ? 100 : (j.total ? Math.round(j.done / j.total * 100) : 0)) : (j.total ? Math.round(j.done / j.total * 100) : 0);
+    const pct = (j.kind === 'duplicate-scan' && j.visual_total)
+      ? (fin ? 100 : Math.round((j.visual_done || 0) / j.visual_total * 100))
+      : ((j.kind === 'scan' || j.kind === 'duplicate-scan') ? (fin ? 100 : (j.total ? Math.round(j.done / j.total * 100) : 0)) : (j.total ? Math.round(j.done / j.total * 100) : 0));
     let line;
     if (j.kind === 'scan') line = j.found.toLocaleString() + ' files found in ' + j.folders.toLocaleString() + ' folders' + (j.skipped_dirs ? ', ' + j.skipped_dirs + ' unreadable' : '');
     else if (j.kind === 'duplicate-scan') line = j.found.toLocaleString() + ' files indexed · ' +
