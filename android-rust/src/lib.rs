@@ -8,6 +8,7 @@ pub mod hash;
 pub mod media;
 pub mod metadata;
 pub mod receipt;
+pub mod settings;
 pub mod processing;
 pub mod preview;
 pub mod identity;
