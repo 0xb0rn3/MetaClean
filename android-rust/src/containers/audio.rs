@@ -4,7 +4,7 @@
 use super::ContainerError;
 
 pub fn strip(input: &[u8]) -> Result<(Vec<u8>, usize), ContainerError> {
-    if input.starts_with(b"ID3") { return strip_mp3(input); }
+    if input.starts_with(b"ID3") || looks_like_mp3_frames(input) { return strip_mp3(input); }
     if input.starts_with(b"fLaC") { return strip_flac(input); }
     if input.len() >= 12 && &input[..4] == b"RIFF" && &input[8..12] == b"WAVE" {
         return strip_wav(input);
@@ -17,20 +17,29 @@ fn syncsafe(value: &[u8]) -> Result<usize, ContainerError> {
     Ok(((value[0] as usize) << 21) | ((value[1] as usize) << 14) | ((value[2] as usize) << 7) | value[3] as usize)
 }
 
+fn looks_like_mp3_frames(input: &[u8]) -> bool {
+    input.len() >= 2 && input[0] == 0xFF && input[1] & 0xE0 == 0xE0
+}
+
 fn strip_mp3(input: &[u8]) -> Result<(Vec<u8>, usize), ContainerError> {
-    if input.len() < 10 { return Err(ContainerError::Invalid); }
-    let version = input[3];
-    if !matches!(version, 2..=4) { return Err(ContainerError::Invalid); }
-    let size = syncsafe(&input[6..10])?;
-    let footer = version == 4 && input[5] & 0x10 != 0;
-    let start = 10usize.checked_add(size).and_then(|v| v.checked_add(if footer { 10 } else { 0 }))
-        .filter(|end| *end <= input.len()).ok_or(ContainerError::Invalid)?;
+    let mut start = 0usize;
+    let mut removed = 0usize;
+    if input.starts_with(b"ID3") {
+        if input.len() < 10 { return Err(ContainerError::Invalid); }
+        let version = input[3];
+        if !matches!(version, 2..=4) { return Err(ContainerError::Invalid); }
+        let size = syncsafe(&input[6..10])?;
+        let footer = version == 4 && input[5] & 0x10 != 0;
+        start = 10usize.checked_add(size).and_then(|v| v.checked_add(if footer { 10 } else { 0 }))
+            .filter(|end| *end <= input.len()).ok_or(ContainerError::Invalid)?;
+        removed += 1;
+    }
     let mut end = input.len();
-    let mut removed = 1usize;
     if end >= 128 && &input[end - 128..end - 125] == b"TAG" {
         end -= 128;
         removed += 1;
     }
+    if removed == 0 { return Err(ContainerError::NothingToClean); }
     if start >= end { return Err(ContainerError::Invalid); }
     Ok((input[start..end].to_vec(), removed))
 }
