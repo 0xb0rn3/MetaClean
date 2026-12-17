@@ -95,7 +95,7 @@ jobs:
         working-directory: android-rust
         run: |
           set -euo pipefail
-          cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../android/app/src/main/jniLibs build --release
+          cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../android/app/src/main/jniLibs build --release --features lan
           for abi in arm64-v8a armeabi-v7a x86_64; do
             test -s "../android/app/src/main/jniLibs/$abi/libmetaclean_android.so"
           done
