@@ -163,12 +163,12 @@ fn android_main(app: slint::android::AndroidApp) {
                 let Some(selected_item) = selected_item else {
                     window.set_inspection_summary("This item is no longer in the current gallery index. Scan again.".into());
                     return;
-                }
+                };
                 let extension = selected_item.extension.as_deref().unwrap_or("").to_ascii_lowercase();
                 window.set_can_clean_selected(matches!(
                     extension.as_str(),
                     "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v"
-                ));;
+                ));
 
                 let app_for_inspection = bridge_app.clone();
                 let weak_for_inspection = weak_window.clone();
