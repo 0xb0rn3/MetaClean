@@ -70,6 +70,42 @@ class PlatformAndHostTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_remote_upload_rejects_cross_origin_browser_post(self):
+        with metaclean.HOSTING_LOCK:
+            metaclean.HOSTING.update(enabled=True, token="test-secret")
+        response = self.client.post(
+            "/remote/clean?access=test-secret",
+            data={},
+            content_type="multipart/form-data",
+            base_url="http://192.168.1.20:5000",
+            environ_overrides={"REMOTE_ADDR": "192.168.1.30"},
+            headers={
+                "Origin": "https://attacker.example",
+                "Sec-Fetch-Site": "cross-site",
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.get_json()["error"], "cross_origin_upload")
+
+    def test_remote_upload_accepts_same_origin_portal_post(self):
+        with metaclean.HOSTING_LOCK:
+            metaclean.HOSTING.update(enabled=True, token="test-secret")
+        response = self.client.post(
+            "/remote/clean?access=test-secret",
+            data={},
+            content_type="multipart/form-data",
+            base_url="http://192.168.1.20:5000",
+            environ_overrides={"REMOTE_ADDR": "192.168.1.30"},
+            headers={
+                "Origin": "http://192.168.1.20:5000",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        # Same-origin requests pass the origin guard and reach the upload
+        # handler, which then rejects the intentionally empty file selection.
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["error"], "no_uploads")
+
     def test_server_listener_is_available_on_all_network_interfaces(self):
         self.assertEqual(metaclean.BIND_HOST, "0.0.0.0")
 
