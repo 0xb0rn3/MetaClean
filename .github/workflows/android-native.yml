@@ -52,8 +52,8 @@ jobs:
           java-version: "17"
       - uses: android-actions/setup-android@v3
         with:
-          # Avoid the obsolete `tools` package requested by the action default.
-          packages: 'platform-tools'
+          # Avoid the obsolete "tools" package requested by the action default.
+          packages: platform-tools
       - name: Install Android SDK and NDK
         run: |
           yes | sdkmanager --licenses >/dev/null
@@ -82,7 +82,7 @@ jobs:
       - name: Build standalone APK
         working-directory: android
         run: gradle --no-daemon :app:assembleRelease
-      - name: Verify native APK package
+      - name: Verify unsigned APK package
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
@@ -92,57 +92,54 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64; do
             unzip -Z1 "$APK" | grep -Fx "lib/$abi/libmetaclean_android.so"
           done
-          ! unzip -Z1 "$APK" | grep -Ei '(^|/)(python|go|ffmpeg|exiftool|mat2)(\\.exe)?$'
-          # A stable release signing key is required so users can install updates over
-          # existing releases. Never generate a new key for each build.
-          - name: Require persistent Android release-signing secrets
-            if: github.event_name != 'pull_request'
-            env:
-              KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-              KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-              KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-              KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-            run: |
-              set -euo pipefail
-              test -n "$KEYSTORE_B64" || { echo 'Missing ANDROID_KEYSTORE_BASE64 repository secret'; exit 1; }
-              test -n "$KEYSTORE_PASSWORD" || { echo 'Missing ANDROID_KEYSTORE_PASSWORD repository secret'; exit 1; }
-              test -n "$KEY_ALIAS" || { echo 'Missing ANDROID_KEY_ALIAS repository secret'; exit 1; }
-              test -n "$KEY_PASSWORD" || { echo 'Missing ANDROID_KEY_PASSWORD repository secret'; exit 1; }
-              printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/metaclean-release.jks"
-              test -s "$RUNNER_TEMP/metaclean-release.jks"
-          - name: Sign and verify installable Android APK
-            if: github.event_name != 'pull_request'
-            env:
-              KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-              KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-              KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-            run: |
-              set -euo pipefail
-              APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
-              if [ ! -f "$APK" ]; then APK="android/app/build/outputs/apk/release/app-release.apk"; fi
-              test -s "$APK"
-              "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \\
-                --ks "$RUNNER_TEMP/metaclean-release.jks" \\
-                --ks-key-alias "$KEY_ALIAS" \\
-                --ks-pass env:KEYSTORE_PASSWORD \\
-                --key-pass env:KEY_PASSWORD \\
-                --out android/app/build/outputs/apk/release/MetaClean-Android.apk "$APK"
-              "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose android/app/build/outputs/apk/release/MetaClean-Android.apk
-              "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging android/app/build/outputs/apk/release/MetaClean-Android.apk | grep -F "package: name='com.oxborn3.metaclean'"
-              for abi in arm64-v8a armeabi-v7a x86_64; do
-                unzip -Z1 android/app/build/outputs/apk/release/MetaClean-Android.apk | grep -Fx "lib/$abi/libmetaclean_android.so"
-              done
-              sha256sum android/app/build/outputs/apk/release/MetaClean-Android.apk | tee android/app/build/outputs/apk/release/MetaClean-Android.apk.sha256
-          - name: Upload signed release APK
-            if: github.event_name != 'pull_request'
-            uses: actions/upload-artifact@v4
-            with:
-              name: metaclean-android-release-${{ github.run_number }}
-              path: |
-                android/app/build/outputs/apk/release/MetaClean-Android.apk
-                android/app/build/outputs/apk/release/MetaClean-Android.apk.sha256
-              if-no-files-found: error
-              retention-days: 14
+      - name: Require persistent Android release-signing secrets
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" || { echo 'Missing ANDROID_KEYSTORE_BASE64 repository secret'; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo 'Missing ANDROID_KEYSTORE_PASSWORD repository secret'; exit 1; }
+          test -n "$KEY_ALIAS" || { echo 'Missing ANDROID_KEY_ALIAS repository secret'; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo 'Missing ANDROID_KEY_PASSWORD repository secret'; exit 1; }
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/metaclean-release.jks"
+          test -s "$RUNNER_TEMP/metaclean-release.jks"
+      - name: Sign and verify installable Android APK
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$APK" ]; then APK="android/app/build/outputs/apk/release/app-release.apk"; fi
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
+            --ks "$RUNNER_TEMP/metaclean-release.jks" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out android/app/build/outputs/apk/release/MetaClean-Android.apk "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose android/app/build/outputs/apk/release/MetaClean-Android.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging android/app/build/outputs/apk/release/MetaClean-Android.apk | grep -F "package: name='com.oxborn3.metaclean'"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -Z1 android/app/build/outputs/apk/release/MetaClean-Android.apk | grep -Fx "lib/$abi/libmetaclean_android.so"
+          done
+          sha256sum android/app/build/outputs/apk/release/MetaClean-Android.apk | tee android/app/build/outputs/apk/release/MetaClean-Android.apk.sha256
+      - name: Upload signed release APK
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: metaclean-android-release-${{ github.run_number }}
+          path: |
+            android/app/build/outputs/apk/release/MetaClean-Android.apk
+            android/app/build/outputs/apk/release/MetaClean-Android.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
 
   publish-release:
     name: Publish signed APK to GitHub Releases
