@@ -19,6 +19,7 @@ use crate::identity::IdentityProfile;
 
 const PERMISSION_GRANTED: i32 = 0;
 const REQUEST_MEDIA_PERMISSION_CODE: i32 = 4403;
+const REQUEST_DELETE_MEDIA_CODE: i32 = 4404;
 const MAX_GALLERY_ITEMS: usize = 50_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -509,6 +510,82 @@ pub fn export_clean_copy(
         return Err(format!("Could not publish the verified gallery copy: {error}. The original was not changed."));
     }
     Ok((destination_uri, removed, output.len() as u64))
+}
+
+/// Whether this Android release exposes the scoped MediaStore delete-consent API.
+pub fn supports_delete_requests(app: &AndroidApp) -> bool {
+    with_activity(app, |env, _activity| sdk_version(env).map(|sdk| sdk >= 30))
+        .unwrap_or(false)
+}
+
+/// Ask Android to display its system confirmation UI for deleting one selected
+/// gallery item. MetaClean never directly removes the original MediaStore row.
+pub fn request_delete_media(app: &AndroidApp, content_uri: &str) -> Result<(), String> {
+    let allowed = content_uri.starts_with("content://media/external/images/media/")
+        || content_uri.starts_with("content://media/external/video/media/")
+        || content_uri.starts_with("content://media/external/audio/media/");
+    if !allowed {
+        return Err("Only a currently indexed MediaStore item can be selected for deletion.".into());
+    }
+    let sdk = with_activity(app, |env, _activity| sdk_version(env))
+        .map_err(|error| error.to_string())?;
+    if sdk < 30 {
+        return Err("Android 10 and older does not support this scoped delete-confirmation path. The original was not deleted.".into());
+    }
+
+    with_activity(app, |env, activity| {
+        let resolver = env.call_method(
+            activity,
+            jni::jni_str!("getContentResolver"),
+            jni::jni_sig!("()Landroid/content/ContentResolver;"),
+            &[],
+        )?.l()?;
+        let uri_string = env.new_string(content_uri)?;
+        let uri = env.call_static_method(
+            jni::jni_str!("android/net/Uri"),
+            jni::jni_str!("parse"),
+            jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+            &[JValue::Object(&uri_string)],
+        )?.l()?;
+        let uris = env.new_object(
+            jni::jni_str!("java/util/ArrayList"),
+            jni::jni_sig!("()V"),
+            &[],
+        )?;
+        env.call_method(
+            &uris,
+            jni::jni_str!("add"),
+            jni::jni_sig!("(Ljava/lang/Object;)Z"),
+            &[JValue::Object(&uri)],
+        )?;
+        let pending = env.call_static_method(
+            jni::jni_str!("android/provider/MediaStore"),
+            jni::jni_str!("createDeleteRequest"),
+            jni::jni_sig!("(Landroid/content/ContentResolver;Ljava/util/Collection;)Landroid/app/PendingIntent;"),
+            &[JValue::Object(&resolver), JValue::Object(&uris)],
+        )?.l()?;
+        let sender = env.call_method(
+            &pending,
+            jni::jni_str!("getIntentSender"),
+            jni::jni_sig!("()Landroid/content/IntentSender;"),
+            &[],
+        )?.l()?;
+        let fill_in_intent = JObject::null();
+        env.call_method(
+            activity,
+            jni::jni_str!("startIntentSenderForResult"),
+            jni::jni_sig!("(Landroid/content/IntentSender;ILandroid/content/Intent;III)V"),
+            &[
+                JValue::Object(&sender),
+                JValue::Int(REQUEST_DELETE_MEDIA_CODE),
+                JValue::Object(&fill_in_intent),
+                JValue::Int(0),
+                JValue::Int(0),
+                JValue::Int(0),
+            ],
+        )?;
+        Ok(())
+    }).map_err(|error| format!("Android could not open its delete confirmation: {error}"))
 }
 
 /// Query scoped MediaStore image/video collections. The scanner never crawls the
