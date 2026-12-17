@@ -15,7 +15,7 @@ use crate::hash::{hex_digest, sha256_reader};
 use crate::lan::{start_host, HostHandle};
 use crate::metadata::{self, MetadataReport};
 use crate::identity::{FieldPolicy, IdentityField, IdentityProfile};
-use crate::processing::{clean_and_replace, clean_to_copy, clean_and_replace_with_profile, clean_to_copy_with_profile};
+use crate::processing::{clean_to_copy, clean_and_replace_with_profile, clean_to_copy_with_profile};
 use crate::{MainWindow, MediaRow};
 
 #[derive(Debug, Clone)]
@@ -649,10 +649,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     let Some(window) = weak_window.upgrade() else { return; };
                     let id = window.get_selected_media_id().to_string();
                     let Some(item) = selected_item(&items, &id) else { return; };
-                    let profile = loaded_profile.lock().ok().and_then(|saved| saved.clone())
-                        .or_else(|| crate::identity::load_profile(&window.get_selected_profile_name().to_string()).ok());
+                    let selected_name = window.get_selected_profile_name().to_string();
+                    let profile = if selected_name == "Custom" {
+                        loaded_profile.lock().ok().and_then(|saved| saved.clone())
+                    } else {
+                        crate::identity::load_profile(&selected_name).ok()
+                    };
                     let Some(profile) = profile else {
-                        window.set_status_message("Load a saved profile first.".into());
+                        window.set_status_message("Select or load a saved profile first.".into());
                         return;
                     };
                     if let Ok(mut saved) = loaded_profile.lock() {
