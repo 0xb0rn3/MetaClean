@@ -1,3 +1,13 @@
+import { ScrollView } from "std-widgets.slint";
+
+export struct MediaRow {
+    media_id: string,
+    display_name: string,
+    media_kind: string,
+    detail: string,
+    state: string,
+}
+
 export component HoldToConfirm inherits Rectangle {
     in property<string> label: "Delete selected media";
     in property<bool> enabled: false;
@@ -253,8 +263,8 @@ export component MainWindow inherits Window {
 
         ScrollView {
             vertical-stretch: 1;
-            horizontal-scrollbar-policy: always-off;
-            vertical-scrollbar-policy: as-needed;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
             VerticalLayout {
                 padding: 18px;
                 spacing: 10px;
