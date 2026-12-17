@@ -10,6 +10,8 @@ pub mod metadata;
 pub mod receipt;
 pub mod processing;
 pub mod identity;
+pub mod library;
+pub mod visual_duplicates;
 #[cfg(feature = "desktop")]
 pub mod desktop;
 #[cfg(feature = "lan")]
