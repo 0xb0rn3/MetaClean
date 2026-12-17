@@ -594,6 +594,15 @@ fn format_inspection_summary(report: &metadata::MetadataReport, sha256: &str, by
     }
 
     lines.push(format!("{} findings", report.findings.len()));
+    let social_markers: Vec<String> = report.findings.iter()
+        .filter(|finding| finding.group == "Social platform metadata")
+        .map(|finding| finding.key.trim_end_matches(" app marker").to_string())
+        .collect();
+    if !social_markers.is_empty() {
+        lines.push(format!("Embedded social-app markers: {}", social_markers.join(", ")));
+        lines.push("These are signatures found in file metadata only; they do not prove upload history, account identity, or platform-side detection.".to_string());
+        lines.push("Metadata cleanup is supported for JPEG, PNG, WebP and supported MP4/MOV containers. HEIF/HEIC/AVIF remain inspect-only in this build.".to_string());
+    }
     for finding in report.findings.iter().take(8) {
         let value: String = finding.value.chars().take(160).collect();
         lines.push(format!("{} · {}: {}", finding.group, finding.key, value));
