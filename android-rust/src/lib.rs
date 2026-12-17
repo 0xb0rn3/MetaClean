@@ -214,6 +214,24 @@ fn android_main(app: slint::android::AndroidApp) {
                     });
                 });
             }
+            "toggle-c2pa-removal" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                let enabled = window.get_remove_content_credentials();
+                if let Ok(mut saved_settings) = settings.lock() {
+                    saved_settings.remove_content_credentials = enabled;
+                    if let Some(path) = settings_path.as_ref() {
+                        if let Err(error) = saved_settings.save(path) {
+                            window.set_status_message(format!("Could not save the local privacy setting: {error}").into());
+                            return;
+                        }
+                    }
+                }
+                window.set_status_message(if enabled {
+                    "Content Credentials will be removed from supported outputs. Provenance will be lost.".into()
+                } else {
+                    "Content Credentials will be preserved.".into()
+                });
+            }
             "clean-copy" => {
                 let Some(window) = weak_window.upgrade() else { return; };
                 if !window.get_can_clean_selected() {
@@ -226,6 +244,15 @@ fn android_main(app: slint::android::AndroidApp) {
                     return;
                 };
                 let remove_c2pa = window.get_remove_content_credentials();
+                 if let Ok(mut saved_settings) = settings.lock() {
+                     saved_settings.remove_content_credentials = remove_c2pa;
+                     if let Some(path) = settings_path.as_ref() {
+                         if let Err(error) = saved_settings.save(path) {
+                             window.set_status_message(format!("Could not save the local privacy setting: {error}").into());
+                             return;
+                         }
+                     }
+                 }
                 window.set_status_message("Preparing a verified cleaned copy. The source is read-only…".into());
                 let app = bridge_app.clone();
                 let items_after = Arc::clone(&items);
