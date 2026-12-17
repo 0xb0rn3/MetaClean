@@ -12,7 +12,7 @@ pub mod processing;
 pub mod identity;
 #[cfg(feature = "desktop")]
 pub mod desktop;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "lan")]
 pub mod lan;
 
 #[cfg(target_os = "android")]
