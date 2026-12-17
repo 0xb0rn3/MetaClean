@@ -369,7 +369,9 @@ fn android_main(app: slint::android::AndroidApp) {
                             window.set_status_message("Private LAN host stopped.".into());
                         }
                     } else {
-                        match lan::start_host() {
+                        let private_temp = bridge_app.internal_data_path()
+                            .map(|path| path.join("MetaClean").join("cache"));
+                        match lan::start_host_with_temp_directory(private_temp) {
                             Ok(started) => {
                                 let urls = started.urls().join("\\n");
                                 if let Ok(mut host) = lan_host.lock() {
