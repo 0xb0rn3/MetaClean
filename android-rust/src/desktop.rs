@@ -551,7 +551,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         return;
                     };
                     window.set_has_selection(true);
-                    window.set_can_delete_selected(false);
+                    window.set_can_delete_selected(true);
                     window.set_status_message(format!("Inspecting {}…", item.name).into());
                     window.set_inspection_summary("Reading the selected file and calculating its SHA-256 digest…".into());
                     let weak_inspect = weak_window.clone();
@@ -575,6 +575,60 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                         window.set_inspection_summary(error.clone().into());
                                         window.set_status_message(error.into());
                                     }
+                                }
+                            }
+                        });
+                    });
+                }
+                "delete-confirmed" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let id = window.get_selected_media_id().to_string();
+                    let Some(item) = selected_item(&items, &id) else {
+                        window.set_can_delete_selected(false);
+                        window.set_status_message("The selected file is no longer in the library. Scan again.".into());
+                        return;
+                    };
+                    window.set_can_delete_selected(false);
+                    window.set_status_message("Checking the selected file before deletion…".into());
+                    let items_after = Arc::clone(&items);
+                    let weak_delete = weak_window.clone();
+                    std::thread::spawn(move || {
+                        let result = (|| -> Result<(), String> {
+                            let current = std::fs::symlink_metadata(&item.path).map_err(|error| error.to_string())?;
+                            if !current.file_type().is_file() || current.len() != item.size_bytes {
+                                return Err("The file changed or is no longer a regular file. It was not deleted.".into());
+                            }
+                            let modified = current.modified().ok()
+                                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                                .map(|duration| duration.as_secs().min(i64::MAX as u64) as i64)
+                                .unwrap_or_default();
+                            if modified != item.modified_epoch_seconds {
+                                return Err("The file changed after it was indexed. It was not deleted; scan again.".into());
+                            }
+                            std::fs::remove_file(&item.path).map_err(|error| error.to_string())?;
+                            Ok(())
+                        })();
+                        if result.is_ok() {
+                            if let Ok(mut saved) = items_after.lock() {
+                                saved.retain(|entry| entry.path != item.path);
+                            }
+                        }
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak_delete.upgrade() {
+                                match result {
+                                    Ok(()) => {
+                                        window.set_has_selection(false);
+                                        window.set_selected_media_id("".into());
+                                        window.set_selected_media_name("".into());
+                                        window.set_inspection_summary("The selected original was deleted after the hold confirmation.".into());
+                                        window.set_status_message("File deleted. This is normal filesystem deletion, not secure erasure.".into());
+                                        let saved = items_after.lock().map(|items| items.clone()).unwrap_or_default();
+                                        let tab = window.get_active_tab().to_string();
+                                        let query = window.get_search_query().to_string();
+                                        let rows = rows_for(&saved, &tab, &query);
+                                        window.set_media_items(slint::ModelRc::from(rows.as_slice()));
+                                    }
+                                    Err(error) => window.set_status_message(format!("Deletion skipped: {error}").into()),
                                 }
                             }
                         });
