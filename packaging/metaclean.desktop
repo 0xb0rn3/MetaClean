@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=MetaClean
+Comment=Local media metadata inspection and privacy profiles
+Exec=metaclean
+Icon=metaclean
+Terminal=false
+Type=Application
+Categories=Utility;System;
+StartupNotify=true
