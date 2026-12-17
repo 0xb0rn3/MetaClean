@@ -357,7 +357,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         spawn_scan(folder, Arc::clone(&items), weak_window.clone(), tab, query);
                     } else if let Some(window) = weak_window.upgrade() {
                         window.set_status_message("Choose a library folder first.".into());
-                        window.action("grant-media-access".into());
                     }
                 }
                 "Photos" | "Videos" | "Gallery" => {
