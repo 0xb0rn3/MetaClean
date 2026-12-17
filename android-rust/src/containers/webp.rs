@@ -17,7 +17,7 @@ pub fn strip(input: &[u8], remove_content_credentials: bool) -> Result<(Vec<u8>,
         let padded_end = data_end.checked_add(size & 1).ok_or(ContainerError::LimitExceeded)?;
         if padded_end > input.len() { return Err(ContainerError::Invalid); }
         let metadata = kind == *b"EXIF" || kind == *b"XMP " || kind == *b"IPTC";
-        let provenance = kind == *b"C2PA" || kind == *b"JUMB" || kind == *b"JUMBF";
+        let provenance = kind == *b"C2PA" || kind == *b"JUMB";
         if metadata || (remove_content_credentials && provenance) {
             removed += 1;
         } else {
