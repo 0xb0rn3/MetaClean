@@ -1,27 +1,39 @@
 # MetaClean website design
 
 ## Visual thesis
-An inspection bench for personal media. The site communicates care before change: precise type, evidence-led language, graphite surfaces and a clear media-provenance taxonomy.
+A measured media-inspection bench: the file is treated as evidence, metadata categories are legible, and destructive operations are clearly separated from inspection. The visual language is quiet, technical and human-readable rather than a generic SaaS dashboard.
 
-## Direction
-Three compositions considered:
-1. **Inspection sheet:** chosen. A broad editorial title with a right-hand evidence sheet, then a format matrix and clear workflow.
-2. **Gallery wall:** visually rich but unsuitable until real gallery screenshots exist.
-3. **Developer console:** useful for engineering notes but too code-heavy for ordinary Android users.
+## Chosen composition
+- **Hero:** editorial text on the left, an explicitly illustrative metadata specimen on the right. It explains what the product will detect without pretending to show live scan output.
+- **Detection:** asymmetrical explanatory list plus a format-coverage table. This supports comparisons better than a row of repeated feature cards.
+- **Workflow:** ordered, full-width stages with honest implementation labels.
+- **LAN:** a separate transfer sequence, clearly marked as planned until the native host is implemented.
+- **Release:** a clear build-status section and a dedicated download page that does not expose an unverified APK.
 
-## Tokens
-Shared AMOLED graphite and silver palette:
-- background #050608, raised #0C0F12, raised-2 #151A1F
-- border #303940, primary #F1F4F5, secondary #B3BDC3, muted #87939A
-- accent #D6E0E4, verified #8BC9A7, review #E6B66D, destructive #E58A8A
-- light theme #F6F7F8, white surfaces, ink #11171B
-Status colors are semantic only and are always paired with text.
+## Colour tokens
+The current site uses a restrained graphite / forest-sage identity. Keep the green accent subdued and reserve amber for review/progress and red for destructive or warning states.
 
-## Type and layout
-Native system sans-serif. Large product title, comfortable paragraph measure and tabular numbers for versions. 4px spacing rhythm, 48px controls, 10–16px radii. Hairline separators, no nested card stacks. Full-width content sections vary by purpose: product explanation, workflow rows, metadata taxonomy, coverage table and LAN flow.
+- background #050708
+- surface #0C1112
+- raised surface #131A1A
+- text #ECF2EF
+- muted text #A2B0A9
+- dim text #7C8B83
+- border #293530
+- accent #A8D8BB
+- warning #E9C17C
+- destructive #E68C8C
+- light background #F2F5F3, white surface, ink #13201A, accent #246B45
+
+Do not add glow, blurred orbs, gradient headings or stacked translucent panels.
+
+## Typography and layout
+Use the platform system sans-serif for body and a system monospace for short technical labels and metadata values. 4px spacing rhythm; 8/12/18px radii; comfortable text measures and large responsive headings. Numbers, versions and status identifiers use tabular numerals. Minimum interactive target is 44px (48px preferred).
 
 ## Interaction
-Small press feedback and restrained spring-like tab/navigation movement where useful. Reduced-motion preference removes nonessential movement. Buttons and links need hover, focus-visible and active states. No mouse-only features. No external font or animation dependency.
+Theme switch must expose pressed state. Every link and button gets focus-visible and active feedback. Use small spring-like transforms only on controls where tactile feedback helps. Reduced motion disables nonessential animation and smooth scrolling. No external fonts, analytics or UI dependencies.
 
-## Honest content
-Never imply the APK, gallery scanner, replacement transaction, AI metadata coverage or LAN portal is shipped until CI, artifact and device checks pass. Download remains unavailable until a signed APK, SHA-256 and release manifest are published.
+## Content and release accuracy
+AI-generation clues are reported from file metadata only, never inferred from pixels or visual appearance. C2PA removal is an explicit separate choice because it removes provenance data. Metadata cleaning does not claim to remove pixel-level watermarks or cloud-side records.
+
+The native Android app is still under development. The APK button remains unavailable until a signed release exists and its application ID, ABI payloads, integrity and SHA-256 are checked. The LAN portal and media replacement flow remain labelled as planned until integrated and device-tested.
