@@ -2,6 +2,8 @@ pub mod ai_metadata;
 pub mod clean;
 pub mod containers;
 pub mod media;
+pub mod hash;
+pub mod duplicates;
 pub mod receipt;
 
 #[cfg(target_os = "android")]
