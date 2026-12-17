@@ -289,7 +289,7 @@ export component MainWindow inherits Window {
                     Text { text: "Videos"; color: root.active-tab == "Videos" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                 }
             }
-            if root.is-desktop : Rectangle {
+            Rectangle {
                 horizontal-stretch: 1;
                 background: root.active-tab == "Audio" ? #202830 : #0C0F12;
                 border-radius: 9px;
