@@ -6,7 +6,7 @@ use std::path::Path;
 use memmap2::MmapOptions;
 
 use jni::{
-    Env,
+    Env, jni_sig, jni_str,
     objects::{JObject, JString, JValue},
     refs::Global,
     sys::jobject,
@@ -60,21 +60,22 @@ pub fn request_gallery_permissions(app: AndroidApp) {
                 &["android.permission.READ_EXTERNAL_STORAGE"]
             };
 
+            let string_class = env.find_class(jni_str!("java/lang/String"))?;
             let array = env.new_object_array(
-                permissions.len() as i32,
-                "java/lang/String",
+                permissions.len(),
+                &string_class,
                 JObject::null(),
             )?;
 
             for (index, permission) in permissions.iter().enumerate() {
                 let value = env.new_string(permission)?;
-                env.set_object_array_element(&array, index as i32, &value)?;
+                env.set_object_array_element(&array, index, &value)?;
             }
 
             env.call_method(
                 activity,
-                "requestPermissions",
-                "([Ljava/lang/String;I)V",
+                jni_str!("requestPermissions"),
+            jni_sig!("([Ljava/lang/String;I)V"),
                 &[
                     JValue::Object(&array),
                     JValue::Int(REQUEST_MEDIA_PERMISSION_CODE),
@@ -111,32 +112,33 @@ pub fn open_media_file(app: &AndroidApp, content_uri: &str) -> Result<File, Stri
     with_activity(app, |env, activity| {
         let resolver = env.call_method(
             activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
+            jni_str!("getContentResolver"),
+            jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
         let uri_string = env.new_string(content_uri)?;
         let uri = env.call_static_method(
-            "android/net/Uri",
-            "parse",
-            "(Ljava/lang/String;)Landroid/net/Uri;",
+            jni_str!("android/net/Uri"),
+            jni_str!("parse"),
+            jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
             &[JValue::Object(&uri_string)],
         )?.l()?;
         let mode = env.new_string("r")?;
         let descriptor = env.call_method(
             &resolver,
-            "openFileDescriptor",
-            "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
+            jni_str!("openFileDescriptor"),
+            jni_sig!("(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;"),
             &[JValue::Object(&uri), JValue::Object(&mode)],
         )?.l()?;
 
         if descriptor.is_null() {
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android framework returned a null object or invalid descriptor"));
         }
 
-        let raw_fd = env.call_method(&descriptor, "detachFd", "()I", &[])?.i()?;
+        let raw_fd = env.call_method(&descriptor, jni_str!("detachFd"),
+            jni_sig!("()I"), &[])?.i()?;
         if raw_fd < 0 {
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android framework returned a null object or invalid descriptor"));
         }
 
         // SAFETY: ParcelFileDescriptor.detachFd() transfers ownership of this
@@ -155,8 +157,8 @@ fn values_put_string(
     let value = env.new_string(value)?;
     env.call_method(
         values,
-        "put",
-        "(Ljava/lang/String;Ljava/lang/String;)V",
+        jni_str!("put"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
         &[JValue::Object(&key), JValue::Object(&value)],
     )?;
     Ok(())
@@ -170,15 +172,15 @@ fn values_put_int(
 ) -> jni::errors::Result<()> {
     let key = env.new_string(key)?;
     let value = env.call_static_method(
-        "java/lang/Integer",
-        "valueOf",
-        "(I)Ljava/lang/Integer;",
+        jni_str!("java/lang/Integer"),
+            jni_str!("valueOf"),
+            jni_sig!("(I)Ljava/lang/Integer;"),
         &[JValue::Int(value)],
     )?.l()?;
     env.call_method(
         values,
-        "put",
-        "(Ljava/lang/String;Ljava/lang/Integer;)V",
+        jni_str!("put"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/Integer;)V"),
         &[JValue::Object(&key), JValue::Object(&value)],
     )?;
     Ok(())
@@ -200,66 +202,69 @@ fn insert_pending_image(
     with_activity(app, |env, activity| {
         let resolver = env.call_method(
             activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
+            jni_str!("getContentResolver"),
+            jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
         let collection_string = env.new_string("content://media/external/images/media")?;
         let collection = env.call_static_method(
-            "android/net/Uri",
-            "parse",
-            "(Ljava/lang/String;)Landroid/net/Uri;",
+            jni_str!("android/net/Uri"),
+            jni_str!("parse"),
+            jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
             &[JValue::Object(&collection_string)],
         )?.l()?;
-        let values = env.new_object("android/content/ContentValues", "()V", &[])?;
+        let values = env.new_object(jni_str!("android/content/ContentValues"), jni_sig!("()V"), &[])?;
         values_put_string(env, &values, "display_name", display_name)?;
         values_put_string(env, &values, "mime_type", mime_type)?;
         values_put_string(env, &values, "relative_path", "Pictures/MetaClean")?;
         values_put_int(env, &values, "is_pending", 1)?;
         let uri = env.call_method(
             &resolver,
-            "insert",
-            "(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;",
+            jni_str!("insert"),
+            jni_sig!("(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;"),
             &[JValue::Object(&collection), JValue::Object(&values)],
         )?.l()?;
         if uri.is_null() {
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android framework returned a null object or invalid descriptor"));
         }
-        let uri_text_object = env.call_method(&uri, "toString", "()Ljava/lang/String;", &[])?.l()?;
-        let uri_text = env.get_string(&JString::from(uri_text_object))?.to_string_lossy().into_owned();
+        let uri_text_object = env.call_method(&uri, jni_str!("toString"),
+            jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        let uri_text_string = env.cast_local::<JString>(uri_text_object)?;
+        let uri_text = uri_text_string.to_string();
         let mode = env.new_string("w")?;
         let descriptor = env.call_method(
             &resolver,
-            "openFileDescriptor",
-            "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
+            jni_str!("openFileDescriptor"),
+            jni_sig!("(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;"),
             &[JValue::Object(&uri), JValue::Object(&mode)],
         )?.l()?;
         if descriptor.is_null() {
             let _ = env.call_method(
                 &resolver,
-                "delete",
-                "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+                jni_str!("delete"),
+            jni_sig!("(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I"),
                 &[
                     JValue::Object(&uri),
                     JValue::Object(&JObject::null()),
                     JValue::Object(&JObject::null()),
                 ],
             );
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android framework returned a null object or invalid descriptor"));
         }
-        let raw_fd = env.call_method(&descriptor, "detachFd", "()I", &[])?.i()?;
+        let raw_fd = env.call_method(&descriptor, jni_str!("detachFd"),
+            jni_sig!("()I"), &[])?.i()?;
         if raw_fd < 0 {
             let _ = env.call_method(
                 &resolver,
-                "delete",
-                "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+                jni_str!("delete"),
+            jni_sig!("(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I"),
                 &[
                     JValue::Object(&uri),
                     JValue::Object(&JObject::null()),
                     JValue::Object(&JObject::null()),
                 ],
             );
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android framework returned a null object or invalid descriptor"));
         }
         Ok((uri_text, raw_fd))
     }).map_err(|error| error.to_string())
@@ -269,23 +274,23 @@ fn set_image_pending(app: &AndroidApp, uri_text: &str, pending: bool) -> Result<
     with_activity(app, |env, activity| {
         let resolver = env.call_method(
             activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
+            jni_str!("getContentResolver"),
+            jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
         let uri_string = env.new_string(uri_text)?;
         let uri = env.call_static_method(
-            "android/net/Uri",
-            "parse",
-            "(Ljava/lang/String;)Landroid/net/Uri;",
+            jni_str!("android/net/Uri"),
+            jni_str!("parse"),
+            jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
             &[JValue::Object(&uri_string)],
         )?.l()?;
-        let values = env.new_object("android/content/ContentValues", "()V", &[])?;
+        let values = env.new_object(jni_str!("android/content/ContentValues"), jni_sig!("()V"), &[])?;
         values_put_int(env, &values, "is_pending", if pending { 1 } else { 0 })?;
         let updated = env.call_method(
             &resolver,
-            "update",
-            "(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I",
+            jni_str!("update"),
+            jni_sig!("(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I"),
             &[
                 JValue::Object(&uri),
                 JValue::Object(&values),
@@ -294,7 +299,7 @@ fn set_image_pending(app: &AndroidApp, uri_text: &str, pending: bool) -> Result<
             ],
         )?.i()?;
         if updated == 0 {
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android framework returned a null object or invalid descriptor"));
         }
         Ok(())
     }).map_err(|error| error.to_string())
@@ -304,21 +309,21 @@ fn delete_media_item(app: &AndroidApp, uri_text: &str) {
     let _ = with_activity(app, |env, activity| {
         let resolver = env.call_method(
             activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
+            jni_str!("getContentResolver"),
+            jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
         let uri_string = env.new_string(uri_text)?;
         let uri = env.call_static_method(
-            "android/net/Uri",
-            "parse",
-            "(Ljava/lang/String;)Landroid/net/Uri;",
+            jni_str!("android/net/Uri"),
+            jni_str!("parse"),
+            jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
             &[JValue::Object(&uri_string)],
         )?.l()?;
         env.call_method(
             &resolver,
-            "delete",
-            "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+            jni_str!("delete"),
+            jni_sig!("(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I"),
             &[
                 JValue::Object(&uri),
                 JValue::Object(&JObject::null()),
@@ -423,13 +428,13 @@ pub fn scan_gallery(app: &AndroidApp) -> Result<Vec<MediaItem>, String> {
         let sdk = sdk_version(env)?;
         let access = gallery_access_from_env(env, activity, sdk)?;
         if !access.can_read_any() {
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android framework returned a null object or invalid descriptor"));
         }
 
         let resolver = env.call_method(
             activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
+            jni_str!("getContentResolver"),
+            jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
 
@@ -478,20 +483,21 @@ fn query_collection<'local>(
 
     let uri_string = env.new_string(uri_text)?;
     let uri = env.call_static_method(
-        "android/net/Uri",
-        "parse",
-        "(Ljava/lang/String;)Landroid/net/Uri;",
+        jni_str!("android/net/Uri"),
+            jni_str!("parse"),
+            jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
         &[JValue::Object(&uri_string)],
     )?.l()?;
 
+    let string_class = env.find_class(jni_str!("java/lang/String"))?;
     let projection = env.new_object_array(
-        columns.len() as i32,
-        "java/lang/String",
+        columns.len(),
+        &string_class,
         JObject::null(),
     )?;
     for (index, column) in columns.iter().enumerate() {
         let value = env.new_string(column)?;
-        env.set_object_array_element(&projection, index as i32, &value)?;
+        env.set_object_array_element(&projection, index, &value)?;
     }
 
     let selection = JObject::null();
@@ -499,8 +505,8 @@ fn query_collection<'local>(
     let sort_order = env.new_string("date_modified DESC")?;
     let cursor = env.call_method(
         resolver,
-        "query",
-        "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+        jni_str!("query"),
+            jni_sig!("(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;"),
         &[
             JValue::Object(&uri),
             JValue::Object(&projection),
@@ -516,7 +522,8 @@ fn query_collection<'local>(
 
     let mut rows = Vec::new();
     loop {
-        let has_next = env.call_method(&cursor, "moveToNext", "()Z", &[])?.z()?;
+        let has_next = env.call_method(&cursor, jni_str!("moveToNext"),
+            jni_sig!("()Z"), &[])?.z()?;
         if !has_next || rows.len() >= MAX_GALLERY_ITEMS {
             break;
         }
@@ -574,12 +581,14 @@ fn query_collection<'local>(
         rows.push(row);
     }
 
-    env.call_method(&cursor, "close", "()V", &[])?;
+    env.call_method(&cursor, jni_str!("close"),
+            jni_sig!("()V"), &[])?;
     Ok(rows)
 }
 
 fn cursor_long(env: &mut Env<'_>, cursor: &JObject<'_>, index: i32) -> jni::errors::Result<i64> {
-    Ok(env.call_method(cursor, "getLong", "(I)J", &[JValue::Int(index)])?.j()?)
+    Ok(env.call_method(cursor, jni_str!("getLong"),
+            jni_sig!("(I)J"), &[JValue::Int(index)])?.j()?)
 }
 
 fn cursor_string(
@@ -592,17 +601,16 @@ fn cursor_string(
     }
     let value = env.call_method(
         cursor,
-        "getString",
-        "(I)Ljava/lang/String;",
+        jni_str!("getString"),
+            jni_sig!("(I)Ljava/lang/String;"),
         &[JValue::Int(index)],
     )?.l()?;
 
     if value.is_null() {
         return Ok(None);
     }
-    let value = JString::from(value);
-    let chars = env.get_string(&value)?;
-    Ok(Some(chars.to_string_lossy().into_owned()))
+    let value = env.cast_local::<JString>(value)?;
+    Ok(Some(value.to_string()))
 }
 
 fn gallery_access_from_env(
@@ -630,15 +638,15 @@ fn has_permission(
     let permission = env.new_string(permission_name)?;
     let result = env.call_method(
         activity,
-        "checkSelfPermission",
-        "(Ljava/lang/String;)I",
+        jni_str!("checkSelfPermission"),
+            jni_sig!("(Ljava/lang/String;)I"),
         &[JValue::Object(&permission)],
     )?.i()?;
     Ok(result == PERMISSION_GRANTED)
 }
 
 fn sdk_version(env: &mut Env<'_>) -> jni::errors::Result<i32> {
-    Ok(env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()?)
+    Ok(env.get_static_field(jni_str!("android/os/Build$VERSION"), jni_str!("SDK_INT"), jni_sig!("I"))?.i()?)
 }
 
 fn with_activity<T>(
