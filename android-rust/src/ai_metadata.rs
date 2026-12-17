@@ -14,7 +14,7 @@ pub enum AiEvidenceKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiEvidence {
     pub kind: AiEvidenceKind,
-    pub label: &'static str,
+    pub label: String,
     pub confidence: EvidenceConfidence,
     pub source_key: String,
 }
@@ -81,7 +81,7 @@ pub fn classify(key: &str, value: &str) -> Vec<AiEvidence> {
 }
 
 fn evidence(kind: AiEvidenceKind, label: &'static str, confidence: EvidenceConfidence, key: &str) -> AiEvidence {
-    AiEvidence { kind, label, confidence, source_key: key.to_string() }
+    AiEvidence { kind, label: label.to_string(), confidence, source_key: key.to_string() }
 }
 
 fn normalize(value: &str) -> String {
