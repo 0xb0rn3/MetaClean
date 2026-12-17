@@ -194,14 +194,9 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t microsoft_sources < <(grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d /etc/apt/sources.list 2>/dev/null || true)
-          for source in "\${microsoft_sources[@]}"; do sudo mv "$source" "$source.disabled"; done
+          for source in "${microsoft_sources[@]}"; do sudo mv "$source" "$source.disabled"; done
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \\
-            libfontconfig1-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev \\
-            libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \\
-            libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev \\
-            libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev \\
-            libwayland-dev
+          sudo apt-get install --no-install-recommends -y libfontconfig1-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
       - name: Build native desktop executable
         working-directory: android-rust
         run: cargo build --release --features desktop --bin metaclean --target ${{ matrix.target }}
