@@ -66,6 +66,39 @@ pub enum InspectError {
     LimitExceeded,
 }
 
+
+/// Inspect an Android media file without loading the full file into a heap
+/// buffer. The mapping is read-only; callers must keep the file descriptor
+/// alive until this function returns. This is intended for a single selected
+/// item, not for mapping every file during a gallery scan.
+pub fn inspect_file(file: &std::fs::File) -> Result<MetadataReport, FileInspectError> {
+    let size = file.metadata().map_err(FileInspectError::Io)?.len();
+    if size == 0 {
+        return Err(FileInspectError::Invalid);
+    }
+    if size > isize::MAX as u64 {
+        return Err(FileInspectError::LimitExceeded);
+    }
+    let mapped = unsafe {
+        memmap2::MmapOptions::new()
+            .map(file)
+            .map_err(FileInspectError::Io)?
+    };
+    inspect(&mapped).map_err(FileInspectError::Inspect)
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum FileInspectError {
+    #[error("media file is empty or structurally invalid")]
+    Invalid,
+    #[error("media file is too large to map on this device")]
+    LimitExceeded,
+    #[error("could not map media file: {0}")]
+    Io(#[source] std::io::Error),
+    #[error("media inspection failed: {0:?}")]
+    Inspect(InspectError),
+}
+
 pub fn inspect(input: &[u8]) -> Result<MetadataReport, InspectError> {
     if input.starts_with(&[0xFF, 0xD8]) { return inspect_jpeg(input); }
     if input.starts_with(b"\x89PNG\r\n\x1A\n") { return inspect_png(input); }
