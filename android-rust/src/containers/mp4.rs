@@ -26,7 +26,7 @@ pub fn is_supported_video(input: &[u8]) -> bool {
         b"MSNV",
     ];
     supported.iter().any(|brand| brand.as_slice() == major)
-        || compatible.chunks_exact(4).any(|candidate| {
+        || compatible.as_chunks::<4>().0.iter().any(|candidate| {
             supported.iter().any(|brand| brand.as_slice() == candidate)
         })
 }
