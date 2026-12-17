@@ -9,6 +9,7 @@ pub mod media;
 pub mod metadata;
 pub mod receipt;
 pub mod processing;
+pub mod preview;
 pub mod identity;
 pub mod library;
 pub mod visual_duplicates;
