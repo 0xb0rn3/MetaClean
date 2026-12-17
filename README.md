@@ -64,6 +64,22 @@ Custom Make/Model values are ordinary user-supplied file metadata, not cryptogra
 
 Custom identity writing currently targets JPEG, PNG and WebP still images. MP4/MOV metadata editing and HEIF/HEIC/AVIF writing remain restricted until their container writers have separate structural test coverage.
 
+## Platform-aware social metadata inspection
+
+The shared Rust inspector recognizes embedded app metadata signatures for Facebook/Meta (including FBMD), Instagram, WhatsApp, TikTok, X/Twitter, Threads, Snapchat, Telegram, Signal, Reddit, Pinterest, LinkedIn, YouTube, Discord, Twitch, Bluesky and Mastodon. It checks known Android app package identifiers wherever they occur in parsed metadata payloads, and checks recognizable app names only in identity fields such as Software, CreatorTool, Encoder and Application. A normal caption or comment that merely mentions a platform is not classified as an app signature.
+
+The inspection report labels these separately as **Social platform metadata** and names each marker found. This is evidence of an app-related value embedded in the inspected file, not proof that the service uploaded the file, identifies its author, or has a server-side record.
+
+For supported metadata containers, the normal cleaner removes the metadata blocks that can contain these fields:
+- **JPEG:** EXIF/XMP, Photoshop/IPTC APP13 and JPEG comments.
+- **PNG:** text, compressed text, international text, EXIF and time chunks.
+- **WebP:** EXIF, XMP and IPTC chunks.
+- **Supported MP4/MOV:** QuickTime user metadata and recognized item-list metadata.
+
+**HEIF/HEIC/AVIF are inspect-only in this build.** Audio, office documents, unknown containers and unparsed/private metadata blocks are not covered by the native Android cleaner. The report and verification are limited to structures the current parser understands; an absent marker is not proof that no other metadata exists.
+
+This feature is a metadata privacy tool, not a way to defeat content recognition. It does not alter image pixels, fingerprints, visual similarity, watermarks, moderation signals, account associations, upload history, cloud copies or server-side records. Social platforms may add their own metadata or retain information independently after upload.
+
 ## Processing model and current limits
 
 - **Indexing:** traverses the selected folder without following symbolic links. Unsupported file types are not passed to the cleaner.
