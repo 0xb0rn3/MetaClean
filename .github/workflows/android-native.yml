@@ -93,7 +93,7 @@ jobs:
             unzip -Z1 "$APK" | grep -Fx "lib/$abi/libmetaclean_android.so"
           done
       - name: Require persistent Android release-signing secrets
-        if: github.event_name != 'pull_request'
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -108,7 +108,7 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/metaclean-release.jks"
           test -s "$RUNNER_TEMP/metaclean-release.jks"
       - name: Sign and verify installable Android APK
-        if: github.event_name != 'pull_request'
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -131,7 +131,7 @@ jobs:
           done
           sha256sum android/app/build/outputs/apk/release/MetaClean-Android.apk | tee android/app/build/outputs/apk/release/MetaClean-Android.apk.sha256
       - name: Upload signed release APK
-        if: github.event_name != 'pull_request'
+        if: startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v4
         with:
           name: metaclean-android-release-${{ github.run_number }}
