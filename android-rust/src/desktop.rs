@@ -513,8 +513,22 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.set_gallery_summary("Select a folder containing photos and videos. MetaClean reads files locally.".into());
     window.set_lan_summary("LAN hosting is off. Start it only when you want to receive files from a trusted private network.".into());
 
+    let settings_path = crate::settings::desktop_settings_path();
+    let initial_settings = crate::settings::AppSettings::load_or_default(&settings_path);
+    let root_value = initial_settings.library_root.clone().map(PathBuf::from);
+    window.set_remove_content_credentials(initial_settings.remove_content_credentials);
+    if let Some(folder) = root_value.as_ref() {
+        window.set_root_path(folder.display().to_string().into());
+    }
+    window.set_monitor_summary(if initial_settings.monitor_enabled {
+        "Automatic folder monitoring is configured and will resume for the saved library.".into()
+    } else {
+        "Automatic folder monitoring is off.".into()
+    });
+
+    let settings: Arc<Mutex<crate::settings::AppSettings>> = Arc::new(Mutex::new(initial_settings));
     let items: Arc<Mutex<Vec<DesktopItem>>> = Arc::new(Mutex::new(Vec::new()));
-    let root: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
+    let root: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(root_value));
     let host: Arc<Mutex<Option<HostHandle>>> = Arc::new(Mutex::new(None));
     let monitor: Arc<Mutex<Option<crate::monitor::MonitorHandle>>> = Arc::new(Mutex::new(None));
     let loaded_profile: Arc<Mutex<Option<IdentityProfile>>> = Arc::new(Mutex::new(None));
@@ -526,6 +540,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let root = Arc::clone(&root);
         let host = Arc::clone(&host);
         let monitor = Arc::clone(&monitor);
+        let settings = Arc::clone(&settings);
+        let settings_path = settings_path.clone();
         let loaded_profile = Arc::clone(&loaded_profile);
         let weak_window = weak.clone();
         move |action| {
@@ -535,6 +551,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Some(folder) = rfd::FileDialog::new().set_title("Choose MetaClean library folder").pick_folder() {
                         if let Ok(mut selected_root) = root.lock() {
                             *selected_root = Some(folder.clone());
+                        }
+                        if let Ok(mut saved_settings) = settings.lock() {
+                            saved_settings.library_root = Some(folder.display().to_string());
+                            let _ = saved_settings.save(&settings_path);
                         }
                         if let Some(window) = weak_window.upgrade() {
                             window.set_status_message("Indexing the selected folder…".into());
@@ -673,6 +693,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         });
                     });
                 }
+                "toggle-c2pa-removal" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let enabled = window.get_remove_content_credentials();
+                    if let Ok(mut saved_settings) = settings.lock() {
+                        saved_settings.remove_content_credentials = enabled;
+                        let _ = saved_settings.save(&settings_path);
+                    }
+                    window.set_status_message(if enabled {
+                        "Content Credentials will be removed from supported outputs. Provenance will be lost.".into()
+                    } else {
+                        "Content Credentials will be preserved.".into()
+                    });
+                }
                 "clean-copy" => {
                     let Some(window) = weak_window.upgrade() else { return; };
                     if !window.get_can_clean_selected() {
@@ -681,6 +714,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let id = window.get_selected_media_id().to_string();
                     let remove_content_credentials = window.get_remove_content_credentials();
+                    if let Ok(mut saved_settings) = settings.lock() {
+                        saved_settings.remove_content_credentials = remove_content_credentials;
+                        let _ = saved_settings.save(&settings_path);
+                    }
                     let Some(item) = selected_item(&items, &id) else { return; };
                     if let Some(window) = weak_window.upgrade() {
                         window.set_status_message("Preparing a verified cleaned copy…".into());
@@ -883,6 +920,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     let active = monitor.lock().ok().is_some_and(|slot| slot.is_some());
                     if active {
                         if let Ok(mut slot) = monitor.lock() { slot.take(); }
+                        if let Ok(mut saved_settings) = settings.lock() {
+                            saved_settings.monitor_enabled = false;
+                            let _ = saved_settings.save(&settings_path);
+                        }
                         if let Some(window) = weak_window.upgrade() {
                             window.set_monitor_summary("Automatic folder monitoring is off.".into());
                             window.set_status_message("Folder monitoring stopped.".into());
@@ -895,34 +936,24 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             }
                             return;
                         };
-                        let weak_monitor = weak_window.clone();
-                        let callback = move |path: PathBuf| {
-                            let extension = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
-                            if !matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v") {
-                                return;
-                            }
-                            let destination = clean_copy_destination(&path);
-                            let result = clean_to_copy(&path, &destination, false);
-                            let _ = slint::invoke_from_event_loop(move || {
-                                if let Some(window) = weak_monitor.upgrade() {
-                                    match result {
-                                        Ok(summary) => {
-                                            window.set_monitor_summary(format!("Monitoring is on · latest verified output: {}", summary.output_path.display()).into());
-                                            window.set_status_message(format!("New or modified file processed · {} metadata segments removed.", summary.removed_segments).into());
-                                        }
-                                        Err(error) => {
-                                            window.set_monitor_summary(format!("Monitoring is on · last file needs review: {error}").into());
-                                            window.set_status_message("Automatic clean was skipped; source file was not changed.".into());
-                                        }
-                                    }
-                                }
-                            });
-                        };
-                        match crate::monitor::MonitorHandle::start(folder.clone(), Duration::from_secs(5), callback) {
+                        let snapshot = settings.lock().map(|value| value.clone()).unwrap_or_default();
+                        match start_folder_monitor(
+                            folder.clone(),
+                            weak_window.clone(),
+                            Duration::from_secs(snapshot.monitor_interval_seconds),
+                            snapshot.remove_content_credentials,
+                        ) {
                             Ok(handle) => {
                                 if let Ok(mut slot) = monitor.lock() { *slot = Some(handle); }
+                                if let Ok(mut saved_settings) = settings.lock() {
+                                    saved_settings.monitor_enabled = true;
+                                    let _ = saved_settings.save(&settings_path);
+                                }
                                 if let Some(window) = weak_window.upgrade() {
-                                    window.set_monitor_summary(format!("Monitoring {} every 5 seconds. Existing files are not processed.", folder.display()).into());
+                                    window.set_monitor_summary(format!(
+                                        "Monitoring {} every {} seconds. Existing files are not processed.",
+                                        folder.display(), snapshot.monitor_interval_seconds
+                                    ).into());
                                     window.set_status_message("Automatic folder monitoring enabled. New files are written to separate verified copies.".into());
                                 }
                             }
@@ -974,6 +1005,39 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
         }
     });
+
+    let initial_snapshot = settings.lock().map(|value| value.clone()).unwrap_or_default();
+    if let Some(folder) = root.lock().ok().and_then(|value| value.clone()) {
+        if folder.is_dir() {
+            spawn_scan(folder.clone(), Arc::clone(&items), weak.clone(), "Photos".into(), String::new());
+            if initial_snapshot.monitor_enabled {
+                match start_folder_monitor(
+                    folder.clone(),
+                    weak.clone(),
+                    Duration::from_secs(initial_snapshot.monitor_interval_seconds),
+                    initial_snapshot.remove_content_credentials,
+                ) {
+                    Ok(handle) => {
+                        if let Ok(mut slot) = monitor.lock() { *slot = Some(handle); }
+                    }
+                    Err(error) => {
+                        if let Ok(mut saved_settings) = settings.lock() {
+                            saved_settings.monitor_enabled = false;
+                            let _ = saved_settings.save(&settings_path);
+                        }
+                        window.set_monitor_summary("Saved monitoring preference could not resume.".into());
+                        window.set_status_message(format!("Folder monitoring was not resumed: {error}").into());
+                    }
+                }
+            }
+        } else if initial_snapshot.monitor_enabled {
+            if let Ok(mut saved_settings) = settings.lock() {
+                saved_settings.monitor_enabled = false;
+                let _ = saved_settings.save(&settings_path);
+            }
+            window.set_monitor_summary("Saved library folder is no longer available. Monitoring is off.".into());
+        }
+    }
 
     window.run()?;
     if let Ok(mut host_slot) = host.lock()
