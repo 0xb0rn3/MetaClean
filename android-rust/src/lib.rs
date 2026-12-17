@@ -299,12 +299,13 @@ fn android_main(app: slint::android::AndroidApp) {
             "Activity" => {
                 let scanned = items.lock().map(|items| items.clone()).unwrap_or_default();
                 let weak = weak_window.clone();
+                let app_for_duplicates = bridge_app.clone();
                 if let Some(window) = weak_window.upgrade() {
                     window.set_status_message("Calculating exact duplicates with streaming SHA-256…".into());
                 }
                 std::thread::spawn(move || {
                     let groups = scanned.iter().filter_map(|item| {
-                        let file = android_bridge::open_media_file(&bridge_app, &item.content_uri).ok()?;
+                        let file = android_bridge::open_media_file(&app_for_duplicates, &item.content_uri).ok()?;
                         let digest = hash::sha256_reader(file).ok()?;
                         Some(duplicates::HashedMedia {
                             media_store_id: item.media_store_id.clone(),
