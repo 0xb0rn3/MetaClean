@@ -1,6 +1,9 @@
 use std::fs::File;
+use std::io::Write;
 use std::os::fd::FromRawFd;
 use std::path::Path;
+
+use memmap2::MmapOptions;
 
 use jni::{
     Env,
@@ -12,6 +15,7 @@ use jni::{
 use slint::android::AndroidApp;
 
 use crate::media::{MediaItem, MediaKind, MediaState};
+use crate::identity::IdentityProfile;
 
 const PERMISSION_GRANTED: i32 = 0;
 const REQUEST_MEDIA_PERMISSION_CODE: i32 = 4403;
@@ -139,6 +143,252 @@ pub fn open_media_file(app: &AndroidApp, content_uri: &str) -> Result<File, Stri
         // descriptor to native code. File closes it exactly once on drop.
         Ok(unsafe { File::from_raw_fd(raw_fd) })
     }).map_err(|error| error.to_string())
+}
+
+fn values_put_string(
+    env: &mut Env<'_>,
+    values: &JObject<'_>,
+    key: &str,
+    value: &str,
+) -> jni::errors::Result<()> {
+    let key = env.new_string(key)?;
+    let value = env.new_string(value)?;
+    env.call_method(
+        values,
+        "put",
+        "(Ljava/lang/String;Ljava/lang/String;)V",
+        &[JValue::Object(&key), JValue::Object(&value)],
+    )?;
+    Ok(())
+}
+
+fn values_put_int(
+    env: &mut Env<'_>,
+    values: &JObject<'_>,
+    key: &str,
+    value: i32,
+) -> jni::errors::Result<()> {
+    let key = env.new_string(key)?;
+    let value = env.call_static_method(
+        "java/lang/Integer",
+        "valueOf",
+        "(I)Ljava/lang/Integer;",
+        &[JValue::Int(value)],
+    )?.l()?;
+    env.call_method(
+        values,
+        "put",
+        "(Ljava/lang/String;Ljava/lang/Integer;)V",
+        &[JValue::Object(&key), JValue::Object(&value)],
+    )?;
+    Ok(())
+}
+
+/// Insert a new, private pending MediaStore image item and transfer its writable
+/// descriptor to Rust. Android 10+ owns publication via IS_PENDING; the original
+/// gallery item is never opened for writing.
+fn insert_pending_image(
+    app: &AndroidApp,
+    display_name: &str,
+    mime_type: &str,
+) -> Result<(String, i32), String> {
+    if app.sdk_version() < 29 {
+        return Err("Identity export currently requires Android 10 or newer. The original file was not changed.".into());
+    }
+    with_activity(app, |env, activity| {
+        let resolver = env.call_method(
+            activity,
+            "getContentResolver",
+            "()Landroid/content/ContentResolver;",
+            &[],
+        )?.l()?;
+        let collection_string = env.new_string("content://media/external/images/media")?;
+        let collection = env.call_static_method(
+            "android/net/Uri",
+            "parse",
+            "(Ljava/lang/String;)Landroid/net/Uri;",
+            &[JValue::Object(&collection_string)],
+        )?.l()?;
+        let values = env.new_object("android/content/ContentValues", "()V", &[])?;
+        values_put_string(env, &values, "display_name", display_name)?;
+        values_put_string(env, &values, "mime_type", mime_type)?;
+        values_put_string(env, &values, "relative_path", "Pictures/MetaClean")?;
+        values_put_int(env, &values, "is_pending", 1)?;
+        let uri = env.call_method(
+            &resolver,
+            "insert",
+            "(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;",
+            &[JValue::Object(&collection), JValue::Object(&values)],
+        )?.l()?;
+        if uri.is_null() {
+            return Err(jni::errors::Error::NullPtr);
+        }
+        let uri_text_object = env.call_method(&uri, "toString", "()Ljava/lang/String;", &[])?.l()?;
+        let uri_text = env.get_string(&JString::from(uri_text_object))?.to_string_lossy().into_owned();
+        let mode = env.new_string("w")?;
+        let descriptor = env.call_method(
+            &resolver,
+            "openFileDescriptor",
+            "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
+            &[JValue::Object(&uri), JValue::Object(&mode)],
+        )?.l()?;
+        if descriptor.is_null() {
+            return Err(jni::errors::Error::NullPtr);
+        }
+        let raw_fd = env.call_method(&descriptor, "detachFd", "()I", &[])?.i()?;
+        if raw_fd < 0 {
+            return Err(jni::errors::Error::NullPtr);
+        }
+        Ok((uri_text, raw_fd))
+    }).map_err(|error| error.to_string())
+}
+
+fn set_image_pending(app: &AndroidApp, uri_text: &str, pending: bool) -> Result<(), String> {
+    with_activity(app, |env, activity| {
+        let resolver = env.call_method(
+            activity,
+            "getContentResolver",
+            "()Landroid/content/ContentResolver;",
+            &[],
+        )?.l()?;
+        let uri_string = env.new_string(uri_text)?;
+        let uri = env.call_static_method(
+            "android/net/Uri",
+            "parse",
+            "(Ljava/lang/String;)Landroid/net/Uri;",
+            &[JValue::Object(&uri_string)],
+        )?.l()?;
+        let values = env.new_object("android/content/ContentValues", "()V", &[])?;
+        values_put_int(env, &values, "is_pending", if pending { 1 } else { 0 })?;
+        env.call_method(
+            &resolver,
+            "update",
+            "(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I",
+            &[
+                JValue::Object(&uri),
+                JValue::Object(&values),
+                JValue::Object(&JObject::null()),
+                JValue::Object(&JObject::null()),
+            ],
+        )?;
+        Ok(())
+    }).map_err(|error| error.to_string())
+}
+
+fn delete_media_item(app: &AndroidApp, uri_text: &str) {
+    let _ = with_activity(app, |env, activity| {
+        let resolver = env.call_method(
+            activity,
+            "getContentResolver",
+            "()Landroid/content/ContentResolver;",
+            &[],
+        )?.l()?;
+        let uri_string = env.new_string(uri_text)?;
+        let uri = env.call_static_method(
+            "android/net/Uri",
+            "parse",
+            "(Ljava/lang/String;)Landroid/net/Uri;",
+            &[JValue::Object(&uri_string)],
+        )?.l()?;
+        env.call_method(
+            &resolver,
+            "delete",
+            "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+            &[
+                JValue::Object(&uri),
+                JValue::Object(&JObject::null()),
+                JValue::Object(&JObject::null()),
+            ],
+        )?;
+        Ok(())
+    });
+}
+
+fn exported_name(original_name: &str) -> String {
+    let path = Path::new(original_name);
+    let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or("image");
+    let extension = path.extension().and_then(|value| value.to_str()).unwrap_or("jpg");
+    let safe_stem: String = stem.chars()
+        .filter(|character| !character.is_control() && *character != '/' && *character != '\\')
+        .take(100)
+        .collect();
+    format!("{}.metaclean.{}", if safe_stem.is_empty() { "image" } else { &safe_stem }, extension.to_ascii_lowercase())
+}
+
+/// Export an identity-profile copy to the user's Android gallery. It is limited
+/// to JPEG, PNG and WebP images. Android 10+ MediaStore pending publication keeps
+/// partial writes hidden; the copy is hashed and inspected before it is published.
+pub fn export_identity_copy(
+    app: &AndroidApp,
+    content_uri: &str,
+    original_name: &str,
+    profile: &IdentityProfile,
+) -> Result<String, String> {
+    if !content_uri.starts_with("content://media/external/images/media/") {
+        return Err("Camera identity editing currently supports still images only. Video originals were left untouched.".into());
+    }
+    let extension = Path::new(original_name).extension().and_then(|value| value.to_str())
+        .unwrap_or("").to_ascii_lowercase();
+    let mime_type = match extension.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        _ => return Err("Identity profiles currently support JPEG, PNG and WebP images.".into()),
+    };
+
+    let source = open_media_file(app, content_uri)?;
+    let size = source.metadata().map_err(|error| error.to_string())?.len();
+    let limit = crate::processing::max_rewrite_bytes();
+    if size == 0 || size > limit || size > isize::MAX as u64 {
+        return Err(format!("Image is empty or exceeds the current per-file rewrite limit ({} bytes).", limit));
+    }
+    let digest_file = source.try_clone().map_err(|error| error.to_string())?;
+    let digest = crate::hash::sha256_reader(digest_file).map_err(|error| error.to_string())?;
+    let source_hash = crate::hash::hex_digest(&digest.sha256);
+    // SAFETY: read-only mapping; the source descriptor remains alive for this scope.
+    let mapped = unsafe { MmapOptions::new().map(&source).map_err(|error| error.to_string())? };
+    let output = crate::identity::rewrite_image(&mapped, profile, false, &source_hash)
+        .map_err(|error| format!("Identity profile failed verification: {error}"))?;
+    drop(mapped);
+
+    let name = exported_name(original_name);
+    let (destination_uri, raw_fd) = insert_pending_image(app, &name, mime_type)?;
+    let write_result = (|| -> Result<(), String> {
+        // SAFETY: openFileDescriptor(..., "w") returns a detached descriptor whose
+        // ownership is transferred exactly once to this File.
+        let mut destination = unsafe { File::from_raw_fd(raw_fd) };
+        destination.write_all(&output).map_err(|error| error.to_string())?;
+        destination.sync_all().map_err(|error| error.to_string())?;
+        Ok(())
+    })();
+    if let Err(error) = write_result {
+        delete_media_item(app, &destination_uri);
+        return Err(format!("Could not write the gallery copy: {error}. The original was not changed."));
+    }
+
+    let verification = (|| -> Result<(), String> {
+        let read_back = open_media_file(app, &destination_uri)?;
+        let read_hash = crate::hash::sha256_reader(read_back.try_clone().map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
+        let expected = crate::hash::sha256_reader(std::io::Cursor::new(&output))
+            .map_err(|error| error.to_string())?;
+        if read_hash.sha256 != expected.sha256 || read_hash.bytes_read != expected.bytes_read {
+            return Err("Gallery copy did not match the staged output hash.".into());
+        }
+        crate::metadata::inspect_file(&read_back)
+            .map_err(|error| format!("Could not re-inspect gallery copy: {error}"))?;
+        Ok(())
+    })();
+    if let Err(error) = verification {
+        delete_media_item(app, &destination_uri);
+        return Err(format!("Gallery copy verification failed: {error}. The original was not changed."));
+    }
+
+    if let Err(error) = set_image_pending(app, &destination_uri, false) {
+        delete_media_item(app, &destination_uri);
+        return Err(format!("Could not publish the verified gallery copy: {error}. The original was not changed."));
+    }
+    Ok(destination_uri)
 }
 
 /// Query scoped MediaStore image/video collections. The scanner never crawls the
