@@ -526,6 +526,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let initial_settings = crate::settings::AppSettings::load_or_default(&settings_path);
     let root_value = initial_settings.library_root.clone().map(PathBuf::from);
     window.set_remove_content_credentials(initial_settings.remove_content_credentials);
+    window.set_notifications_enabled(initial_settings.notifications_enabled);
     if let Some(folder) = root_value.as_ref() {
         window.set_root_path(folder.display().to_string().into());
     }
@@ -1008,6 +1009,23 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 window.set_status_message("LAN host did not start.".into());
                             },
                         }
+                    }
+                }
+                "toggle-notifications" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let enabled = window.get_notifications_enabled();
+                    if let Ok(mut saved_settings) = settings.lock() {
+                        saved_settings.notifications_enabled = enabled;
+                        if let Err(error) = saved_settings.save(&settings_path) {
+                            window.set_status_message(format!("Could not save notification preference: {error}").into());
+                            return;
+                        }
+                    }
+                    if enabled {
+                        let _ = crate::notifications::send("MetaClean notifications enabled", "You will be notified when a supported clean operation finishes.");
+                        window.set_status_message("Desktop completion notifications enabled.".into());
+                    } else {
+                        window.set_status_message("Desktop completion notifications disabled.".into());
                     }
                 }
                 "Settings" => {
