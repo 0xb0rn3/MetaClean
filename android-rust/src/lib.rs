@@ -18,6 +18,8 @@ pub mod visual_duplicates;
 pub mod desktop;
 #[cfg(feature = "desktop")]
 pub mod monitor;
+#[cfg(feature = "desktop")]
+pub mod notifications;
 #[cfg(feature = "lan")]
 pub mod lan;
 
