@@ -62,6 +62,7 @@ mod tests {
         let bytes = vec![0x5A; BUFFER_SIZE * 4 + 73];
         let digest = sha256_reader(Cursor::new(&bytes)).unwrap();
         assert_eq!(digest.bytes_read, bytes.len() as u64);
-        assert_eq!(digest.sha256, Sha256::digest(&bytes).as_slice());
+        let expected: [u8; 32] = Sha256::digest(&bytes).into();
+        assert_eq!(digest.sha256, expected);
     }
 }
