@@ -1,0 +1,293 @@
+export component MainWindow inherits Window {
+    title: "MetaClean";
+    width: 412px;
+    height: 892px;
+    background: #050608;
+
+    in-out property<string> status-message: "Grant gallery access to index photos and videos";
+    in-out property<string> active-tab: "Photos";
+    in-out property<string> search-query: "";
+    in-out property<string> photo-count: "—";
+    in-out property<string> video-count: "—";
+    in-out property<string> clean-count: "0";
+
+    callback action(string);
+
+    VerticalLayout {
+        spacing: 0px;
+
+        Rectangle {
+            background: #050608;
+            height: 68px;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                alignment: center;
+                spacing: 10px;
+                Rectangle {
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 8px;
+                    background: #D6E0E4;
+                    Text {
+                        text: "M";
+                        color: #11171B;
+                        font-size: 19px;
+                        font-weight: 800;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    spacing: 0px;
+                    Text { text: "MetaClean"; color: #F1F4F5; font-size: 20px; font-weight: 700; }
+                    Text { text: "MEDIA LIBRARY"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
+                }
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                Text { text: "LOCAL"; color: #8BC9A7; font-size: 11px; }
+            }
+        }
+
+        Rectangle {
+            background: #0C0F12;
+            height: 104px;
+            border-color: #303940;
+            border-width: 1px;
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 14px;
+                spacing: 8px;
+                Text { text: "Your gallery"; color: #F1F4F5; font-size: 23px; font-weight: 700; }
+                Text { text: root.status-message; color: #B3BDC3; font-size: 13px; }
+            }
+        }
+
+        HorizontalLayout {
+            height: 76px;
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 10px;
+            Rectangle {
+                horizontal-stretch: 1;
+                background: #151A1F;
+                border-radius: 10px;
+                border-color: #303940;
+                border-width: 1px;
+                VerticalLayout {
+                    padding-left: 13px;
+                    padding-top: 10px;
+                    spacing: 3px;
+                    Text { text: root.photo-count; color: #F1F4F5; font-size: 21px; font-weight: 700; }
+                    Text { text: "PHOTOS"; color: #87939A; font-size: 10px; }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                background: #151A1F;
+                border-radius: 10px;
+                border-color: #303940;
+                border-width: 1px;
+                VerticalLayout {
+                    padding-left: 13px;
+                    padding-top: 10px;
+                    spacing: 3px;
+                    Text { text: root.video-count; color: #F1F4F5; font-size: 21px; font-weight: 700; }
+                    Text { text: "VIDEOS"; color: #87939A; font-size: 10px; }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                background: #151A1F;
+                border-radius: 10px;
+                border-color: #303940;
+                border-width: 1px;
+                VerticalLayout {
+                    padding-left: 13px;
+                    padding-top: 10px;
+                    spacing: 3px;
+                    Text { text: root.clean-count; color: #8BC9A7; font-size: 21px; font-weight: 700; }
+                    Text { text: "VERIFIED"; color: #87939A; font-size: 10px; }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 52px;
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                background: root.active-tab == "Photos" ? #202830 : #0C0F12;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: root.active-tab == "Photos" ? #65747D : #303940;
+                TouchArea {
+                    clicked => { root.active-tab = "Photos"; root.action("Photos"); }
+                    Text {
+                        text: "Photos";
+                        color: root.active-tab == "Photos" ? #F1F4F5 : #B3BDC3;
+                        font-size: 14px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                background: root.active-tab == "Videos" ? #202830 : #0C0F12;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: root.active-tab == "Videos" ? #65747D : #303940;
+                TouchArea {
+                    clicked => { root.active-tab = "Videos"; root.action("Videos"); }
+                    Text {
+                        text: "Videos";
+                        color: root.active-tab == "Videos" ? #F1F4F5 : #B3BDC3;
+                        font-size: 14px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 48px;
+            background: #0C0F12;
+            border-color: #303940;
+            border-width: 1px;
+            border-radius: 9px;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                alignment: center;
+                spacing: 8px;
+                Text { text: "⌕"; color: #B3BDC3; font-size: 21px; }
+                TextInput {
+                    text <=> root.search-query;
+                    placeholder-text: "Search photos and videos";
+                    color: #F1F4F5;
+                    font-size: 14px;
+                }
+            }
+        }
+
+        Rectangle {
+            background: #050608;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text { text: "SAFE BY DEFAULT"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
+                Text {
+                    text: "Nothing changes
+without verification.";
+                    color: #F1F4F5;
+                    font-size: 23px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "MetaClean stages a clean copy, checks the media structure and verifies the result before replacement is offered.";
+                    color: #B3BDC3;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 52px;
+                    background: #D6E0E4;
+                    border-radius: 10px;
+                    TouchArea {
+                        clicked => { root.action("grant-media-access"); }
+                        Text {
+                            text: "Grant gallery access";
+                            color: #11171B;
+                            font-size: 14px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 52px;
+                    border-radius: 10px;
+                    border-color: #303940;
+                    border-width: 1px;
+                    background: #0C0F12;
+                    TouchArea {
+                        clicked => { root.action("scan"); }
+                        Text {
+                            text: "Scan for new media";
+                            color: #F1F4F5;
+                            font-size: 14px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle { background: #050608; vertical-stretch: 1; }
+
+        Rectangle {
+            height: 78px;
+            background: #0C0F12;
+            border-color: #303940;
+            border-width: 1px;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 4px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    TouchArea {
+                        clicked => { root.action("Gallery"); }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "▦"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: "Gallery"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    TouchArea {
+                        clicked => { root.action("Activity"); }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "↻"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: "Activity"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    TouchArea {
+                        clicked => { root.action("LAN"); }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "⌁"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: "LAN"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    TouchArea {
+                        clicked => { root.action("Settings"); }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "⚙"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: "Settings"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
