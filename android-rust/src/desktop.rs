@@ -238,11 +238,22 @@ fn duplicate_summary(items: &[DesktopItem]) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
-fn profile_field(value: String, preserve_when_blank: bool) -> FieldPolicy {
-    if value.trim().is_empty() {
-        if preserve_when_blank { FieldPolicy::Preserve } else { FieldPolicy::Remove }
-    } else {
-        FieldPolicy::Replace(value)
+fn profile_field(value: String, policy: &str) -> FieldPolicy {
+    match policy {
+        "Preserve" => FieldPolicy::Preserve,
+        "Pseudonymize" => FieldPolicy::Pseudonymize,
+        "Remove" => FieldPolicy::Remove,
+        _ if value.trim().is_empty() => FieldPolicy::Remove,
+        _ => FieldPolicy::Replace(value),
+    }
+}
+
+fn policy_label(policy: &FieldPolicy) -> &'static str {
+    match policy {
+        FieldPolicy::Preserve => "Preserve",
+        FieldPolicy::Remove => "Remove",
+        FieldPolicy::Replace(_) => "Replace",
+        FieldPolicy::Pseudonymize => "Pseudonymize",
     }
 }
 
@@ -252,18 +263,23 @@ fn profile_from_controls(window: &MainWindow) -> IdentityProfile {
     if !name.trim().is_empty() {
         profile.name = name;
     }
-    let preserve = window.get_preserve_existing_identity();
     profile.salt = local_installation_salt();
-    for (field, value) in [
-        (IdentityField::Make, window.get_camera_make().to_string()),
-        (IdentityField::Model, window.get_camera_model().to_string()),
-        (IdentityField::Software, window.get_identity_software().to_string()),
-        (IdentityField::Creator, window.get_identity_creator().to_string()),
-        (IdentityField::Copyright, window.get_identity_copyright().to_string()),
-        (IdentityField::Description, window.get_identity_description().to_string()),
-        (IdentityField::CaptureTime, window.get_identity_capture_time().to_string()),
+    for (field, value, policy) in [
+        (IdentityField::Make, window.get_camera_make().to_string(), window.get_make_policy().to_string()),
+        (IdentityField::Model, window.get_camera_model().to_string(), window.get_model_policy().to_string()),
+        (IdentityField::Software, window.get_identity_software().to_string(), window.get_software_policy().to_string()),
+        (IdentityField::Creator, window.get_identity_creator().to_string(), window.get_creator_policy().to_string()),
+        (IdentityField::Copyright, window.get_identity_copyright().to_string(), window.get_copyright_policy().to_string()),
+        (IdentityField::Description, window.get_identity_description().to_string(), window.get_description_policy().to_string()),
+        (IdentityField::CaptureTime, window.get_identity_capture_time().to_string(), window.get_capture_time_policy().to_string()),
+        (IdentityField::ImageUniqueId, window.get_identity_image_unique_id().to_string(), window.get_image_unique_id_policy().to_string()),
+        (IdentityField::OwnerName, window.get_identity_owner_name().to_string(), window.get_owner_name_policy().to_string()),
+        (IdentityField::CameraSerialNumber, window.get_identity_camera_serial().to_string(), window.get_camera_serial_policy().to_string()),
+        (IdentityField::LensMake, window.get_identity_lens_make().to_string(), window.get_lens_make_policy().to_string()),
+        (IdentityField::LensModel, window.get_identity_lens_model().to_string(), window.get_lens_model_policy().to_string()),
+        (IdentityField::LensSerialNumber, window.get_identity_lens_serial().to_string(), window.get_lens_serial_policy().to_string()),
     ] {
-        profile.set_policy(field, profile_field(value, preserve));
+        profile.set_policy(field, profile_field(value, &policy));
     }
     profile
 }
@@ -306,17 +322,36 @@ fn populate_profile_controls(window: &MainWindow, profile: &IdentityProfile) {
             _ => String::new(),
         }
     };
+    let policy = |field: IdentityField| -> &'static str {
+        profile.fields.get(&field).map(policy_label).unwrap_or("Remove")
+    };
     window.set_identity_profile_name(profile.name.clone().into());
     window.set_camera_make(value(IdentityField::Make).into());
+    window.set_make_policy(policy(IdentityField::Make).into());
     window.set_camera_model(value(IdentityField::Model).into());
+    window.set_model_policy(policy(IdentityField::Model).into());
     window.set_identity_software(value(IdentityField::Software).into());
+    window.set_software_policy(policy(IdentityField::Software).into());
     window.set_identity_creator(value(IdentityField::Creator).into());
+    window.set_creator_policy(policy(IdentityField::Creator).into());
     window.set_identity_copyright(value(IdentityField::Copyright).into());
+    window.set_copyright_policy(policy(IdentityField::Copyright).into());
     window.set_identity_description(value(IdentityField::Description).into());
+    window.set_description_policy(policy(IdentityField::Description).into());
     window.set_identity_capture_time(value(IdentityField::CaptureTime).into());
-    window.set_preserve_existing_identity(
-        profile.fields.values().any(|policy| matches!(policy, FieldPolicy::Preserve))
-    );
+    window.set_capture_time_policy(policy(IdentityField::CaptureTime).into());
+    window.set_identity_image_unique_id(value(IdentityField::ImageUniqueId).into());
+    window.set_image_unique_id_policy(policy(IdentityField::ImageUniqueId).into());
+    window.set_identity_owner_name(value(IdentityField::OwnerName).into());
+    window.set_owner_name_policy(policy(IdentityField::OwnerName).into());
+    window.set_identity_camera_serial(value(IdentityField::CameraSerialNumber).into());
+    window.set_camera_serial_policy(policy(IdentityField::CameraSerialNumber).into());
+    window.set_identity_lens_make(value(IdentityField::LensMake).into());
+    window.set_lens_make_policy(policy(IdentityField::LensMake).into());
+    window.set_identity_lens_model(value(IdentityField::LensModel).into());
+    window.set_lens_model_policy(policy(IdentityField::LensModel).into());
+    window.set_identity_lens_serial(value(IdentityField::LensSerialNumber).into());
+    window.set_lens_serial_policy(policy(IdentityField::LensSerialNumber).into());
 }
 
 fn start_profile_copy(item: DesktopItem, profile: IdentityProfile, weak: slint::Weak<MainWindow>) {
