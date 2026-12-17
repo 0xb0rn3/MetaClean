@@ -9,6 +9,7 @@ pub mod media;
 pub mod metadata;
 pub mod receipt;
 pub mod processing;
+pub mod identity;
 #[cfg(feature = "desktop")]
 pub mod desktop;
 #[cfg(feature = "desktop")]
