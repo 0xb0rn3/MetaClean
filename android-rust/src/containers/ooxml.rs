@@ -45,7 +45,7 @@ pub fn strip(input: &[u8]) -> Result<(Vec<u8>, usize), ContainerError> {
         let mut entry = archive.by_index(index).map_err(|_| ContainerError::Invalid)?;
         let name = entry.name().to_string();
         let is_dir = entry.is_dir();
-        let modified = entry.last_modified();
+        let modified = entry.last_modified().unwrap_or_default();
         let mut bytes = Vec::new();
         if entry.size() > 512 * 1024 * 1024 { return Err(ContainerError::LimitExceeded); }
         entry.read_to_end(&mut bytes).map_err(|_| ContainerError::Invalid)?;
