@@ -439,6 +439,25 @@ def recommended_keeper_key(item, match_type):
 # ---------------------------------------------------------------- metadata inspection
 
 FBMD_RE = re.compile(r"FBMD[0-9A-Fa-f]{6,}")
+SOCIAL_PACKAGE_RE = re.compile(
+    r"com\.facebook\.(?:katana|orca|lite)|com\.instagram\.(?:android|barcelona)|"
+    r"com\.whatsapp(?:\.w4b)?|com\.zhiliaoapp\.musically|com\.ss\.android\.ugc\.trill|"
+    r"com\.twitter\.android(?:\.lite)?|com\.snapchat\.android|org\.telegram\.messenger|"
+    r"org\.thoughtcrime\.securesms|com\.reddit\.frontpage|com\.pinterest|"
+    r"com\.linkedin\.android|com\.google\.android\.youtube|com\.discord|"
+    r"tv\.twitch\.android\.app|xyz\.blueskyweb\.app|org\.joinmastodon\.android",
+    re.I,
+)
+SOCIAL_APP_FIELD_RE = re.compile(
+    r"software|creatortool|creator|encoder|application|handlername|appname|producer",
+    re.I,
+)
+SOCIAL_APP_VALUE_RE = re.compile(
+    r"^(?:facebook|instagram|whatsapp|tiktok|twitter|threads|snapchat|telegram|signal|"
+    r"reddit|pinterest|linkedin|youtube|discord|twitch|bluesky|mastodon)(?:$|[\s/_-])|"
+    r"^x for (?:android|ios)(?:$|[\s/_-])",
+    re.I,
+)
 
 NAME_AI = re.compile(
     r"c2pa|jumbf|claim|manifest|digitalsource|aigenerat|prompt|^parameters$|sd-?metadata|"
@@ -478,9 +497,14 @@ C2PA_GROUP = re.compile(r"c2pa|jumbf", re.I)
 def classify(group, name, value):
     if group.upper().startswith("ICC"):
         return "other"
-    if FBMD_RE.search(str(value)[:4000]) or "fbmd" in name.lower():
+    text = str(value)[:4000]
+    if FBMD_RE.search(text) or "fbmd" in name.lower():
         return "social"
-    if NAME_AI.search(name) or GROUP_AI.search(group) or VALUE_AI.search(value[:4000]):
+    if SOCIAL_PACKAGE_RE.search(text) or (
+        SOCIAL_APP_FIELD_RE.search(name) and SOCIAL_APP_VALUE_RE.search(text.strip())
+    ):
+        return "social"
+    if NAME_AI.search(name) or GROUP_AI.search(group) or VALUE_AI.search(text):
         return "ai"
     if LOCATION_RE.search(name):
         return "location"
