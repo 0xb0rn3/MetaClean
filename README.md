@@ -4,6 +4,23 @@
 
 It inventories accessible files, reports metadata in supported formats, and cleans supported files. The default output policy is **verified atomic replacement**: MetaClean stages the cleaned output, verifies it, saves a recovery copy ending in `.metaclean.bak`, and then atomically replaces the original at the same path. If verification fails or the source changes during processing, the original is not replaced. A separate `.cleaned` copy remains available as a non-destructive alternative. One targeted exception applies to JPEG FBMD cleanup in separate-copy mode: FBMD record bytes are cleared from the source after the cleaned copy is written; the photograph and unrelated IPTC resources are preserved.
 
+## Android app (standalone APK)
+
+MetaClean also has a **standalone native Android app**. This is separate from the Termux edition below: Android users who want the native app should install the APK from GitHub Releases, not run the Termux setup commands.
+
+- **[Download the latest MetaClean Android APK](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-Android.apk)**
+- [View all MetaClean releases and checksums](https://github.com/0xb0rn3/MetaClean/releases)
+
+### Install on Android
+
+1. Open the Releases link above on the Android device.
+2. Download **MetaClean-Android.apk** from the latest published release.
+3. Open the downloaded APK. If Android prompts you, allow your browser or file manager to install unknown apps, then return to the installer.
+4. Review the Android install prompt and install MetaClean.
+5. For future updates, download the APK from a newer official GitHub release and install it over the existing app. Keep the app installed when updating so Android can preserve its app data.
+
+Only install APKs attached to releases in this official repository. Do not treat source archives or temporary GitHub Actions artifacts as installable releases. If the Releases page has no Android APK attached yet, the native Android build has not been published; use the Termux instructions below only if you specifically want the Termux edition.
+
 ## Installation options (Termux)
 
 Choose any one of the following methods. All three install the same application.
