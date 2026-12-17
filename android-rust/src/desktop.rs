@@ -14,7 +14,8 @@ use crate::duplicates::{exact_groups, HashedMedia};
 use crate::hash::{hex_digest, sha256_reader};
 use crate::lan::{start_host, HostHandle};
 use crate::metadata::{self, MetadataReport};
-use crate::processing::{clean_and_replace, clean_to_copy};
+use crate::identity::{FieldPolicy, IdentityField, IdentityProfile};
+use crate::processing::{clean_and_replace, clean_to_copy, clean_and_replace_with_profile, clean_to_copy_with_profile};
 use crate::{MainWindow, MediaRow};
 
 #[derive(Debug, Clone)]
@@ -237,6 +238,138 @@ fn duplicate_summary(items: &[DesktopItem]) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
+fn profile_field(value: String, preserve_when_blank: bool) -> FieldPolicy {
+    if value.trim().is_empty() {
+        if preserve_when_blank { FieldPolicy::Preserve } else { FieldPolicy::Remove }
+    } else {
+        FieldPolicy::Replace(value)
+    }
+}
+
+fn profile_from_controls(window: &MainWindow) -> IdentityProfile {
+    let mut profile = IdentityProfile::privacy_clean();
+    let name = window.get_identity_profile_name().to_string();
+    if !name.trim().is_empty() {
+        profile.name = name;
+    }
+    let preserve = window.get_preserve_existing_identity();
+    profile.salt = local_installation_salt();
+    for (field, value) in [
+        (IdentityField::Make, window.get_camera_make().to_string()),
+        (IdentityField::Model, window.get_camera_model().to_string()),
+        (IdentityField::Software, window.get_identity_software().to_string()),
+        (IdentityField::Creator, window.get_identity_creator().to_string()),
+        (IdentityField::Copyright, window.get_identity_copyright().to_string()),
+        (IdentityField::Description, window.get_identity_description().to_string()),
+        (IdentityField::CaptureTime, window.get_identity_capture_time().to_string()),
+    ] {
+        profile.set_policy(field, profile_field(value, preserve));
+    }
+    profile
+}
+
+fn local_installation_salt() -> String {
+    let Ok(profiles) = crate::identity::profile_store_directory() else {
+        return uuid::Uuid::new_v4().to_string();
+    };
+    let Some(directory) = profiles.parent() else {
+        return uuid::Uuid::new_v4().to_string();
+    };
+    let path = directory.join("identity.salt");
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let existing = existing.trim();
+        if !existing.is_empty() {
+            return existing.to_string();
+        }
+    }
+    let salt = uuid::Uuid::new_v4().to_string();
+    if let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        use std::io::Write;
+        let _ = file.write_all(salt.as_bytes());
+        let _ = file.sync_all();
+    }
+    std::fs::read_to_string(&path).map(|value| value.trim().to_string()).unwrap_or(salt)
+}
+
+fn refresh_profile_names(window: &MainWindow) {
+    let mut names = vec!["Custom".to_string()];
+    if let Ok(saved) = crate::identity::list_saved_profiles() {
+        names.extend(saved);
+    }
+    window.set_profile_names(slint::ModelRc::from(names.as_slice()));
+}
+
+fn populate_profile_controls(window: &MainWindow, profile: &IdentityProfile) {
+    let value = |field: IdentityField| -> String {
+        match profile.fields.get(&field) {
+            Some(FieldPolicy::Replace(value)) => value.clone(),
+            _ => String::new(),
+        }
+    };
+    window.set_identity_profile_name(profile.name.clone().into());
+    window.set_camera_make(value(IdentityField::Make).into());
+    window.set_camera_model(value(IdentityField::Model).into());
+    window.set_identity_software(value(IdentityField::Software).into());
+    window.set_identity_creator(value(IdentityField::Creator).into());
+    window.set_identity_copyright(value(IdentityField::Copyright).into());
+    window.set_identity_description(value(IdentityField::Description).into());
+    window.set_identity_capture_time(value(IdentityField::CaptureTime).into());
+    window.set_preserve_existing_identity(
+        profile.fields.values().any(|policy| matches!(policy, FieldPolicy::Preserve))
+    );
+}
+
+fn start_profile_copy(item: DesktopItem, profile: IdentityProfile, weak: slint::Weak<MainWindow>) {
+    if let Some(window) = weak.upgrade() {
+        window.set_status_message(format!("Applying '{}' and verifying a separate copy…", profile.name).into());
+    }
+    std::thread::spawn(move || {
+        let destination = clean_copy_destination(&item.path);
+        let result = clean_to_copy_with_profile(&item.path, &destination, &profile, false);
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak.upgrade() {
+                match result {
+                    Ok(summary) => window.set_status_message(format!(
+                        "Profile '{}' verified · {} · {} bytes · {} metadata findings reduced. Original unchanged.",
+                        profile.name, summary.output_path.display(), summary.output_bytes, summary.removed_segments
+                    ).into()),
+                    Err(error) => window.set_status_message(format!(
+                        "Profile '{}' could not be applied: {error}. Original unchanged.",
+                        profile.name
+                    ).into()),
+                }
+            }
+        });
+    });
+}
+
+fn start_profile_replace(item: DesktopItem, profile: IdentityProfile, weak: slint::Weak<MainWindow>) {
+    if let Some(window) = weak.upgrade() {
+        window.set_status_message(format!(
+            "Applying '{}' · staging and verifying output before replacement…",
+            profile.name
+        ).into());
+    }
+    std::thread::spawn(move || {
+        let result = clean_and_replace_with_profile(&item.path, &profile, false);
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak.upgrade() {
+                match result {
+                    Ok(summary) => window.set_status_message(format!(
+                        "Profile '{}' verified and replaced · recovery backup: {}",
+                        profile.name,
+                        summary.backup_path.map(|path| path.display().to_string())
+                            .unwrap_or_else(|| "not required; the file already matched the selected profile".into())
+                    ).into()),
+                    Err(error) => window.set_status_message(format!(
+                        "Original was not replaced: {error}"
+                    ).into()),
+                }
+            }
+        });
+    });
+}
+
 fn selected_item(items: &Arc<Mutex<Vec<DesktopItem>>>, id: &str) -> Option<DesktopItem> {
     items.lock().ok()?.iter().find(|item| item.id() == id).cloned()
 }
@@ -324,12 +457,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let items: Arc<Mutex<Vec<DesktopItem>>> = Arc::new(Mutex::new(Vec::new()));
     let root: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
     let host: Arc<Mutex<Option<HostHandle>>> = Arc::new(Mutex::new(None));
+    let loaded_profile: Arc<Mutex<Option<IdentityProfile>>> = Arc::new(Mutex::new(None));
+    refresh_profile_names(&window);
     let weak = window.as_weak();
 
     window.on_action({
         let items = Arc::clone(&items);
         let root = Arc::clone(&root);
         let host = Arc::clone(&host);
+        let loaded_profile = Arc::clone(&loaded_profile);
         let weak_window = weak.clone();
         move |action| {
             let action = action.to_string();
