@@ -8,7 +8,7 @@ export struct MediaRow {
     state: string,
 }
 
-export component HoldToConfirm inherits Rectangle {
+component HoldToConfirm inherits Rectangle {
     in property<string> label: "Delete selected media";
     in property<bool> enabled: false;
     in property<int> hold-duration-ms: 900;
