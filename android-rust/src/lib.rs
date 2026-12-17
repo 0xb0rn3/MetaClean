@@ -202,6 +202,65 @@ fn android_main(app: slint::android::AndroidApp) {
                     });
                 });
             }
+            "clean-copy" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                if !window.get_can_clean_selected() {
+                    window.set_status_message("This format is currently inspection-only. The source was not changed.".into());
+                    return;
+                }
+                let selected_id = window.get_selected_media_id().to_string();
+                let Some(item) = items.lock().ok().and_then(|saved| saved.iter().find(|item| item.media_store_id == selected_id).cloned()) else {
+                    window.set_status_message("The selected gallery item is no longer available. Scan again.".into());
+                    return;
+                };
+                let remove_c2pa = window.get_remove_content_credentials();
+                window.set_status_message("Preparing a verified cleaned copy. The source is read-only…".into());
+                let app = bridge_app.clone();
+                let items_after = Arc::clone(&items);
+                let weak = weak_window.clone();
+                std::thread::spawn(move || {
+                    let result = android_bridge::export_clean_copy(
+                        &app,
+                        &item.content_uri,
+                        &item.display_name,
+                        remove_c2pa,
+                    );
+                    let refreshed = if result.is_ok() {
+                        android_bridge::scan_gallery(&app).ok()
+                    } else { None };
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(window) = weak.upgrade() {
+                            match result {
+                                Ok((uri, removed, bytes)) => {
+                                    if let Some(scanned) = refreshed {
+                                        let photos = scanned.iter().filter(|entry| is_photo(entry.kind)).count();
+                                        let videos = scanned.iter().filter(|entry| entry.kind == MediaKind::Video).count();
+                                        let tab = window.get_active_tab().to_string();
+                                        let rows = rows_for(&scanned, &tab);
+                                        if let Ok(mut saved) = items_after.lock() { *saved = scanned; }
+                                        window.set_photo_count(photos.to_string().into());
+                                        window.set_video_count(videos.to_string().into());
+                                        window.set_media_items(slint::ModelRc::from(rows.as_slice()));
+                                    }
+                                    let previous = window.get_clean_count().parse::<u64>().unwrap_or(0);
+                                    window.set_clean_count(previous.saturating_add(1).to_string().into());
+                                    window.set_inspection_summary(format!(
+                                        "Verified cleaned copy published: {uri}\n{} bytes · {} metadata segments removed. Original unchanged.",
+                                        format_bytes(bytes), removed
+                                    ).into());
+                                    window.set_status_message("Verified gallery copy created. The original was not modified.".into());
+                                    window.set_can_delete_selected(false);
+                                }
+                                Err(error) => {
+                                    window.set_inspection_summary(error.clone().into());
+                                    window.set_status_message(format!("Clean copy was not published: {error}").into());
+                                    window.set_can_delete_selected(false);
+                                }
+                            }
+                        }
+                    });
+                });
+            }
             "identity-custom" => {
                 let Some(window) = weak_window.upgrade() else { return; };
                 let selected_id = window.get_selected_media_id().to_string();
