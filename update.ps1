@@ -1,6 +1,6 @@
 # MetaClean Windows upstream updater
 # Downloads the complete current main-branch archive; it does not depend on
-# individual raw.githubusercontent.com files remaining at the same paths.
+# individual source-file URLs remaining at the same paths.
 $ErrorActionPreference = "Stop"
 $RepoZip = "https://github.com/0xb0rn3/MetaClean/archive/refs/heads/main.zip"
 $TempDir = Join-Path $env:TEMP ("MetaClean-Update-" + [guid]::NewGuid().ToString("N"))
