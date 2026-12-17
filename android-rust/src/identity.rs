@@ -720,6 +720,37 @@ mod tests {
     }
 
     #[test]
+    fn writes_camera_and_lens_fields_in_the_linked_exif_ifd() {
+        let mut values = BTreeMap::new();
+        values.insert(IdentityField::Make.exif_tag(), ascii_value("Example Camera"));
+        values.insert(IdentityField::Model.exif_tag(), ascii_value("Studio 9000"));
+        values.insert(IdentityField::LensMake.exif_tag(), ascii_value("Example Optics"));
+        values.insert(IdentityField::LensModel.exif_tag(), ascii_value("Prime 35mm"));
+        values.insert(IdentityField::LensSerialNumber.exif_tag(), ascii_value("MC-LENS-1234"));
+        let tiff = encode_tiff(&values).unwrap();
+
+        // Wrap the TIFF in a JPEG EXIF APP1 segment and let the real metadata
+        // parser follow IFD0's ExifIFDPointer into the second directory.
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        let payload_len = 6 + tiff.len();
+        let segment_length = u16::try_from(payload_len + 2).unwrap();
+        jpeg.extend_from_slice(&segment_length.to_be_bytes());
+        jpeg.extend_from_slice(b"Exif\0\0");
+        jpeg.extend_from_slice(&tiff);
+        jpeg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02]);
+
+        let report = crate::metadata::inspect(&jpeg).unwrap();
+        let values: BTreeMap<&str, &str> = report.findings.iter()
+            .map(|finding| (finding.key.as_str(), finding.value.trim_matches(char::from(0))))
+            .collect();
+        assert_eq!(values.get("Make"), Some(&"Example Camera"));
+        assert_eq!(values.get("Model"), Some(&"Studio 9000"));
+        assert_eq!(values.get("LensMake"), Some(&"Example Optics"));
+        assert_eq!(values.get("LensModel"), Some(&"Prime 35mm"));
+        assert_eq!(values.get("LensSerialNumber"), Some(&"MC-LENS-1234"));
+    }
+
+    #[test]
     fn encodes_exif_identity_tags_with_valid_offsets() {
         let mut values = BTreeMap::new();
         values.insert(IdentityField::Make.exif_tag(), ascii_value("Example Camera"));
