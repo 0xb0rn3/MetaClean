@@ -383,7 +383,7 @@ fn webp_insert(input: &[u8], exif: &[u8]) -> Result<Vec<u8>, IdentityError> {
         if chunks.iter().any(|(kind, _)| kind == b"ANIM") { flags |= 0x02; }
         if chunks.iter().any(|(kind, _)| kind == b"ICCP") { flags |= 0x20; }
         if chunks.iter().any(|(kind, _)| kind == b"ALPH")
-            || chunks.iter().any(|(kind, data)| kind == b"VP8L" && data.get(4).is_some_and(|flags| flags & 0x10 != 0))
+            || chunks.iter().any(|(kind, data)| kind == b"VP8L" && data.get(4).is_some_and(|flags| *flags & 0x10 != 0))
         {
             flags |= 0x10;
         }
