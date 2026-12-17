@@ -28,6 +28,9 @@ impl MetadataReport {
     fn text(&mut self, group: &str, key: &str, value: &str) {
         let value = value.trim_matches(char::from(0)).trim();
         if value.is_empty() { return; }
+        for platform in classify_social_platforms(key, value) {
+            self.platform_marker(platform, key);
+        }
         let ai_evidence = classify(key, value);
         self.findings.push(MetadataFinding {
             group: group.into(),
@@ -35,6 +38,24 @@ impl MetadataReport {
             value: value.chars().take(8192).collect(),
             content_credentials: ai_evidence.iter().any(|e| e.kind == AiEvidenceKind::ContentCredentials),
             ai_evidence,
+        });
+    }
+
+    fn platform_marker(&mut self, platform: &str, source: &str) {
+        let key = format!("{platform} app marker");
+        if self.findings.iter().any(|finding| {
+            finding.group == "Social platform metadata" && finding.key == key
+        }) {
+            return;
+        }
+        self.findings.push(MetadataFinding {
+            group: "Social platform metadata".into(),
+            key,
+            value: format!(
+                "Recognized {platform} app metadata in {source}. This is an embedded app marker, not proof of upload history or account ownership."
+            ),
+            ai_evidence: Vec::new(),
+            content_credentials: false,
         });
     }
 
@@ -437,9 +458,102 @@ fn inspect_text_blob(group: &str, data: &[u8], report: &mut MetadataReport) {
     for (key, value) in extract_named_values(&text) {
         report.text(group, &key, &value);
     }
+
+    // Package identifiers can occur in vendor-specific XMP/IPTC fields whose
+    // property names are not in our standard named-value list.
+    for (platform, package_ids) in SOCIAL_PACKAGE_IDS {
+        if package_ids.iter().any(|package_id| find_ascii(data, package_id.as_bytes())) {
+            report.platform_marker(platform, group);
+        }
+    }
+
     if contains_fbmd(data) {
         report.text("Meta / social identifier", "FBMD", "FBMD marker detected in metadata payload");
     }
+}
+
+const SOCIAL_PACKAGE_IDS: &[(&str, &[&str])] = &[
+    ("Facebook", &["com.facebook.katana", "com.facebook.orca", "com.facebook.lite"]),
+    ("Instagram", &["com.instagram.android", "com.instagram.barcelona"]),
+    ("WhatsApp", &["com.whatsapp", "com.whatsapp.w4b"]),
+    ("TikTok", &["com.zhiliaoapp.musically", "com.ss.android.ugc.trill"]),
+    ("X / Twitter", &["com.twitter.android", "com.twitter.android.lite"]),
+    ("Snapchat", &["com.snapchat.android"]),
+    ("Telegram", &["org.telegram.messenger"]),
+    ("Signal", &["org.thoughtcrime.securesms"]),
+    ("Reddit", &["com.reddit.frontpage"]),
+    ("Pinterest", &["com.pinterest"]),
+    ("LinkedIn", &["com.linkedin.android"]),
+    ("YouTube", &["com.google.android.youtube"]),
+    ("Discord", &["com.discord"]),
+    ("Twitch", &["tv.twitch.android.app"]),
+    ("Bluesky", &["xyz.blueskyweb.app"]),
+    ("Mastodon", &["org.joinmastodon.android"]),
+];
+
+fn classify_social_platforms(key: &str, value: &str) -> Vec<&'static str> {
+    let mut matches = Vec::new();
+    let key_lower = key.trim().to_ascii_lowercase();
+    let value_lower = value.to_ascii_lowercase();
+
+    if key_lower == "fbmd" {
+        matches.push("Facebook");
+    }
+
+    for (platform, package_ids) in SOCIAL_PACKAGE_IDS {
+        if package_ids.iter().any(|package_id| value_lower.contains(package_id)) {
+            matches.push(*platform);
+        }
+    }
+
+    // App names are only trusted in software/creator/encoder fields. A caption
+    // or arbitrary comment mentioning a social network is not an app signature.
+    let app_identity_field = matches!(
+        key_lower.as_str(),
+        "software" | "creatortool" | "creator" | "encoder" |
+        "encodername" | "application" | "applicationname" |
+        "handlername" | "app" | "appname" | "producer"
+    );
+    if app_identity_field {
+        let candidates: &[(&str, &str)] = &[
+            ("facebook", "Facebook"),
+            ("instagram", "Instagram"),
+            ("whatsapp", "WhatsApp"),
+            ("tiktok", "TikTok"),
+            ("twitter", "X / Twitter"),
+            ("threads", "Threads"),
+            ("snapchat", "Snapchat"),
+            ("telegram", "Telegram"),
+            ("signal", "Signal"),
+            ("reddit", "Reddit"),
+            ("pinterest", "Pinterest"),
+            ("linkedin", "LinkedIn"),
+            ("youtube", "YouTube"),
+            ("discord", "Discord"),
+            ("twitch", "Twitch"),
+            ("bluesky", "Bluesky"),
+            ("mastodon", "Mastodon"),
+        ];
+        for (name, platform) in candidates {
+            if value_lower == *name
+                || value_lower.starts_with(&format!("{name} "))
+                || value_lower.starts_with(&format!("{name}/"))
+                || value_lower.starts_with(&format!("{name}_"))
+            {
+                matches.push(*platform);
+            }
+        }
+        if value_lower == "x for android" || value_lower == "x for ios"
+            || value_lower.starts_with("x for android ")
+            || value_lower.starts_with("x for ios ")
+        {
+            matches.push("X / Twitter");
+        }
+    }
+
+    matches.sort_unstable();
+    matches.dedup();
+    matches
 }
 
 fn extract_named_values(text: &str) -> Vec<(String, String)> {
@@ -557,6 +671,46 @@ mod tests {
         assert!(report.findings.iter().any(|f| f.ai_evidence.iter().any(|a| a.kind == AiEvidenceKind::Prompt)));
         assert!(report.findings.iter().any(|f| f.ai_evidence.iter().any(|a| a.kind == AiEvidenceKind::Generator)));
         assert!(report.findings.iter().any(|f| f.ai_evidence.iter().any(|a| a.kind == AiEvidenceKind::Workflow)));
+    }
+
+    #[test]
+    fn recognizes_social_app_markers_in_metadata_fields_and_package_ids() {
+        let mut report = MetadataReport::new("JPEG");
+        report.text("XMP", "CreatorTool", "Instagram 321.0");
+        report.text("XMP", "Software", "com.whatsapp");
+        inspect_text_blob(
+            "XMP",
+            b"<xmp:vendorApp>com.twitter.android</xmp:vendorApp><xmp:sender>com.snapchat.android</xmp:sender>",
+            &mut report,
+        );
+
+        let detected: Vec<&str> = report.findings.iter()
+            .filter(|finding| finding.group == "Social platform metadata")
+            .map(|finding| finding.key.as_str())
+            .collect();
+        assert!(detected.contains(&"Instagram app marker"));
+        assert!(detected.contains(&"WhatsApp app marker"));
+        assert!(detected.contains(&"X / Twitter app marker"));
+        assert!(detected.contains(&"Snapchat app marker"));
+    }
+
+    #[test]
+    fn social_names_in_captions_are_not_treated_as_app_signatures() {
+        let mut report = MetadataReport::new("JPEG");
+        report.text("Comment", "Comment", "I posted this photo on Instagram and X.");
+        report.text("XMP", "Software", "X");
+        assert!(!report.findings.iter().any(|finding| {
+            finding.group == "Social platform metadata"
+        }));
+    }
+
+    #[test]
+    fn fbmd_is_reported_as_facebook_platform_metadata() {
+        let mut report = MetadataReport::new("JPEG");
+        report.text("Meta / social identifier", "FBMD", "FBMD marker detected");
+        assert!(report.findings.iter().any(|finding| {
+            finding.group == "Social platform metadata" && finding.key == "Facebook app marker"
+        }));
     }
 
     #[test]
