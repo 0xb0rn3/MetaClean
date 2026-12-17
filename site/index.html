@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#050708">
+  <meta name="description" content="MetaClean is being rebuilt as a standalone Rust-native Android media metadata inspector and cleaner.">
+  <meta property="og:title" content="MetaClean · Know what your media carries">
+  <meta property="og:description" content="A native Android media metadata tool, with evidence-led AI metadata detection and a verified cleaning workflow.">
+  <meta property="og:type" content="website">
+  <link rel="canonical" href="https://metaclean.pages.dev/">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+  <title>MetaClean · Media metadata, made visible</title>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="./" aria-label="MetaClean home">
+      <span class="brand-mark" aria-hidden="true">M</span>
+      <span class="brand-name">MetaClean</span>
+    </a>
+    <nav class="main-nav" aria-label="Main navigation">
+      <a href="#detection">Detection</a>
+      <a href="#workflow">Workflow</a>
+      <a href="download.html">Android</a>
+      <a href="https://github.com/0xb0rn3/MetaClean" rel="noreferrer">Source <span aria-hidden="true">↗</span></a>
+    </nav>
+    <div class="header-tools">
+      <span class="build-state"><span class="state-dot" aria-hidden="true"></span> Native rebuild</span>
+      <button class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false" data-theme-toggle>
+        <span aria-hidden="true">◐</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero shell">
+      <div class="hero-copy">
+        <p class="eyebrow"><span>ANDROID</span><span class="eyebrow-rule"></span><span>RUST-NATIVE EDITION</span></p>
+        <h1>Know what your media <em>carries.</em></h1>
+        <p class="hero-lede">Photos and videos can hold more than the picture or recording. MetaClean is being rebuilt to inspect embedded metadata, show where it came from, and clean supported formats without sending your gallery to a cloud service.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#detection">Explore detection <span aria-hidden="true">↓</span></a>
+          <a class="button button-secondary" href="download.html">Android build status</a>
+        </div>
+        <p class="hero-note"><span class="note-mark" aria-hidden="true">i</span> The standalone Android APK is not published yet. The download page reports release status.</p>
+      </div>
+
+      <aside class="specimen" aria-label="Illustrative metadata specimen">
+        <div class="specimen-top">
+          <span class="mono-label">FILE INSPECTION / EXAMPLE</span>
+          <span class="specimen-state">Illustrative</span>
+        </div>
+        <div class="file-heading">
+          <div class="file-icon" aria-hidden="true"><span>IMG</span></div>
+          <div>
+            <strong>generated-image.png</strong>
+            <span class="file-sub">PNG · sample metadata only</span>
+          </div>
+        </div>
+        <div class="specimen-rule"></div>
+        <div class="evidence-list">
+          <div class="evidence-row"><span>Software</span><strong>ComfyUI</strong><i>EXPLICIT</i></div>
+          <div class="evidence-row"><span>Prompt</span><strong>Embedded text</strong><i>FOUND</i></div>
+          <div class="evidence-row"><span>Model</span><strong>Checkpoint reference</strong><i>FOUND</i></div>
+          <div class="evidence-row"><span>Workflow</span><strong>Node graph data</strong><i>FOUND</i></div>
+          <div class="evidence-row evidence-c2pa"><span>Content Credentials</span><strong>Separate provenance record</strong><i>REVIEW</i></div>
+        </div>
+        <div class="specimen-foot"><span>Illustrative values</span><span>Not a live scan</span></div>
+      </aside>
+    </section>
+
+    <section class="intro-band">
+      <div class="shell intro-grid">
+        <p class="section-index">01 / THE IDEA</p>
+        <div>
+          <h2>Metadata is evidence.<br>It deserves a clear view.</h2>
+          <p>Camera settings, location tags, software identifiers, generation prompts, model references and provenance records can remain inside a file long after it is shared. MetaClean's job is to make those records visible before you decide what should stay.</p>
+        </div>
+        <p class="intro-aside">The file is the source of truth.<br>Names and assumptions are not.</p>
+      </div>
+    </section>
+
+    <section class="section shell" id="detection">
+      <div class="section-heading">
+        <p class="section-index">02 / DETECTION</p>
+        <div>
+          <h2>Read the file, not its appearance.</h2>
+          <p>AI-generation clues are reported only when the metadata contains them. A picture that looks generated is not enough to label it AI-made.</p>
+        </div>
+      </div>
+      <div class="detection-layout">
+        <div class="detection-copy">
+          <div class="detection-item">
+            <span class="detection-number">A</span>
+            <div><h3>Generation details</h3><p>Software names, prompts, negative prompts, model and checkpoint references, workflow data, sampler settings, steps and seeds where they are embedded.</p></div>
+          </div>
+          <div class="detection-item">
+            <span class="detection-number">B</span>
+            <div><h3>Camera and descriptive data</h3><p>EXIF, IPTC, XMP and container-level records such as timestamps, device details, comments and descriptive tags.</p></div>
+          </div>
+          <div class="detection-item">
+            <span class="detection-number">C</span>
+            <div><h3>Content Credentials</h3><p>C2PA and JUMBF provenance structures are surfaced separately so removing them is a deliberate choice, not a side effect of ordinary cleaning.</p></div>
+          </div>
+        </div>
+        <aside class="boundary-note">
+          <p class="mono-label">IMPORTANT BOUNDARY</p>
+          <h3>Embedded metadata is not the same as a pixel watermark.</h3>
+          <p>MetaClean targets metadata stored in supported file structures. It does not claim to detect or remove invisible pixel-level or steganographic marks, and it cannot recover fields that were never embedded.</p>
+        </aside>
+      </div>
+
+      <div class="format-table-wrap">
+        <div class="table-caption"><span class="mono-label">FORMAT WORK</span><span>Current rebuild scope · not a release guarantee</span></div>
+        <table class="format-table">
+          <thead><tr><th>Container</th><th>Metadata areas</th><th>Write policy</th></tr></thead>
+          <tbody>
+            <tr><td>JPEG</td><td>EXIF, XMP, IPTC / Photoshop, comments, JUMBF markers</td><td><span class="status status-progress">Parser work</span></td></tr>
+            <tr><td>PNG</td><td>Text chunks, compressed text, EXIF, time, C2PA chunk</td><td><span class="status status-progress">Parser work</span></td></tr>
+            <tr><td>WebP</td><td>EXIF, XMP, IPTC and recognized provenance chunks</td><td><span class="status status-progress">Parser work</span></td></tr>
+            <tr><td>MP4 / MOV</td><td>QuickTime user data and recognized provenance UUIDs</td><td><span class="status status-review">Restricted scope</span></td></tr>
+            <tr><td>HEIF / HEIC / AVIF</td><td>Inspection support not yet complete</td><td><span class="status status-review">No rewrite</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="workflow-section" id="workflow">
+      <div class="shell">
+        <div class="section-heading workflow-heading">
+          <p class="section-index">03 / WORKFLOW</p>
+          <div><h2>One source. One checked result.</h2><p>The intended clean transaction is staged and verified before the original is replaced. This is the target workflow for the Android rebuild.</p></div>
+        </div>
+        <ol class="workflow-list">
+          <li><span class="workflow-step">01</span><div><h3>Index</h3><p>Read the media collections Android grants access to. Newly added or changed media can be reconciled on later scans.</p></div><span class="workflow-mark">READ ONLY</span></li>
+          <li><span class="workflow-step">02</span><div><h3>Inspect</h3><p>Parse the container and report metadata fields with their source and evidence level.</p></div><span class="workflow-mark">EVIDENCE</span></li>
+          <li><span class="workflow-step">03</span><div><h3>Stage and verify</h3><p>Write a separate candidate, validate its structure and scan the output again before offering a replacement.</p></div><span class="workflow-mark">CHECKED OUTPUT</span></li>
+          <li><span class="workflow-step">04</span><div><h3>Replace or keep a copy</h3><p>Preserve the original media name. A private receipt identifies a verified cleaned file; source deletion is a separate user decision.</p></div><span class="workflow-mark">USER CONTROL</span></li>
+        </ol>
+        <p class="workflow-disclaimer">Implementation is in progress. Do not use this page as confirmation that every format or transaction path is already available in an APK.</p>
+      </div>
+    </section>
+
+    <section class="lan-section shell" id="lan">
+      <div class="lan-copy">
+        <p class="section-index">04 / LOCAL NETWORK</p>
+        <h2>Move a file across your own network.</h2>
+        <p>The planned LAN portal lets another phone or computer send a file to the Android host and download a cleaned copy. Hosting stays off until explicitly started. A paired session is temporary, and the remote device's original file is not modified.</p>
+        <p class="lan-status"><span class="status-dot" aria-hidden="true"></span> Planned for the native release · not available yet</p>
+      </div>
+      <div class="lan-steps" aria-label="Planned LAN transfer sequence">
+        <div><span>01</span><strong>Start host</strong><small>On the Android device</small></div>
+        <div><span>02</span><strong>Pair device</strong><small>Temporary local session</small></div>
+        <div><span>03</span><strong>Clean and download</strong><small>Remote original stays untouched</small></div>
+      </div>
+    </section>
+
+    <section class="release-strip">
+      <div class="shell release-inner">
+        <div><p class="section-index">05 / RELEASE</p><h2>Built for Android.<br>Still being rebuilt.</h2><p>The native Rust core, gallery bridge and app surface are under active development. A public APK will appear only after the build is signed and its package and checksum are verified.</p></div>
+        <div class="release-action"><a class="button button-primary" href="download.html">View Android release status <span aria-hidden="true">↗</span></a><a class="text-link" href="https://github.com/0xb0rn3/MetaClean" rel="noreferrer">Inspect the source repository</a></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-top">
+      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M</span><span class="brand-name">MetaClean</span></a>
+      <p>Media metadata, made visible.</p>
+      <nav aria-label="Footer navigation"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="download.html">Downloads</a><a href="https://github.com/0xb0rn3/MetaClean" rel="noreferrer">GitHub ↗</a></nav>
+    </div>
+    <div class="shell footer-bottom"><span>© 2026 MetaClean project</span><span>Static site · No analytics or embedded trackers</span></div>
+  </footer>
+</body>
+</html>
