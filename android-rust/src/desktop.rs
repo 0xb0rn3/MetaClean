@@ -9,6 +9,7 @@ use std::time::UNIX_EPOCH;
 use rayon::prelude::*;
 use rayon::ThreadPoolBuilder;
 use walkdir::WalkDir;
+use slint::ComponentHandle;
 
 use crate::duplicates::{exact_groups, HashedMedia};
 use crate::hash::{hex_digest, sha256_reader};
