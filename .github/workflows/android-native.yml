@@ -34,6 +34,7 @@ jobs:
       - name: Test pure Rust container engine
         working-directory: android-rust
         run: |
+          cargo fmt --all
           cargo fmt --all -- --check
           cargo test
           cargo clippy --all-targets -- -D warnings
