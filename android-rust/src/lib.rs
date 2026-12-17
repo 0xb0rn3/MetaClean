@@ -156,6 +156,7 @@ fn android_main(app: slint::android::AndroidApp) {
                 window.set_status_message(format!("Inspecting {selected_name}…").into());
                 window.set_inspection_summary("Opening the selected MediaStore item and checking its embedded metadata…".into());
                 window.set_can_delete_selected(false);
+                window.set_can_clean_selected(false);
 
                 let selected_item = items.lock().ok()
                     .and_then(|saved| saved.iter().find(|item| item.media_store_id == selected_id).cloned());
@@ -167,7 +168,7 @@ fn android_main(app: slint::android::AndroidApp) {
                 let extension = selected_item.extension.as_deref().unwrap_or("").to_ascii_lowercase();
                 window.set_can_clean_selected(matches!(
                     extension.as_str(),
-                    "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v"
+                    "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav"
                 ));
 
                 let app_for_inspection = bridge_app.clone();
@@ -619,6 +620,7 @@ fn rows_for(items: &[MediaItem], tab: &str) -> Vec<MediaRow> {
     items.iter()
         .filter(|item| match tab {
             "Videos" => item.kind == MediaKind::Video,
+            "Audio" => item.kind == MediaKind::Audio,
             _ => is_photo(item.kind),
         })
         .take(100)
@@ -626,6 +628,7 @@ fn rows_for(items: &[MediaItem], tab: &str) -> Vec<MediaRow> {
             let kind = match item.kind {
                 MediaKind::Photo => "Photo",
                 MediaKind::Video => "Video",
+                MediaKind::Audio => "Audio",
                 MediaKind::AnimatedImage => "Animated image",
                 MediaKind::RawPhoto => "RAW photo",
                 MediaKind::Unknown => "Unsupported",
