@@ -290,6 +290,7 @@ fn android_main(app: slint::android::AndroidApp) {
                 window.set_status_message("Preparing a verified cleaned copy. The source is read-only…".into());
                 let app = bridge_app.clone();
                 let items_after = Arc::clone(&items);
+                let settings_for_clean = Arc::clone(&settings);
                 let weak = weak_window.clone();
                 std::thread::spawn(move || {
                     let result = android_bridge::export_clean_copy(
@@ -298,7 +299,7 @@ fn android_main(app: slint::android::AndroidApp) {
                         &item.display_name,
                         remove_c2pa,
                     );
-                    let notifications_enabled = settings.lock()
+                    let notifications_enabled = settings_for_clean.lock()
                         .map(|value| value.notifications_enabled).unwrap_or(false);
                     if notifications_enabled {
                         if let Ok((_, removed, bytes)) = result.as_ref() {
