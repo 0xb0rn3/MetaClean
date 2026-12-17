@@ -156,7 +156,8 @@ export component MainWindow inherits Window {
     in-out property<[MediaRow]> media-items: [];
     in-out property<string> selected-media-id: "";
     in-out property<string> selected-media-name: "";
-    in-out property<string> inspection-summary: "Select a photo or video to inspect its embedded metadata.";
+    in-out property<string> inspection-summary: "Select a photo, video or audio file to inspect its embedded metadata.";
+    in-out property<image> selected-preview;
     in-out property<bool> can-delete-selected: false;
     in-out property<bool> can-clean-selected: false;
     in-out property<bool> remove-content-credentials: false;
@@ -781,6 +782,12 @@ export component MainWindow inherits Window {
                         spacing: 6px;
                         Text { text: "INSPECTION · " + root.selected-media-name; color: #A8D8BB; font-size: 10px; }
                         Text { text: root.inspection-summary; color: #B3BDC3; font-size: 11px; wrap: word-wrap; }
+                        Image {
+                            source: root.selected-preview;
+                            width: 128px;
+                            height: 128px;
+                            image-fit: contain;
+                        }
                     }
                 }
                 Text { text: "DESTRUCTIVE ACTIONS"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
