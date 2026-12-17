@@ -1632,6 +1632,25 @@ def guard():
             return jsonify(error="method_not_allowed", message="Method not allowed."), 405
         if request.path == "/remote/clean" and request.method != "POST":
             return jsonify(error="method_not_allowed", message="Method not allowed."), 405
+        if request.path == "/remote/clean" and request.method == "POST":
+            # The share URL is a bearer credential. Do not let a different
+            # website use a visitor's browser to submit files to the LAN host.
+            # Browser POSTs carry Origin; non-browser clients may omit it, but
+            # Fetch Metadata still blocks requests explicitly marked cross-site.
+            origin = request.headers.get("Origin")
+            if origin:
+                parsed_origin = urlsplit(origin)
+                same_origin = (
+                    parsed_origin.scheme.lower() == request.scheme.lower()
+                    and parsed_origin.netloc.casefold() == request.host.casefold()
+                    and parsed_origin.path in ("", "/")
+                    and not parsed_origin.query
+                    and not parsed_origin.fragment
+                )
+                if not same_origin:
+                    return jsonify(error="cross_origin_upload", message="Uploads must come from the MetaClean sharing page on this host."), 403
+            elif request.headers.get("Sec-Fetch-Site", "").lower() not in ("", "same-origin", "none"):
+                return jsonify(error="cross_origin_upload", message="Cross-site uploads are not allowed."), 403
         if request.path == "/remote/clean" and request.mimetype != "multipart/form-data":
             return jsonify(error="bad_content_type", message="Upload must use multipart/form-data."), 415
         return None
