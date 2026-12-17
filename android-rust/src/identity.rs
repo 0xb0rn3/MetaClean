@@ -21,6 +21,12 @@ pub enum IdentityField {
     Copyright,
     Description,
     CaptureTime,
+    ImageUniqueId,
+    OwnerName,
+    CameraSerialNumber,
+    LensMake,
+    LensModel,
+    LensSerialNumber,
 }
 
 impl IdentityField {
@@ -33,6 +39,12 @@ impl IdentityField {
             Self::CaptureTime => 0x0132,
             Self::Creator => 0x013B,
             Self::Copyright => 0x8298,
+            Self::ImageUniqueId => 0xA420,
+            Self::OwnerName => 0xA430,
+            Self::CameraSerialNumber => 0xA431,
+            Self::LensMake => 0xA433,
+            Self::LensModel => 0xA434,
+            Self::LensSerialNumber => 0xA435,
         }
     }
 
@@ -45,6 +57,12 @@ impl IdentityField {
             Self::Copyright => "Copyright",
             Self::Description => "ImageDescription",
             Self::CaptureTime => "DateTime",
+            Self::ImageUniqueId => "ImageUniqueID",
+            Self::OwnerName => "OwnerName",
+            Self::CameraSerialNumber => "BodySerialNumber",
+            Self::LensMake => "LensMake",
+            Self::LensModel => "LensModel",
+            Self::LensSerialNumber => "LensSerialNumber",
         }
     }
 }
@@ -144,7 +162,7 @@ pub enum IdentityError {
     Invalid,
 }
 
-fn all_fields() -> [IdentityField; 7] {
+fn all_fields() -> [IdentityField; 13] {
     [
         IdentityField::Make,
         IdentityField::Model,
@@ -153,6 +171,12 @@ fn all_fields() -> [IdentityField; 7] {
         IdentityField::Copyright,
         IdentityField::Description,
         IdentityField::CaptureTime,
+        IdentityField::ImageUniqueId,
+        IdentityField::OwnerName,
+        IdentityField::CameraSerialNumber,
+        IdentityField::LensMake,
+        IdentityField::LensModel,
+        IdentityField::LensSerialNumber,
     ]
 }
 
@@ -184,6 +208,12 @@ fn pseudonym(field: IdentityField, salt: &str, source_sha256: &str) -> String {
         IdentityField::Copyright => "All rights reserved".into(),
         IdentityField::Description => "Privacy-processed media".into(),
         IdentityField::CaptureTime => String::new(),
+        IdentityField::ImageUniqueId => format!("MC-IMAGE-{code}"),
+        IdentityField::OwnerName => format!("Private-{code}"),
+        IdentityField::CameraSerialNumber => format!("MC-CAMERA-{code}"),
+        IdentityField::LensMake => "Private Lens".into(),
+        IdentityField::LensModel => format!("MC-LENS-{code}"),
+        IdentityField::LensSerialNumber => format!("MC-LENS-SN-{code}"),
     }
 }
 
