@@ -8,6 +8,11 @@ pub mod hash;
 pub mod media;
 pub mod metadata;
 pub mod receipt;
+pub mod processing;
+#[cfg(feature = "desktop")]
+pub mod desktop;
+#[cfg(feature = "desktop")]
+pub mod lan;
 
 #[cfg(target_os = "android")]
 use std::sync::{Arc, Mutex};
