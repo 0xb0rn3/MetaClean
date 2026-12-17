@@ -379,7 +379,7 @@ async fn upload(
         }
     });
 
-    let response = Response::builder()
+    Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/zip")
         .header(header::CONTENT_DISPOSITION, "attachment; filename=\"MetaClean-cleaned.zip\"")
@@ -388,8 +388,7 @@ async fn upload(
             summary.files, summary.cleaned, summary.unchanged, archive_bytes
         ))
         .body(Body::from_stream(stream))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
-    response
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 fn create_archive(
