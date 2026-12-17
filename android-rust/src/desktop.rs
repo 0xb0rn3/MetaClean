@@ -571,8 +571,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     let Some(window) = weak_window.upgrade() else { return; };
                     let id = window.get_selected_media_id().to_string();
                     let Some(item) = selected_item(&items, &id) else { return; };
-                    let profile = loaded_profile.lock().ok().and_then(|saved| saved.clone())
-                        .unwrap_or_else(|| profile_from_controls(&window));
+                    let selected_name = window.get_selected_profile_name().to_string();
+                    let profile = if selected_name != "Custom" {
+                        crate::identity::load_profile(&selected_name).ok()
+                    } else {
+                        loaded_profile.lock().ok().and_then(|saved| saved.clone())
+                            .or_else(|| Some(profile_from_controls(&window)))
+                    };
+                    let Some(profile) = profile else {
+                        window.set_status_message("Selected saved profile could not be loaded; original left unchanged.".into());
+                        return;
+                    };
                     start_profile_replace(item, profile, weak_window.clone());
                 }
                 "identity-custom" => {
@@ -580,6 +589,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     let id = window.get_selected_media_id().to_string();
                     let Some(item) = selected_item(&items, &id) else { return; };
                     let profile = profile_from_controls(&window);
+                    window.set_selected_profile_name("Custom".into());
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
@@ -589,6 +599,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
                     let Some(item) = selected_item(&items, &id) else { return; };
                     let profile = IdentityProfile::generic_camera();
+                    if let Some(window) = weak_window.upgrade() {
+                        window.set_selected_profile_name("Custom".into());
+                        window.set_identity_profile_name(profile.name.clone().into());
+                    }
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
@@ -598,6 +612,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
                     let Some(item) = selected_item(&items, &id) else { return; };
                     let profile = IdentityProfile::pseudonymized(local_installation_salt());
+                    if let Some(window) = weak_window.upgrade() {
+                        window.set_selected_profile_name("Custom".into());
+                        window.set_identity_profile_name(profile.name.clone().into());
+                    }
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
@@ -607,6 +625,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
                     let Some(item) = selected_item(&items, &id) else { return; };
                     let profile = IdentityProfile::privacy_clean();
+                    if let Some(window) = weak_window.upgrade() {
+                        window.set_selected_profile_name("Custom".into());
+                        window.set_identity_profile_name(profile.name.clone().into());
+                    }
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
@@ -619,7 +641,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         Ok(path) => {
                             refresh_profile_names(&window);
                             let selected = path.file_stem().and_then(|value| value.to_str()).unwrap_or("Custom").replace('-', " ");
-                            window.set_selected_profile_name(selected.into());
+                            window.set_selected_profile_name(selected.clone().into());
+                            if let Ok(mut saved) = loaded_profile.lock() {
+                                *saved = Some(profile.clone());
+                            }
                             window.set_status_message(format!("Saved reusable metadata profile '{}'.", profile.name).into());
                         }
                         Err(error) => window.set_status_message(format!("Profile could not be saved: {error}").into()),
