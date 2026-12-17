@@ -163,16 +163,21 @@ fn inspect_pdf(input: &[u8]) -> Result<MetadataReport, InspectError> {
             report.text("PDF document information", key, &value);
         }
     }
-    let lower = String::from_utf8_lossy(input).to_ascii_lowercase();
-    if lower.contains("x:xmpmeta") || lower.contains("xpacket") || lower.contains("adobe:ns:meta") {
-        inspect_text_blob("PDF XMP metadata", input, &mut report);
+    let has_xmp = find_ascii(input, b"x:xmpmeta") || find_ascii(input, b"xpacket") || find_ascii(input, b"adobe:ns:meta");
+    if has_xmp {
+        if let Some(start) = input.windows(9).position(|window| window == b"x:xmpmeta") {
+            let start = input[..start].iter().rposition(|byte| *byte == b'<').unwrap_or(start);
+            let tail = &input[start..];
+            let end = tail.windows(12).position(|window| window == b"</x:xmpmeta>").map(|value| value + 12).unwrap_or(tail.len().min(8 * 1024 * 1024));
+            inspect_text_blob("PDF XMP metadata", &tail[..end], &mut report);
+        }
     }
-    if lower.contains("jumbf") || lower.contains("c2pa") {
+    if find_ascii(input, b"jumbf") || find_ascii(input, b"c2pa") {
         report.c2pa("PDF embedded metadata");
     }
     // Compressed/object streams can hide fields that this lightweight reader
     // does not decode, so the UI must not label this inspection as complete.
-    if lower.contains("/objstm") || lower.contains("/flatedecode") || lower.contains("/filter") {
+    if find_ascii(input, b"/ObjStm") || find_ascii(input, b"/FlateDecode") || find_ascii(input, b"/Filter") {
         report.inspection_complete = false;
     }
     Ok(report)
@@ -1004,4 +1009,59 @@ mod tests {
         let report = inspect(&jpeg).unwrap();
         assert!(!report.findings.iter().any(|f| !f.ai_evidence.is_empty()));
     }
+    #[test]
+    fn reads_pdf_info_fields_and_marks_compressed_streams_incomplete() {
+        let pdf = b"%PDF-1.7\n1 0 obj << /Title (A private title) /Author (Private Author) /CreationDate (D:20261217093000) /Filter /FlateDecode >> endobj\n%%EOF";
+        let report = inspect(pdf).unwrap();
+        assert!(report.findings.iter().any(|field| field.key == "Author" && field.value == "Private Author"));
+        assert!(report.findings.iter().any(|field| field.key == "Title" && field.value == "A private title"));
+        assert!(!report.inspection_complete);
+    }
+
+    #[test]
+    fn reads_tiff_camera_make_from_raw_ifd() {
+        let mut tiff = b"II*\0".to_vec();
+        tiff.extend_from_slice(&8u32.to_le_bytes());
+        tiff.extend_from_slice(&1u16.to_le_bytes());
+        tiff.extend_from_slice(&0x010Fu16.to_le_bytes());
+        tiff.extend_from_slice(&2u16.to_le_bytes());
+        tiff.extend_from_slice(&6u32.to_le_bytes());
+        tiff.extend_from_slice(&26u32.to_le_bytes());
+        tiff.extend_from_slice(&0u32.to_le_bytes());
+        tiff.extend_from_slice(b"Nikon\0");
+        let report = inspect(&tiff).unwrap();
+        assert!(report.findings.iter().any(|field| field.key == "Make" && field.value == "Nikon"));
+    }
+
+    #[test]
+    fn reads_id3_audio_tags() {
+        let mut mp3 = b"ID3\x03\0\0\0\0\0\x11".to_vec();
+        mp3.extend_from_slice(b"TIT2");
+        mp3.extend_from_slice(&7u32.to_be_bytes());
+        mp3.extend_from_slice(&[0, 0, 3]);
+        mp3.extend_from_slice(b"Song");
+        mp3.extend_from_slice(b"FRAME");
+        let report = inspect(&mp3).unwrap();
+        assert!(report.findings.iter().any(|field| field.key == "TIT2" && field.value == "Song"));
+    }
+
+    #[test]
+    fn reads_flac_vorbis_comments() {
+        let mut flac = b"fLaC".to_vec();
+        flac.extend_from_slice(&[0, 0, 0, 34]);
+        flac.extend(std::iter::repeat_n(0u8, 34));
+        let mut comment = Vec::new();
+        comment.extend_from_slice(&3u32.to_le_bytes());
+        comment.extend_from_slice(b"app");
+        comment.extend_from_slice(&1u32.to_le_bytes());
+        let value = b"ARTIST=User";
+        comment.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        comment.extend_from_slice(value);
+        flac.extend_from_slice(&[0x84, 0, 0, comment.len() as u8]);
+        flac.extend_from_slice(&comment);
+        flac.extend_from_slice(b"AUDIO");
+        let report = inspect(&flac).unwrap();
+        assert!(report.findings.iter().any(|field| field.key == "ARTIST" && field.value == "User"));
+    }
+
 }
