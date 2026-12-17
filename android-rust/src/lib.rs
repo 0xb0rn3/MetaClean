@@ -300,24 +300,50 @@ fn android_main(app: slint::android::AndroidApp) {
                 let scanned = items.lock().map(|items| items.clone()).unwrap_or_default();
                 let weak = weak_window.clone();
                 let app_for_duplicates = bridge_app.clone();
+                let workers = std::thread::available_parallelism()
+                    .map(usize::from)
+                    .unwrap_or(2)
+                    .clamp(1, 8)
+                    .min(scanned.len().max(1));
                 if let Some(window) = weak_window.upgrade() {
-                    window.set_status_message("Calculating exact duplicates with streaming SHA-256…".into());
+                    window.set_status_message(format!(
+                        "Hashing {} files with up to {} workers… originals remain untouched.",
+                        scanned.len(), workers
+                    ).into());
                 }
                 std::thread::spawn(move || {
-                    let groups = scanned.iter().filter_map(|item| {
-                        let file = android_bridge::open_media_file(&app_for_duplicates, &item.content_uri).ok()?;
-                        let digest = hash::sha256_reader(file).ok()?;
-                        Some(duplicates::HashedMedia {
-                            media_store_id: item.media_store_id.clone(),
-                            display_name: item.display_name.clone(),
-                            size_bytes: digest.bytes_read,
-                            sha256: hash::hex_digest(&digest.sha256),
-                        })
+                    use std::sync::atomic::{AtomicUsize, Ordering};
+                    let next_index = AtomicUsize::new(0);
+                    let hashed = Mutex::new(Vec::new());
+                    std::thread::scope(|scope| {
+                        for _ in 0..workers {
+                            let app = app_for_duplicates.clone();
+                            let next_index = &next_index;
+                            let hashed = &hashed;
+                            let scanned = &scanned;
+                            scope.spawn(move || {
+                                loop {
+                                    let index = next_index.fetch_add(1, Ordering::Relaxed);
+                                    let Some(item) = scanned.get(index) else { break; };
+                                    let Ok(file) = android_bridge::open_media_file(&app, &item.content_uri) else { continue; };
+                                    let Ok(digest) = hash::sha256_reader(file) else { continue; };
+                                    if let Ok(mut results) = hashed.lock() {
+                                        results.push(duplicates::HashedMedia {
+                                            media_store_id: item.media_store_id.clone(),
+                                            display_name: item.display_name.clone(),
+                                            size_bytes: digest.bytes_read,
+                                            sha256: hash::hex_digest(&digest.sha256),
+                                        });
+                                    }
+                                }
+                            });
+                        }
                     });
-                    let grouped = duplicates::exact_groups(groups);
+                    let hashed = hashed.into_inner().unwrap_or_default();
+                    let grouped = duplicates::exact_groups(hashed);
                     let reclaimable = grouped.iter().map(|group| group.reclaimable_bytes).sum::<u64>();
                     let summary = if grouped.is_empty() {
-                        format!("{} accessible files hashed. No exact duplicate groups found.", scanned.len())
+                        format!("{} accessible files hashed with {} workers. No exact duplicate groups found.", scanned.len(), workers)
                     } else {
                         format!(
                             "{} exact duplicate groups · {} potentially reclaimable. No files were deleted. Review each group before removing anything.",
@@ -327,7 +353,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(window) = weak.upgrade() {
                             window.set_inspection_summary(summary.into());
-                            window.set_status_message("Exact duplicate scan complete · originals untouched.".into());
+                            window.set_status_message(format!("Exact duplicate scan complete · {workers} workers · originals untouched.").into());
                         }
                     });
                 });
