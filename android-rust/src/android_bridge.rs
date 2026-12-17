@@ -189,7 +189,7 @@ pub fn post_notification(app: &AndroidApp, title: String, body: String) {
                 &builder,
                 jni::jni_str!("setAutoCancel"),
                 jni::jni_sig!("(Z)Landroid/app/Notification$Builder;"),
-                &[JValue::Bool(1)],
+                &[JValue::Bool(true)],
             )?;
             let notification = env.call_method(
                 &builder,

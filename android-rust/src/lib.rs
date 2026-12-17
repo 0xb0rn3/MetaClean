@@ -211,11 +211,14 @@ fn android_main(app: slint::android::AndroidApp) {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(window) = weak.upgrade() {
                             match result {
-                                Ok((report, sha256, bytes)) => {
+                                Ok((report, sha256, bytes, preview)) => {
                                     let summary = format_inspection_summary(&report, &sha256, bytes);
                                     let count = report.findings.len();
                                     let status = format!("Inspection complete · {count} metadata findings");
                                     window.set_inspection_summary(summary.into());
+                                    if let Some(thumbnail) = preview {
+                                        window.set_selected_preview(thumbnail.to_slint_image());
+                                    }
                                     window.set_status_message(status.into());
                                     window.set_can_delete_selected(false);
                                 }
