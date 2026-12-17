@@ -58,7 +58,7 @@ The native identity editor lets users choose how each supported identity field i
 - **Replace** it with a value the user enters.
 - **Pseudonymize** it with a stable, per-installation salt and per-file hash.
 
-Profiles cover camera make and model, software, creator/author, copyright, description and capture time. Built-in options include remove identity, generic camera and pseudonymous camera profiles. Custom profiles can be saved locally and reused.
+Profiles cover camera make/model, software, creator/author, copyright, description, capture time, owner name, camera body serial, lens make/model/serial and image-unique ID. Every field has its own Preserve, Remove, Replace or Pseudonymize policy. Built-in options include remove identity, generic camera and pseudonymous camera profiles. Custom profiles can be saved locally and reused.
 
 Custom Make/Model values are ordinary user-supplied file metadata, not cryptographic proof of a genuine capture device. MetaClean labels their source in the profile workflow; they do not validate the camera that actually took the image. Choose only the fields you want to change—the source file is not modified when creating a copy.
 
@@ -70,7 +70,7 @@ Custom identity writing currently targets JPEG, PNG and WebP still images. MP4/M
 - **Exact duplicates:** SHA-256 is streamed in bounded buffers and parallelized across available CPU threads. A hash match and size match are used; filenames are not proof.
 - **Cleaning:** supported containers are staged, re-opened and inspected before a separate copy is published. Replace mode rechecks the source and retains a `.metaclean.bak` recovery file before replacement.
 - **LAN transfer:** optional and off by default. Starting the host binds a private-network listener on an ephemeral port and generates a temporary bearer link. Uploads are size-limited, same-origin checked, processed by the Rust container engine and returned as a ZIP. Stop the host to revoke the link.
-- **Profiles:** reusable identity profiles and a local pseudonymization salt stay in the user's application configuration folder.
+- **Profiles:** reusable identity profiles and a local pseudonymization salt stay in the user's application configuration folder. Each field can independently be preserved, removed, replaced or pseudonymized. Custom fields currently include Make, Model, Software, Artist/Creator, Copyright, Description, capture time, owner name, camera body serial, lens make/model/serial and image-unique ID.
 
 Hashing is streaming and can process large libraries without loading every file into memory. The current format-specific rewrite parsers still stage an individual file in memory; the default rewrite limit is 512 MiB per file and can be adjusted up to 2 GiB with `METACLEAN_MAX_REWRITE_BYTES`. Large-media streaming rewrite support is a separate engineering milestone, so very large videos may be indexed and hashed but rejected for rewriting at the current limit.
 
