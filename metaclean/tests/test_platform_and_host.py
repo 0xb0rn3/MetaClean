@@ -58,7 +58,7 @@ class PlatformAndHostTests(unittest.TestCase):
             environ_overrides={"REMOTE_ADDR": "192.168.1.30"},
         )
         self.assertEqual(allowed.status_code, 200)
-        self.assertIn(b"Clean files using this host", allowed.data)
+        self.assertIn(b"Send files to this device.", allowed.data)
 
     def test_public_client_cannot_use_host_portal(self):
         with metaclean.HOSTING_LOCK:
