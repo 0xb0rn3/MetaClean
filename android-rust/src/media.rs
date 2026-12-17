@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub enum MediaKind {
     Photo,
     Video,
+    Audio,
     AnimatedImage,
     RawPhoto,
     Unknown,

@@ -8,10 +8,18 @@ pub mod hash;
 pub mod media;
 pub mod metadata;
 pub mod receipt;
+pub mod settings;
 pub mod processing;
+pub mod preview;
 pub mod identity;
+pub mod library;
+pub mod visual_duplicates;
 #[cfg(feature = "desktop")]
 pub mod desktop;
+#[cfg(feature = "desktop")]
+pub mod monitor;
+#[cfg(feature = "desktop")]
+pub mod notifications;
 #[cfg(feature = "lan")]
 pub mod lan;
 
@@ -49,17 +57,30 @@ fn android_main(app: slint::android::AndroidApp) {
         }
     };
 
+    let settings_path = bridge_app.internal_data_path()
+        .map(|path| path.join("MetaClean").join("settings.json"));
+    let settings: Arc<Mutex<settings::AppSettings>> = Arc::new(Mutex::new(
+        settings_path.as_ref()
+            .map(|path| settings::AppSettings::load_or_default(path))
+            .unwrap_or_default()
+    ));
     let items: Arc<Mutex<Vec<MediaItem>>> = Arc::new(Mutex::new(Vec::new()));
     let saved_profile: Arc<Mutex<Option<identity::IdentityProfile>>> = Arc::new(Mutex::new(None));
     #[cfg(feature = "lan")]
     let lan_host: Arc<Mutex<Option<lan::HostHandle>>> = Arc::new(Mutex::new(None));
     refresh_android_profile_names(&window);
     window.set_source_action_label("Grant gallery access".into());
+    if let Ok(saved_settings) = settings.lock() {
+        window.set_remove_content_credentials(saved_settings.remove_content_credentials);
+        window.set_notifications_enabled(saved_settings.notifications_enabled);
+    }
     window.set_lan_summary("Private LAN hosting is not enabled in this Android build yet. Use the desktop host for local-network processing.".into());
     let weak_window = window.as_weak();
     window.on_action({
         let items = Arc::clone(&items);
         let saved_profile = Arc::clone(&saved_profile);
+        let settings = Arc::clone(&settings);
+        let settings_path = settings_path.clone();
         #[cfg(feature = "lan")]
         let lan_host = Arc::clone(&lan_host);
         move |action| match action.as_str() {
@@ -152,6 +173,7 @@ fn android_main(app: slint::android::AndroidApp) {
                 window.set_status_message(format!("Inspecting {selected_name}…").into());
                 window.set_inspection_summary("Opening the selected MediaStore item and checking its embedded metadata…".into());
                 window.set_can_delete_selected(false);
+                window.set_can_clean_selected(false);
 
                 let selected_item = items.lock().ok()
                     .and_then(|saved| saved.iter().find(|item| item.media_store_id == selected_id).cloned());
@@ -160,6 +182,12 @@ fn android_main(app: slint::android::AndroidApp) {
                     window.set_inspection_summary("This item is no longer in the current gallery index. Scan again.".into());
                     return;
                 };
+                window.set_can_delete_selected(android_bridge::supports_delete_requests(&bridge_app));
+                let extension = selected_item.extension.as_deref().unwrap_or("").to_ascii_lowercase();
+                window.set_can_clean_selected(matches!(
+                    extension.as_str(),
+                    "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav"
+                ));
 
                 let app_for_inspection = bridge_app.clone();
                 let weak_for_inspection = weak_window.clone();
@@ -167,30 +195,156 @@ fn android_main(app: slint::android::AndroidApp) {
                     let result = android_bridge::open_media_file(&app_for_inspection, &selected_item.content_uri)
                         .map_err(|error| format!("Could not open selected media: {error}"))
                         .and_then(|file| {
+                            let preview_file = file.try_clone()
+                                .map_err(|error| format!("Could not open the preview stream: {error}"))?;
+                            let preview = crate::preview::from_file(preview_file).ok();
                             let digest_file = file.try_clone()
                                 .map_err(|error| format!("Could not create a read-only hash stream: {error}"))?;
                             let digest = hash::sha256_reader(digest_file)
                                 .map_err(|error| format!("Could not hash selected media: {error}"))?;
                             let report = metadata::inspect_file(&file)
                                 .map_err(|error| format!("Metadata inspection unavailable: {error}"))?;
-                            Ok((report, hash::hex_digest(&digest.sha256), digest.bytes_read))
+                            Ok((report, hash::hex_digest(&digest.sha256), digest.bytes_read, preview))
                         });
 
                     let weak = weak_for_inspection;
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(window) = weak.upgrade() {
                             match result {
-                                Ok((report, sha256, bytes)) => {
+                                Ok((report, sha256, bytes, preview)) => {
                                     let summary = format_inspection_summary(&report, &sha256, bytes);
                                     let count = report.findings.len();
                                     let status = format!("Inspection complete · {count} metadata findings");
                                     window.set_inspection_summary(summary.into());
+                                    if let Some(thumbnail) = preview {
+                                        let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                                            &thumbnail.rgba, thumbnail.width, thumbnail.height
+                                        );
+                                        window.set_selected_preview(slint::Image::from_rgba8(pixels));
+                                    }
                                     window.set_status_message(status.into());
                                     window.set_can_delete_selected(false);
                                 }
                                 Err(error) => {
                                     window.set_inspection_summary(error.clone().into());
                                     window.set_status_message(error.into());
+                                    window.set_can_delete_selected(false);
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+            "toggle-notifications" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                let enabled = window.get_notifications_enabled();
+                if let Ok(mut saved_settings) = settings.lock() {
+                    saved_settings.notifications_enabled = enabled;
+                    if let Some(path) = settings_path.as_ref() {
+                        if let Err(error) = saved_settings.save(path) {
+                            window.set_status_message(format!("Could not save notification preference: {error}").into());
+                            return;
+                        }
+                    }
+                }
+                if enabled {
+                    android_bridge::request_notification_permission(bridge_app.clone());
+                    window.set_status_message("Android completion notifications enabled. Allow the Android permission prompt to receive them.".into());
+                } else {
+                    window.set_status_message("Android completion notifications disabled.".into());
+                }
+            }
+            "toggle-c2pa-removal" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                let enabled = window.get_remove_content_credentials();
+                if let Ok(mut saved_settings) = settings.lock() {
+                    saved_settings.remove_content_credentials = enabled;
+                    if let Some(path) = settings_path.as_ref() {
+                        if let Err(error) = saved_settings.save(path) {
+                            window.set_status_message(format!("Could not save the local privacy setting: {error}").into());
+                            return;
+                        }
+                    }
+                }
+                window.set_status_message(if enabled {
+                    "Content Credentials will be removed from supported outputs. Provenance will be lost.".into()
+                } else {
+                    "Content Credentials will be preserved.".into()
+                });
+            }
+            "clean-copy" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                if !window.get_can_clean_selected() {
+                    window.set_status_message("This format is currently inspection-only. The source was not changed.".into());
+                    return;
+                }
+                let selected_id = window.get_selected_media_id().to_string();
+                let Some(item) = items.lock().ok().and_then(|saved| saved.iter().find(|item| item.media_store_id == selected_id).cloned()) else {
+                    window.set_status_message("The selected gallery item is no longer available. Scan again.".into());
+                    return;
+                };
+                let remove_c2pa = window.get_remove_content_credentials();
+                 if let Ok(mut saved_settings) = settings.lock() {
+                     saved_settings.remove_content_credentials = remove_c2pa;
+                     if let Some(path) = settings_path.as_ref() {
+                         if let Err(error) = saved_settings.save(path) {
+                             window.set_status_message(format!("Could not save the local privacy setting: {error}").into());
+                             return;
+                         }
+                     }
+                 }
+                window.set_status_message("Preparing a verified cleaned copy. The source is read-only…".into());
+                let app = bridge_app.clone();
+                let items_after = Arc::clone(&items);
+                let settings_for_clean = Arc::clone(&settings);
+                let weak = weak_window.clone();
+                std::thread::spawn(move || {
+                    let result = android_bridge::export_clean_copy(
+                        &app,
+                        &item.content_uri,
+                        &item.display_name,
+                        remove_c2pa,
+                    );
+                    let notifications_enabled = settings_for_clean.lock()
+                        .map(|value| value.notifications_enabled).unwrap_or(false);
+                    if notifications_enabled {
+                        if let Ok((_, removed, bytes)) = result.as_ref() {
+                            android_bridge::post_notification(
+                                &app,
+                                "MetaClean · verified copy created".into(),
+                                format!("{} bytes · {} metadata segments removed. Original unchanged.", bytes, removed),
+                            );
+                        }
+                    }
+                    let refreshed = if result.is_ok() {
+                        android_bridge::scan_gallery(&app).ok()
+                    } else { None };
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(window) = weak.upgrade() {
+                            match result {
+                                Ok((uri, removed, bytes)) => {
+                                    if let Some(scanned) = refreshed {
+                                        let photos = scanned.iter().filter(|entry| is_photo(entry.kind)).count();
+                                        let videos = scanned.iter().filter(|entry| entry.kind == MediaKind::Video).count();
+                                        let tab = window.get_active_tab().to_string();
+                                        let rows = rows_for(&scanned, &tab);
+                                        if let Ok(mut saved) = items_after.lock() { *saved = scanned; }
+                                        window.set_photo_count(photos.to_string().into());
+                                        window.set_video_count(videos.to_string().into());
+                                        window.set_media_items(slint::ModelRc::from(rows.as_slice()));
+                                    }
+                                    let previous = window.get_clean_count().parse::<u64>().unwrap_or(0);
+                                    window.set_clean_count(previous.saturating_add(1).to_string().into());
+                                    window.set_inspection_summary(format!(
+                                        "Verified cleaned copy published: {uri}\n{} bytes · {} metadata segments removed. Original unchanged.",
+                                        format_bytes(bytes), removed
+                                    ).into());
+                                    window.set_status_message("Verified gallery copy created. The original was not modified.".into());
+                                    window.set_can_delete_selected(false);
+                                }
+                                Err(error) => {
+                                    window.set_inspection_summary(error.clone().into());
+                                    window.set_status_message(format!("Clean copy was not published: {error}").into());
                                     window.set_can_delete_selected(false);
                                 }
                             }
@@ -291,9 +445,23 @@ fn android_main(app: slint::android::AndroidApp) {
                 export_android_identity_copy(bridge_app.clone(), item, profile, weak_window.clone());
             }
             "delete-confirmed" => {
-                if let Some(window) = weak_window.upgrade() {
-                    window.set_status_message("Deletion is locked until a cleaned output is verified and recorded.".into());
+                let Some(window) = weak_window.upgrade() else { return; };
+                if !android_bridge::supports_delete_requests(&bridge_app) {
                     window.set_can_delete_selected(false);
+                    window.set_status_message("Android cannot provide scoped delete approval on this version. Original remains untouched.".into());
+                    return;
+                }
+                let selected_id = window.get_selected_media_id().to_string();
+                let Some(item) = items.lock().ok()
+                    .and_then(|saved| saved.iter().find(|entry| entry.media_store_id == selected_id).cloned()) else {
+                    window.set_can_delete_selected(false);
+                    window.set_status_message("Selected gallery item is no longer available. Scan again.".into());
+                    return;
+                };
+                window.set_can_delete_selected(false);
+                match android_bridge::request_delete_media(&bridge_app, &item.content_uri) {
+                    Ok(()) => window.set_status_message("Android's system delete confirmation is open. The item is deleted only if you approve it; scan again afterward to refresh the gallery.".into()),
+                    Err(error) => window.set_status_message(format!("Delete confirmation could not be opened: {error}. Original remains untouched.").into()),
                 }
             }
             "Activity" => {
@@ -551,6 +719,7 @@ fn rows_for(items: &[MediaItem], tab: &str) -> Vec<MediaRow> {
     items.iter()
         .filter(|item| match tab {
             "Videos" => item.kind == MediaKind::Video,
+            "Audio" => item.kind == MediaKind::Audio,
             _ => is_photo(item.kind),
         })
         .take(100)
@@ -558,6 +727,7 @@ fn rows_for(items: &[MediaItem], tab: &str) -> Vec<MediaRow> {
             let kind = match item.kind {
                 MediaKind::Photo => "Photo",
                 MediaKind::Video => "Video",
+                MediaKind::Audio => "Audio",
                 MediaKind::AnimatedImage => "Animated image",
                 MediaKind::RawPhoto => "RAW photo",
                 MediaKind::Unknown => "Unsupported",

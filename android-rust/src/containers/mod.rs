@@ -1,4 +1,6 @@
 pub mod jpeg;
+pub mod audio;
+pub mod ooxml;
 pub mod mp4;
 pub mod png;
 pub mod webp;
@@ -6,7 +8,7 @@ pub mod webp;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ContainerKind { Jpeg, Png, WebP, IsoBmff }
+pub enum ContainerKind { Jpeg, Png, WebP, IsoBmff, Audio, Ooxml }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CleanResult {
@@ -28,6 +30,17 @@ pub enum ContainerError {
 }
 
 pub fn clean_metadata(input: &[u8], remove_content_credentials: bool) -> Result<(Vec<u8>, CleanResult), ContainerError> {
+    if input.starts_with(b"ID3") || input.starts_with(b"fLaC") ||
+        (input.len() >= 2 && input[0] == 0xFF && input[1] & 0xE0 == 0xE0) ||
+        (input.len() >= 12 && &input[..4] == b"RIFF" && &input[8..12] == b"WAVE")
+    {
+        let (output, removed) = audio::strip(input)?;
+        return finish(output, ContainerKind::Audio, removed);
+    }
+    if input.starts_with(b"PK\x03\x04") {
+        let (output, removed) = ooxml::strip(input)?;
+        return finish(output, ContainerKind::Ooxml, removed);
+    }
     if input.starts_with(&[0xFF, 0xD8]) {
         let (output, removed) = jpeg::strip(input, remove_content_credentials)?;
         return finish(output, ContainerKind::Jpeg, removed);

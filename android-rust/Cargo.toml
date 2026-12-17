@@ -17,8 +17,8 @@ required-features = ["desktop"]
 
 [features]
 default = []
-lan = ["dep:axum", "dep:tokio", "dep:async-stream", "dep:bytes", "dep:futures-core", "dep:if-addrs", "dep:tempfile", "dep:zip"]
-desktop = ["dep:walkdir", "dep:rayon", "dep:rfd", "lan"]
+lan = ["dep:axum", "dep:tokio", "dep:async-stream", "dep:bytes", "dep:futures-core", "dep:if-addrs", "dep:tempfile"]
+desktop = ["dep:walkdir", "dep:rayon", "dep:rfd", "dep:notify-rust", "lan"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -27,6 +27,9 @@ sha2 = "0.10"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 thiserror = "2"
 memmap2 = "0.9"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+roxmltree = "0.20"
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
 i-slint-core = { version = "=1.19.1", features = ["image-decoders", "svg"] }
@@ -41,9 +44,9 @@ async-stream = { version = "0.3", optional = true }
 bytes = { version = "1", optional = true }
 if-addrs = { version = "0.13", optional = true }
 tempfile = { version = "3", optional = true }
-zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = { version = "=4.12.0", optional = true }
 slint = { version = "1.19.1", default-features = false, features = ["backend-winit"] }
 walkdir = { version = "2.5", optional = true }
 rayon = { version = "1.10", optional = true }
@@ -54,9 +57,9 @@ async-stream = { version = "0.3", optional = true }
 bytes = { version = "1", optional = true }
 if-addrs = { version = "0.13", optional = true }
 tempfile = { version = "3", optional = true }
-zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+notify-rust = { version = "=4.12.0", optional = true }
 slint = { version = "1.19.1", default-features = false, features = ["backend-winit"] }
 walkdir = { version = "2.5", optional = true }
 rayon = { version = "1.10", optional = true }
@@ -67,7 +70,6 @@ async-stream = { version = "0.3", optional = true }
 bytes = { version = "1", optional = true }
 if-addrs = { version = "0.13", optional = true }
 tempfile = { version = "3", optional = true }
-zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 
 [build-dependencies]
 slint-build = { version = "1.19.1", features = ["renderer-software"] }

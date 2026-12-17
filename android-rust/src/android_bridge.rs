@@ -19,22 +19,25 @@ use crate::identity::IdentityProfile;
 
 const PERMISSION_GRANTED: i32 = 0;
 const REQUEST_MEDIA_PERMISSION_CODE: i32 = 4403;
+const REQUEST_DELETE_MEDIA_CODE: i32 = 4404;
+const REQUEST_NOTIFICATION_PERMISSION_CODE: i32 = 4405;
 const MAX_GALLERY_ITEMS: usize = 50_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GalleryAccess {
     pub images: bool,
     pub videos: bool,
+    pub audio: bool,
     pub selected_media: bool,
 }
 
 impl GalleryAccess {
     pub fn can_read_any(&self) -> bool {
-        self.images || self.videos || self.selected_media
+        self.images || self.videos || self.audio || self.selected_media
     }
 
     pub fn is_full(&self) -> bool {
-        self.images && self.videos
+        self.images && self.videos && self.audio
     }
 }
 
@@ -49,12 +52,14 @@ pub fn request_gallery_permissions(app: AndroidApp) {
                 &[
                     "android.permission.READ_MEDIA_IMAGES",
                     "android.permission.READ_MEDIA_VIDEO",
+                    "android.permission.READ_MEDIA_AUDIO",
                     "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
                 ]
             } else if sdk >= 33 {
                 &[
                     "android.permission.READ_MEDIA_IMAGES",
                     "android.permission.READ_MEDIA_VIDEO",
+                    "android.permission.READ_MEDIA_AUDIO",
                 ]
             } else {
                 &["android.permission.READ_EXTERNAL_STORAGE"]
@@ -62,19 +67,18 @@ pub fn request_gallery_permissions(app: AndroidApp) {
 
             let array = env.new_object_array(
                 permissions.len() as i32,
-                "java/lang/String",
+                jni::jni_str!("java/lang/String"),
                 JObject::null(),
             )?;
 
             for (index, permission) in permissions.iter().enumerate() {
                 let value = env.new_string(permission)?;
-                env.set_object_array_element(&array, index as i32, &value)?;
+                env.set_object_array_element(&array, index, &value)?;
             }
 
             env.call_method(
                 activity,
-                "requestPermissions",
-                "([Ljava/lang/String;I)V",
+                jni::jni_str!("requestPermissions"), jni::jni_sig!("([Ljava/lang/String;I)V"),
                 &[
                     JValue::Object(&array),
                     JValue::Int(REQUEST_MEDIA_PERMISSION_CODE),
@@ -85,6 +89,127 @@ pub fn request_gallery_permissions(app: AndroidApp) {
 
         if let Err(error) = result {
             eprintln!("MetaClean could not open the Android media permission prompt: {error}");
+        }
+    }));
+}
+
+/// Request Android 13+ notification permission after the user explicitly enables
+/// completion notifications in MetaClean settings.
+pub fn request_notification_permission(app: AndroidApp) {
+    let task_app = app.clone();
+    app.run_on_java_main_thread(Box::new(move || {
+        let result = with_activity(&task_app, |env, activity| {
+            let sdk = sdk_version(env)?;
+            if sdk < 33 || has_permission(env, activity, "android.permission.POST_NOTIFICATIONS")? {
+                return Ok(());
+            }
+            let array = env.new_object_array(1, jni::jni_str!("java/lang/String"), JObject::null())?;
+            let permission = env.new_string("android.permission.POST_NOTIFICATIONS")?;
+            env.set_object_array_element(&array, 0, &permission)?;
+            env.call_method(
+                activity,
+                jni::jni_str!("requestPermissions"),
+                jni::jni_sig!("([Ljava/lang/String;I)V"),
+                &[
+                    JValue::Object(&array),
+                    JValue::Int(REQUEST_NOTIFICATION_PERMISSION_CODE),
+                ],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = result {
+            eprintln!("MetaClean could not open Android notification permission prompt: {error}");
+        }
+    }));
+}
+
+/// Queue a native Android notification on the Java main thread. Android 13+
+/// notifications are sent only after POST_NOTIFICATIONS has been granted.
+pub fn post_notification(app: &AndroidApp, title: String, body: String) {
+    let task_app = app.clone();
+    app.run_on_java_main_thread(Box::new(move || {
+        let result = with_activity(&task_app, |env, activity| {
+            let sdk = sdk_version(env)?;
+            if sdk >= 33 && !has_permission(env, activity, "android.permission.POST_NOTIFICATIONS")? {
+                return Ok(false);
+            }
+
+            let service_name = env.new_string("notification")?;
+            let manager = env.call_method(
+                activity,
+                jni::jni_str!("getSystemService"),
+                jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                &[JValue::Object(&service_name)],
+            )?.l()?;
+            let channel_id = env.new_string("metaclean-operations")?;
+            if sdk >= 26 {
+                let channel_name = env.new_string("MetaClean operations")?;
+                let channel = env.new_object(
+                    jni::jni_str!("android/app/NotificationChannel"),
+                    jni::jni_sig!("(Ljava/lang/String;Ljava/lang/CharSequence;I)V"),
+                    &[
+                        JValue::Object(&channel_id),
+                        JValue::Object(&channel_name),
+                        JValue::Int(3),
+                    ],
+                )?;
+                env.call_method(
+                    &manager,
+                    jni::jni_str!("createNotificationChannel"),
+                    jni::jni_sig!("(Landroid/app/NotificationChannel;)V"),
+                    &[JValue::Object(&channel)],
+                )?;
+            }
+            let builder = env.new_object(
+                jni::jni_str!("android/app/Notification$Builder"),
+                jni::jni_sig!("(Landroid/content/Context;Ljava/lang/String;)V"),
+                &[JValue::Object(activity), JValue::Object(&channel_id)],
+            )?;
+            let title_string = env.new_string(&title)?;
+            let body_string = env.new_string(&body)?;
+            env.call_method(
+                &builder,
+                jni::jni_str!("setContentTitle"),
+                jni::jni_sig!("(Ljava/lang/CharSequence;)Landroid/app/Notification$Builder;"),
+                &[JValue::Object(&title_string)],
+            )?;
+            env.call_method(
+                &builder,
+                jni::jni_str!("setContentText"),
+                jni::jni_sig!("(Ljava/lang/CharSequence;)Landroid/app/Notification$Builder;"),
+                &[JValue::Object(&body_string)],
+            )?;
+            env.call_method(
+                &builder,
+                jni::jni_str!("setSmallIcon"),
+                jni::jni_sig!("(I)Landroid/app/Notification$Builder;"),
+                &[JValue::Int(17301659)], // android.R.drawable.ic_dialog_info
+            )?;
+            env.call_method(
+                &builder,
+                jni::jni_str!("setAutoCancel"),
+                jni::jni_sig!("(Z)Landroid/app/Notification$Builder;"),
+                &[JValue::Bool(true)],
+            )?;
+            let notification = env.call_method(
+                &builder,
+                jni::jni_str!("build"),
+                jni::jni_sig!("()Landroid/app/Notification;"),
+                &[],
+            )?.l()?;
+            let tag = env.new_string("metaclean")?;
+            env.call_method(
+                &manager,
+                jni::jni_str!("notify"),
+                jni::jni_sig!("(Ljava/lang/String;ILandroid/app/Notification;)V"),
+                &[JValue::Object(&tag), JValue::Int(1), JValue::Object(&notification)],
+            )?;
+            Ok(true)
+        });
+        match result {
+            Ok(true) => {}
+            Ok(false) => eprintln!("MetaClean notification skipped because notification permission is not granted."),
+            Err(error) => eprintln!("MetaClean Android notification failed: {error}"),
         }
     }));
 }
@@ -104,39 +229,36 @@ pub fn gallery_access(app: &AndroidApp) -> Result<GalleryAccess, String> {
 pub fn open_media_file(app: &AndroidApp, content_uri: &str) -> Result<File, String> {
     let is_image = content_uri.starts_with("content://media/external/images/media/");
     let is_video = content_uri.starts_with("content://media/external/video/media/");
-    if !is_image && !is_video {
-        return Err("Only scanned MediaStore image/video items can be opened.".to_string());
+    let is_audio = content_uri.starts_with("content://media/external/audio/media/");
+    if !is_image && !is_video && !is_audio {
+        return Err("Only scanned MediaStore image/video/audio items can be opened.".to_string());
     }
 
     with_activity(app, |env, activity| {
         let resolver = env.call_method(
             activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
+            jni::jni_str!("getContentResolver"), jni::jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
         let uri_string = env.new_string(content_uri)?;
         let uri = env.call_static_method(
-            "android/net/Uri",
-            "parse",
-            "(Ljava/lang/String;)Landroid/net/Uri;",
+            jni::jni_str!("android/net/Uri"), jni::jni_str!("parse"), jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
             &[JValue::Object(&uri_string)],
         )?.l()?;
         let mode = env.new_string("r")?;
         let descriptor = env.call_method(
             &resolver,
-            "openFileDescriptor",
-            "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
+            jni::jni_str!("openFileDescriptor"), jni::jni_sig!("(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;"),
             &[JValue::Object(&uri), JValue::Object(&mode)],
         )?.l()?;
 
         if descriptor.is_null() {
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android JNI returned a null reference"));
         }
 
-        let raw_fd = env.call_method(&descriptor, "detachFd", "()I", &[])?.i()?;
+        let raw_fd = env.call_method(&descriptor, jni::jni_str!("detachFd"), jni::jni_sig!("()I"), &[])?.i()?;
         if raw_fd < 0 {
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android JNI returned a null reference"));
         }
 
         // SAFETY: ParcelFileDescriptor.detachFd() transfers ownership of this
@@ -155,8 +277,7 @@ fn values_put_string(
     let value = env.new_string(value)?;
     env.call_method(
         values,
-        "put",
-        "(Ljava/lang/String;Ljava/lang/String;)V",
+        jni::jni_str!("put"), jni::jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
         &[JValue::Object(&key), JValue::Object(&value)],
     )?;
     Ok(())
@@ -170,15 +291,12 @@ fn values_put_int(
 ) -> jni::errors::Result<()> {
     let key = env.new_string(key)?;
     let value = env.call_static_method(
-        "java/lang/Integer",
-        "valueOf",
-        "(I)Ljava/lang/Integer;",
+        jni::jni_str!("java/lang/Integer"), jni::jni_str!("valueOf"), jni::jni_sig!("(I)Ljava/lang/Integer;"),
         &[JValue::Int(value)],
     )?.l()?;
     env.call_method(
         values,
-        "put",
-        "(Ljava/lang/String;Ljava/lang/Integer;)V",
+        jni::jni_str!("put"), jni::jni_sig!("(Ljava/lang/String;Ljava/lang/Integer;)V"),
         &[JValue::Object(&key), JValue::Object(&value)],
     )?;
     Ok(())
@@ -187,8 +305,10 @@ fn values_put_int(
 /// Insert a new, private pending MediaStore image item and transfer its writable
 /// descriptor to Rust. Android 10+ owns publication via IS_PENDING; the original
 /// gallery item is never opened for writing.
-fn insert_pending_image(
+fn insert_pending_media(
     app: &AndroidApp,
+    collection_uri: &str,
+    relative_path: &str,
     display_name: &str,
     mime_type: &str,
 ) -> Result<(String, i32), String> {
@@ -200,92 +320,89 @@ fn insert_pending_image(
     with_activity(app, |env, activity| {
         let resolver = env.call_method(
             activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
+            jni::jni_str!("getContentResolver"), jni::jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
-        let collection_string = env.new_string("content://media/external/images/media")?;
+        let collection_string = env.new_string(collection_uri)?;
         let collection = env.call_static_method(
-            "android/net/Uri",
-            "parse",
-            "(Ljava/lang/String;)Landroid/net/Uri;",
+            jni::jni_str!("android/net/Uri"), jni::jni_str!("parse"), jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
             &[JValue::Object(&collection_string)],
         )?.l()?;
-        let values = env.new_object("android/content/ContentValues", "()V", &[])?;
+        let values = env.new_object(jni::jni_str!("android/content/ContentValues"), jni::jni_sig!("()V"), &[])?;
         values_put_string(env, &values, "display_name", display_name)?;
         values_put_string(env, &values, "mime_type", mime_type)?;
-        values_put_string(env, &values, "relative_path", "Pictures/MetaClean")?;
+        values_put_string(env, &values, "relative_path", relative_path)?;
         values_put_int(env, &values, "is_pending", 1)?;
         let uri = env.call_method(
             &resolver,
-            "insert",
-            "(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;",
+            jni::jni_str!("insert"), jni::jni_sig!("(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;"),
             &[JValue::Object(&collection), JValue::Object(&values)],
         )?.l()?;
         if uri.is_null() {
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android JNI returned a null reference"));
         }
-        let uri_text_object = env.call_method(&uri, "toString", "()Ljava/lang/String;", &[])?.l()?;
-        let uri_text = env.get_string(&JString::from(uri_text_object))?.to_string_lossy().into_owned();
+        let uri_text_object = env.call_method(&uri, jni::jni_str!("toString"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        let uri_text = env.as_cast::<JString>(&uri_text_object)?.to_string();
         let mode = env.new_string("w")?;
         let descriptor = env.call_method(
             &resolver,
-            "openFileDescriptor",
-            "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
+            jni::jni_str!("openFileDescriptor"), jni::jni_sig!("(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;"),
             &[JValue::Object(&uri), JValue::Object(&mode)],
         )?.l()?;
         if descriptor.is_null() {
             let _ = env.call_method(
                 &resolver,
-                "delete",
-                "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+                jni::jni_str!("delete"), jni::jni_sig!("(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I"),
                 &[
                     JValue::Object(&uri),
                     JValue::Object(&JObject::null()),
                     JValue::Object(&JObject::null()),
                 ],
             );
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android JNI returned a null reference"));
         }
-        let raw_fd = env.call_method(&descriptor, "detachFd", "()I", &[])?.i()?;
+        let raw_fd = env.call_method(&descriptor, jni::jni_str!("detachFd"), jni::jni_sig!("()I"), &[])?.i()?;
         if raw_fd < 0 {
             let _ = env.call_method(
                 &resolver,
-                "delete",
-                "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+                jni::jni_str!("delete"), jni::jni_sig!("(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I"),
                 &[
                     JValue::Object(&uri),
                     JValue::Object(&JObject::null()),
                     JValue::Object(&JObject::null()),
                 ],
             );
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android JNI returned a null reference"));
         }
         Ok((uri_text, raw_fd))
     }).map_err(|error| error.to_string())
+}
+
+fn insert_pending_image(app: &AndroidApp, display_name: &str, mime_type: &str) -> Result<(String, i32), String> {
+    insert_pending_media(app, "content://media/external/images/media", "Pictures/MetaClean", display_name, mime_type)
+}
+
+fn insert_pending_video(app: &AndroidApp, display_name: &str, mime_type: &str) -> Result<(String, i32), String> {
+    insert_pending_media(app, "content://media/external/video/media", "Movies/MetaClean", display_name, mime_type)
 }
 
 fn set_image_pending(app: &AndroidApp, uri_text: &str, pending: bool) -> Result<(), String> {
     with_activity(app, |env, activity| {
         let resolver = env.call_method(
             activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
+            jni::jni_str!("getContentResolver"), jni::jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
         let uri_string = env.new_string(uri_text)?;
         let uri = env.call_static_method(
-            "android/net/Uri",
-            "parse",
-            "(Ljava/lang/String;)Landroid/net/Uri;",
+            jni::jni_str!("android/net/Uri"), jni::jni_str!("parse"), jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
             &[JValue::Object(&uri_string)],
         )?.l()?;
-        let values = env.new_object("android/content/ContentValues", "()V", &[])?;
+        let values = env.new_object(jni::jni_str!("android/content/ContentValues"), jni::jni_sig!("()V"), &[])?;
         values_put_int(env, &values, "is_pending", if pending { 1 } else { 0 })?;
         let updated = env.call_method(
             &resolver,
-            "update",
-            "(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I",
+            jni::jni_str!("update"), jni::jni_sig!("(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I"),
             &[
                 JValue::Object(&uri),
                 JValue::Object(&values),
@@ -294,7 +411,7 @@ fn set_image_pending(app: &AndroidApp, uri_text: &str, pending: bool) -> Result<
             ],
         )?.i()?;
         if updated == 0 {
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android JNI returned a null reference"));
         }
         Ok(())
     }).map_err(|error| error.to_string())
@@ -304,21 +421,17 @@ fn delete_media_item(app: &AndroidApp, uri_text: &str) {
     let _ = with_activity(app, |env, activity| {
         let resolver = env.call_method(
             activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
+            jni::jni_str!("getContentResolver"), jni::jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
         let uri_string = env.new_string(uri_text)?;
         let uri = env.call_static_method(
-            "android/net/Uri",
-            "parse",
-            "(Ljava/lang/String;)Landroid/net/Uri;",
+            jni::jni_str!("android/net/Uri"), jni::jni_str!("parse"), jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
             &[JValue::Object(&uri_string)],
         )?.l()?;
         env.call_method(
             &resolver,
-            "delete",
-            "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+            jni::jni_str!("delete"), jni::jni_sig!("(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I"),
             &[
                 JValue::Object(&uri),
                 JValue::Object(&JObject::null()),
@@ -416,6 +529,187 @@ pub fn export_identity_copy(
     Ok(destination_uri)
 }
 
+/// Create a verified, non-destructive cleaned copy for a scanned MediaStore
+/// image/video. The original URI is opened read-only and is never updated or deleted.
+pub fn export_clean_copy(
+    app: &AndroidApp,
+    content_uri: &str,
+    original_name: &str,
+    remove_content_credentials: bool,
+) -> Result<(String, usize, u64), String> {
+    let is_image = content_uri.starts_with("content://media/external/images/media/");
+    let is_video = content_uri.starts_with("content://media/external/video/media/");
+    let is_audio = content_uri.starts_with("content://media/external/audio/media/");
+    if !is_image && !is_video && !is_audio {
+        return Err("Only scanned gallery images, videos and audio can be exported by this cleaner.".into());
+    }
+    let extension = Path::new(original_name).extension().and_then(|value| value.to_str())
+        .unwrap_or("").to_ascii_lowercase();
+    let (mime_type, relative_path) = match (is_image, extension.as_str()) {
+        (true, "jpg" | "jpeg") => ("image/jpeg", "Pictures/MetaClean"),
+        (true, "png") => ("image/png", "Pictures/MetaClean"),
+        (true, "webp") => ("image/webp", "Pictures/MetaClean"),
+        (false, "mp4" | "m4v") => ("video/mp4", "Movies/MetaClean"),
+        (false, "mov") => ("video/quicktime", "Movies/MetaClean"),
+        (false, "mp3") if is_audio => ("audio/mpeg", "Music/MetaClean"),
+        (false, "flac") if is_audio => ("audio/flac", "Music/MetaClean"),
+        (false, "wav") if is_audio => ("audio/wav", "Music/MetaClean"),
+        _ => return Err("This container is indexed but does not yet have a verified Rust writer. The source was not changed.".into()),
+    };
+
+    let source = open_media_file(app, content_uri)?;
+    let source_size = source.metadata().map_err(|error| error.to_string())?.len();
+    let limit = crate::processing::max_rewrite_bytes();
+    if source_size == 0 || source_size > limit || source_size > isize::MAX as u64 {
+        return Err(format!("Media is empty or exceeds the per-file rewrite limit ({} bytes).", limit));
+    }
+    let before = crate::hash::sha256_reader(source.try_clone().map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    // SAFETY: read-only mapping; source remains open for the lifetime of this mapping.
+    let mapped = unsafe { MmapOptions::new().map(&source).map_err(|error| error.to_string())? };
+    let options = crate::clean::CleanOptions {
+        remove_content_credentials,
+        mode: crate::clean::ReplaceMode::SeparateCopy,
+        delete_original_after_copy: false,
+    };
+    let (output, removed) = match crate::clean::stage_bytes(&mapped, &options) {
+        Ok((bytes, result)) => (bytes, result.removed_segments),
+        Err(crate::clean::CleanError::Container(crate::containers::ContainerError::NothingToClean)) => (mapped.to_vec(), 0),
+        Err(error) => return Err(format!("No safe cleaned copy was produced: {error}")),
+    };
+    drop(mapped);
+    let after = crate::hash::sha256_reader(source.try_clone().map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    if before.sha256 != after.sha256 || before.bytes_read != after.bytes_read {
+        return Err("The source changed during inspection. No output was published.".into());
+    }
+    match crate::containers::clean_metadata(&output, remove_content_credentials) {
+        Err(crate::containers::ContainerError::NothingToClean) => {}
+        Ok(_) => return Err("Residual removable metadata remains after the clean pass. No output was published.".into()),
+        Err(crate::containers::ContainerError::Unsupported) => return Err("The staged output is no longer a recognized safe container.".into()),
+        Err(error) => return Err(format!("The staged output did not pass the container verifier: {error}")),
+    }
+    let expected = crate::hash::sha256_reader(std::io::Cursor::new(&output))
+        .map_err(|error| error.to_string())?;
+    let base = exported_name(original_name);
+    let destination_name = format!("cleaned-{}", base);
+    let (destination_uri, raw_fd) = if is_image {
+        insert_pending_media(app, "content://media/external/images/media", relative_path, &destination_name, mime_type)?
+    } else if is_video {
+        insert_pending_video(app, &destination_name, mime_type)?
+    } else {
+        insert_pending_media(app, "content://media/external/audio/media", relative_path, &destination_name, mime_type)?
+    };
+    let write_result = (|| -> Result<(), String> {
+        // SAFETY: MediaStore transferred ownership of this pending item's writable descriptor.
+        let mut destination = unsafe { File::from_raw_fd(raw_fd) };
+        destination.write_all(&output).map_err(|error| error.to_string())?;
+        destination.sync_all().map_err(|error| error.to_string())?;
+        Ok(())
+    })();
+    if let Err(error) = write_result {
+        delete_media_item(app, &destination_uri);
+        return Err(format!("Could not write the verified copy: {error}. The original was not changed."));
+    }
+
+    let verification = (|| -> Result<(), String> {
+        let read_back = open_media_file(app, &destination_uri)?;
+        let digest = crate::hash::sha256_reader(read_back.try_clone().map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
+        if digest.sha256 != expected.sha256 || digest.bytes_read != expected.bytes_read {
+            return Err("The gallery copy did not match its staged SHA-256 digest.".into());
+        }
+        crate::metadata::inspect_file(&read_back)
+            .map_err(|error| format!("Could not re-inspect the saved copy: {error}"))?;
+        Ok(())
+    })();
+    if let Err(error) = verification {
+        delete_media_item(app, &destination_uri);
+        return Err(format!("The output failed verification: {error}. The original was not changed."));
+    }
+    if let Err(error) = set_image_pending(app, &destination_uri, false) {
+        delete_media_item(app, &destination_uri);
+        return Err(format!("Could not publish the verified gallery copy: {error}. The original was not changed."));
+    }
+    Ok((destination_uri, removed, output.len() as u64))
+}
+
+/// Whether this Android release exposes the scoped MediaStore delete-consent API.
+pub fn supports_delete_requests(app: &AndroidApp) -> bool {
+    with_activity(app, |env, _activity| sdk_version(env).map(|sdk| sdk >= 30))
+        .unwrap_or(false)
+}
+
+/// Ask Android to display its system confirmation UI for deleting one selected
+/// gallery item. MetaClean never directly removes the original MediaStore row.
+pub fn request_delete_media(app: &AndroidApp, content_uri: &str) -> Result<(), String> {
+    let allowed = content_uri.starts_with("content://media/external/images/media/")
+        || content_uri.starts_with("content://media/external/video/media/")
+        || content_uri.starts_with("content://media/external/audio/media/");
+    if !allowed {
+        return Err("Only a currently indexed MediaStore item can be selected for deletion.".into());
+    }
+    let sdk = with_activity(app, |env, _activity| sdk_version(env))
+        .map_err(|error| error.to_string())?;
+    if sdk < 30 {
+        return Err("Android 10 and older does not support this scoped delete-confirmation path. The original was not deleted.".into());
+    }
+
+    with_activity(app, |env, activity| {
+        let resolver = env.call_method(
+            activity,
+            jni::jni_str!("getContentResolver"),
+            jni::jni_sig!("()Landroid/content/ContentResolver;"),
+            &[],
+        )?.l()?;
+        let uri_string = env.new_string(content_uri)?;
+        let uri = env.call_static_method(
+            jni::jni_str!("android/net/Uri"),
+            jni::jni_str!("parse"),
+            jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+            &[JValue::Object(&uri_string)],
+        )?.l()?;
+        let uris = env.new_object(
+            jni::jni_str!("java/util/ArrayList"),
+            jni::jni_sig!("()V"),
+            &[],
+        )?;
+        env.call_method(
+            &uris,
+            jni::jni_str!("add"),
+            jni::jni_sig!("(Ljava/lang/Object;)Z"),
+            &[JValue::Object(&uri)],
+        )?;
+        let pending = env.call_static_method(
+            jni::jni_str!("android/provider/MediaStore"),
+            jni::jni_str!("createDeleteRequest"),
+            jni::jni_sig!("(Landroid/content/ContentResolver;Ljava/util/Collection;)Landroid/app/PendingIntent;"),
+            &[JValue::Object(&resolver), JValue::Object(&uris)],
+        )?.l()?;
+        let sender = env.call_method(
+            &pending,
+            jni::jni_str!("getIntentSender"),
+            jni::jni_sig!("()Landroid/content/IntentSender;"),
+            &[],
+        )?.l()?;
+        let fill_in_intent = JObject::null();
+        env.call_method(
+            activity,
+            jni::jni_str!("startIntentSenderForResult"),
+            jni::jni_sig!("(Landroid/content/IntentSender;ILandroid/content/Intent;III)V"),
+            &[
+                JValue::Object(&sender),
+                JValue::Int(REQUEST_DELETE_MEDIA_CODE),
+                JValue::Object(&fill_in_intent),
+                JValue::Int(0),
+                JValue::Int(0),
+                JValue::Int(0),
+            ],
+        )?;
+        Ok(())
+    }).map_err(|error| format!("Android could not open its delete confirmation: {error}"))
+}
+
 /// Query scoped MediaStore image/video collections. The scanner never crawls the
 /// raw filesystem and never requests MANAGE_EXTERNAL_STORAGE.
 pub fn scan_gallery(app: &AndroidApp) -> Result<Vec<MediaItem>, String> {
@@ -423,13 +717,12 @@ pub fn scan_gallery(app: &AndroidApp) -> Result<Vec<MediaItem>, String> {
         let sdk = sdk_version(env)?;
         let access = gallery_access_from_env(env, activity, sdk)?;
         if !access.can_read_any() {
-            return Err(jni::errors::Error::NullPtr);
+            return Err(jni::errors::Error::NullPtr("Android JNI returned a null reference"));
         }
 
         let resolver = env.call_method(
             activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
+            jni::jni_str!("getContentResolver"), jni::jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
 
@@ -456,6 +749,17 @@ pub fn scan_gallery(app: &AndroidApp) -> Result<Vec<MediaItem>, String> {
             )?.into_iter().take(remaining));
         }
 
+
+        if access.audio && items.len() < MAX_GALLERY_ITEMS {
+            let remaining = MAX_GALLERY_ITEMS - items.len();
+            items.extend(query_collection(
+                env,
+                &resolver,
+                "content://media/external/audio/media",
+                MediaKind::Audio,
+                sdk,
+            )?.into_iter().take(remaining));
+        }
         Ok(items)
     }).map_err(|e| e.to_string())
 }
@@ -478,20 +782,18 @@ fn query_collection<'local>(
 
     let uri_string = env.new_string(uri_text)?;
     let uri = env.call_static_method(
-        "android/net/Uri",
-        "parse",
-        "(Ljava/lang/String;)Landroid/net/Uri;",
+        jni::jni_str!("android/net/Uri"), jni::jni_str!("parse"), jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
         &[JValue::Object(&uri_string)],
     )?.l()?;
 
     let projection = env.new_object_array(
         columns.len() as i32,
-        "java/lang/String",
+        jni::jni_str!("java/lang/String"),
         JObject::null(),
     )?;
     for (index, column) in columns.iter().enumerate() {
         let value = env.new_string(column)?;
-        env.set_object_array_element(&projection, index as i32, &value)?;
+        env.set_object_array_element(&projection, index, &value)?;
     }
 
     let selection = JObject::null();
@@ -499,8 +801,7 @@ fn query_collection<'local>(
     let sort_order = env.new_string("date_modified DESC")?;
     let cursor = env.call_method(
         resolver,
-        "query",
-        "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+        jni::jni_str!("query"), jni::jni_sig!("(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;"),
         &[
             JValue::Object(&uri),
             JValue::Object(&projection),
@@ -516,7 +817,7 @@ fn query_collection<'local>(
 
     let mut rows = Vec::new();
     loop {
-        let has_next = env.call_method(&cursor, "moveToNext", "()Z", &[])?.z()?;
+        let has_next = env.call_method(&cursor, jni::jni_str!("moveToNext"), jni::jni_sig!("()Z"), &[])?.z()?;
         if !has_next || rows.len() >= MAX_GALLERY_ITEMS {
             break;
         }
@@ -554,8 +855,12 @@ fn query_collection<'local>(
                 (MediaKind::Photo, _) if extension.as_deref().is_some_and(is_raw_photo) => MediaKind::RawPhoto,
                 _ => kind,
             };
-            let table = if kind == MediaKind::Video { "video" } else { "images" };
-            Ok(MediaItem {
+            let table = match kind {
+                MediaKind::Video => "video",
+                MediaKind::Audio => "audio",
+                _ => "images",
+            };
+            Ok::<MediaItem, jni::errors::Error>(MediaItem {
                 media_store_id: id.to_string(),
                 content_uri: format!("content://media/external/{table}/media/{id}"),
                 display_name: name,
@@ -574,12 +879,12 @@ fn query_collection<'local>(
         rows.push(row);
     }
 
-    env.call_method(&cursor, "close", "()V", &[])?;
+    env.call_method(&cursor, jni::jni_str!("close"), jni::jni_sig!("()V"), &[])?;
     Ok(rows)
 }
 
 fn cursor_long(env: &mut Env<'_>, cursor: &JObject<'_>, index: i32) -> jni::errors::Result<i64> {
-    Ok(env.call_method(cursor, "getLong", "(I)J", &[JValue::Int(index)])?.j()?)
+    Ok(env.call_method(cursor, jni::jni_str!("getLong"), jni::jni_sig!("(I)J"), &[JValue::Int(index)])?.j()?)
 }
 
 fn cursor_string(
@@ -592,17 +897,15 @@ fn cursor_string(
     }
     let value = env.call_method(
         cursor,
-        "getString",
-        "(I)Ljava/lang/String;",
+        jni::jni_str!("getString"), jni::jni_sig!("(I)Ljava/lang/String;"),
         &[JValue::Int(index)],
     )?.l()?;
 
     if value.is_null() {
         return Ok(None);
     }
-    let value = JString::from(value);
-    let chars = env.get_string(&value)?;
-    Ok(Some(chars.to_string_lossy().into_owned()))
+    let value = env.as_cast::<JString>(&value)?;
+    Ok(Some(value.to_string()))
 }
 
 fn gallery_access_from_env(
@@ -612,14 +915,15 @@ fn gallery_access_from_env(
 ) -> jni::errors::Result<GalleryAccess> {
     if sdk <= 32 {
         let legacy = has_permission(env, activity, "android.permission.READ_EXTERNAL_STORAGE")?;
-        return Ok(GalleryAccess { images: legacy, videos: legacy, selected_media: false });
+        return Ok(GalleryAccess { images: legacy, videos: legacy, audio: legacy, selected_media: false });
     }
 
     let images = has_permission(env, activity, "android.permission.READ_MEDIA_IMAGES")?;
     let videos = has_permission(env, activity, "android.permission.READ_MEDIA_VIDEO")?;
+    let audio = has_permission(env, activity, "android.permission.READ_MEDIA_AUDIO")?;
     let selected_media = sdk >= 34
         && has_permission(env, activity, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")?;
-    Ok(GalleryAccess { images, videos, selected_media })
+    Ok(GalleryAccess { images, videos, audio, selected_media })
 }
 
 fn has_permission(
@@ -630,15 +934,14 @@ fn has_permission(
     let permission = env.new_string(permission_name)?;
     let result = env.call_method(
         activity,
-        "checkSelfPermission",
-        "(Ljava/lang/String;)I",
+        jni::jni_str!("checkSelfPermission"), jni::jni_sig!("(Ljava/lang/String;)I"),
         &[JValue::Object(&permission)],
     )?.i()?;
     Ok(result == PERMISSION_GRANTED)
 }
 
 fn sdk_version(env: &mut Env<'_>) -> jni::errors::Result<i32> {
-    Ok(env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()?)
+    Ok(env.get_static_field(jni::jni_str!("android/os/Build$VERSION"), jni::jni_str!("SDK_INT"), jni::jni_sig!("I"))?.i()?)
 }
 
 fn with_activity<T>(
@@ -677,7 +980,7 @@ mod tests {
 
     #[test]
     fn selected_media_grant_allows_a_limited_gallery_query() {
-        let access = GalleryAccess { images: false, videos: false, selected_media: true };
+        let access = GalleryAccess { images: false, videos: false, audio: false, selected_media: true };
         assert!(access.can_read_any());
         assert!(!access.is_full());
     }

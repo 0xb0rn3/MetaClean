@@ -124,8 +124,260 @@ pub fn inspect(input: &[u8]) -> Result<MetadataReport, InspectError> {
     if input.starts_with(&[0xFF, 0xD8]) { return inspect_jpeg(input); }
     if input.starts_with(b"\x89PNG\r\n\x1A\n") { return inspect_png(input); }
     if input.starts_with(b"RIFF") && input.get(8..12) == Some(&b"WEBP"[..]) { return inspect_webp(input); }
+    if input.starts_with(b"%PDF-") { return inspect_pdf(input); }
+    if input.starts_with(b"PK\x03\x04") { return inspect_ooxml(input); }
+    if input.starts_with(b"ID3") || input.starts_with(b"fLaC") ||
+        (input.len() >= 2 && input[0] == 0xFF && input[1] & 0xE0 == 0xE0) ||
+        (input.len() >= 12 && &input[..4] == b"RIFF" && &input[8..12] == b"WAVE") ||
+        input.starts_with(b"OggS")
+    { return inspect_audio(input); }
+    if is_tiff(input) {
+        let mut report = MetadataReport::new("TIFF / RAW image");
+        inspect_tiff(input, &mut report);
+        return Ok(report);
+    }
     if is_bmff(input) { return inspect_bmff(input); }
     Err(InspectError::Unsupported)
+}
+
+fn is_tiff(input: &[u8]) -> bool {
+    input.starts_with(b"II*\0") || input.starts_with(b"MM\0*")
+}
+
+fn inspect_ooxml(input: &[u8]) -> Result<MetadataReport, InspectError> {
+    let mut report = MetadataReport::new("Office Open XML");
+    let fields = crate::containers::ooxml::inspect_package(input).map_err(|error| match error {
+        crate::containers::ContainerError::LimitExceeded => InspectError::LimitExceeded,
+        crate::containers::ContainerError::Invalid => InspectError::Invalid,
+        _ => InspectError::Unsupported,
+    })?;
+    for (key, value) in fields {
+        report.text("OOXML document properties", &key, &value);
+    }
+    Ok(report)
+}
+
+fn inspect_pdf(input: &[u8]) -> Result<MetadataReport, InspectError> {
+    let mut report = MetadataReport::new("PDF");
+    for key in ["Title", "Author", "Subject", "Keywords", "Creator", "Producer", "CreationDate", "ModDate", "Trapped"] {
+        if let Some(value) = pdf_info_value(input, key.as_bytes()) {
+            report.text("PDF document information", key, &value);
+        }
+    }
+    let has_xmp = find_ascii(input, b"x:xmpmeta") || find_ascii(input, b"xpacket") || find_ascii(input, b"adobe:ns:meta");
+    if has_xmp && let Some(start) = input.windows(9).position(|window| window == b"x:xmpmeta") {
+            let start = input[..start].iter().rposition(|byte| *byte == b'<').unwrap_or(start);
+            let tail = &input[start..];
+            let end = tail.windows(12).position(|window| window == b"</x:xmpmeta>").map(|value| value + 12).unwrap_or(tail.len().min(8 * 1024 * 1024));
+        inspect_text_blob("PDF XMP metadata", &tail[..end], &mut report);
+    }
+    if find_ascii(input, b"jumbf") || find_ascii(input, b"c2pa") {
+        report.c2pa("PDF embedded metadata");
+    }
+    // Compressed/object streams can hide fields that this lightweight reader
+    // does not decode, so the UI must not label this inspection as complete.
+    if find_ascii(input, b"/ObjStm") || find_ascii(input, b"/FlateDecode") || find_ascii(input, b"/Filter") {
+        report.inspection_complete = false;
+    }
+    Ok(report)
+}
+
+fn pdf_info_value(input: &[u8], key: &[u8]) -> Option<String> {
+    let mut token = Vec::with_capacity(key.len() + 1);
+    token.push(b'/');
+    token.extend_from_slice(key);
+    let position = input.windows(token.len()).position(|window| window == token)?;
+    let mut pos = position + token.len();
+    while input.get(pos).is_some_and(|byte| byte.is_ascii_whitespace()) { pos += 1; }
+    match *input.get(pos)? {
+        b'(' => {
+            pos += 1;
+            let mut depth = 1usize;
+            let mut value = Vec::new();
+            while let Some(&byte) = input.get(pos) {
+                pos += 1;
+                match byte {
+                    b'\\' => {
+                        let escaped = *input.get(pos)?;
+                        pos += 1;
+                        value.push(match escaped {
+                            b'n' => b'\n', b'r' => b'\r', b't' => b'\t',
+                            b'b' => 8, b'f' => 12, other => other,
+                        });
+                    }
+                    b'(' => { depth += 1; value.push(byte); }
+                    b')' => {
+                        depth -= 1;
+                        if depth == 0 { break; }
+                        value.push(byte);
+                    }
+                    _ => value.push(byte),
+                }
+            }
+            if depth != 0 { return None; }
+            Some(decode_pdf_string(&value))
+        }
+        b'<' => {
+            pos += 1;
+            let end = input[pos..].iter().position(|byte| *byte == b'>')? + pos;
+            let hex: Vec<u8> = input[pos..end].iter().copied().filter(|byte| !byte.is_ascii_whitespace()).collect();
+            let mut decoded = Vec::new();
+            for pair in hex.chunks(2) {
+                let high = (pair[0] as char).to_digit(16)? as u8;
+                let low = if pair.len() > 1 { (pair[1] as char).to_digit(16)? as u8 } else { 0 };
+                decoded.push((high << 4) | low);
+            }
+            Some(decode_pdf_string(&decoded))
+        }
+        _ => {
+            let end = input[pos..].iter().position(|byte| byte.is_ascii_whitespace() || *byte == b'>').unwrap_or(input.len() - pos) + pos;
+            Some(String::from_utf8_lossy(&input[pos..end]).into_owned())
+        }
+    }
+}
+
+fn decode_pdf_string(bytes: &[u8]) -> String {
+    if bytes.starts_with(&[0xFE, 0xFF]) {
+        let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|pair| u16::from_be_bytes(*pair)).collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+}
+
+fn decode_id3_text(bytes: &[u8]) -> String {
+    let Some((&encoding, rest)) = bytes.split_first() else { return String::new(); };
+    match encoding {
+        1 | 2 => {
+            let little = encoding == 1 && rest.starts_with(&[0xFF, 0xFE]);
+            let data = if rest.starts_with(&[0xFF, 0xFE]) || rest.starts_with(&[0xFE, 0xFF]) { &rest[2..] } else { rest };
+            let units: Vec<u16> = data.as_chunks::<2>().0.iter().map(|pair| {
+                if little { u16::from_le_bytes(*pair) }
+                else { u16::from_be_bytes(*pair) }
+            }).collect();
+            String::from_utf16_lossy(&units).trim_matches(char::from(0)).to_string()
+        }
+        _ => String::from_utf8_lossy(rest).trim_matches(char::from(0)).to_string(),
+    }
+}
+
+fn parse_id3(input: &[u8], report: &mut MetadataReport) {
+    if input.len() < 10 || !input.starts_with(b"ID3") { return; }
+    let version = input[3];
+    let size = ((input[6] as usize) << 21) | ((input[7] as usize) << 14) | ((input[8] as usize) << 7) | input[9] as usize;
+    let end = 10usize.saturating_add(size).min(input.len());
+    let mut pos = 10usize;
+    while pos < end {
+        let header = if version == 2 { 6 } else { 10 };
+        if end - pos < header { break; }
+        let id_len = if version == 2 { 3 } else { 4 };
+        let id = String::from_utf8_lossy(&input[pos..pos + id_len]).into_owned();
+        if id.bytes().all(|byte| byte == 0) { break; }
+        let size = if version == 2 {
+            ((input[pos + 3] as usize) << 16) | ((input[pos + 4] as usize) << 8) | input[pos + 5] as usize
+        } else if version == 4 {
+            ((input[pos + 4] as usize) << 21) | ((input[pos + 5] as usize) << 14) | ((input[pos + 6] as usize) << 7) | input[pos + 7] as usize
+        } else {
+            u32::from_be_bytes(input[pos + 4..pos + 8].try_into().unwrap_or([0;4])) as usize
+        };
+        pos += header;
+        let frame_end = match pos.checked_add(size) { Some(value) if value <= end => value, _ => break };
+        if (id.starts_with('T') && size > 1) || id == "COMM" || id == "COM" {
+            report.text("ID3 audio metadata", &id, &decode_id3_text(&input[pos..frame_end]));
+        }
+        pos = frame_end;
+    }
+}
+
+fn inspect_audio(input: &[u8]) -> Result<MetadataReport, InspectError> {
+    let format = if input.starts_with(b"ID3") || (input.len() >= 2 && input[0] == 0xFF && input[1] & 0xE0 == 0xE0) { "MP3 / ID3" }
+        else if input.starts_with(b"fLaC") { "FLAC" }
+        else if input.starts_with(b"OggS") { "Ogg audio" }
+        else { "WAV audio" };
+    let mut report = MetadataReport::new(format);
+    if input.starts_with(b"ID3") {
+        parse_id3(input, &mut report);
+    } else if input.starts_with(b"fLaC") {
+        let mut pos = 4usize;
+        let mut last = false;
+        while !last {
+            if input.len().saturating_sub(pos) < 4 { return Err(InspectError::Invalid); }
+            let header = input[pos];
+            last = header & 0x80 != 0;
+            let kind = header & 0x7f;
+            let size = ((input[pos + 1] as usize) << 16) | ((input[pos + 2] as usize) << 8) | input[pos + 3] as usize;
+            pos += 4;
+            let end = pos.checked_add(size).filter(|end| *end <= input.len()).ok_or(InspectError::Invalid)?;
+            if kind == 4 {
+                let block = &input[pos..end];
+                if block.len() >= 8 {
+                    let vendor_len = u32::from_le_bytes(block[..4].try_into().unwrap_or([0;4])) as usize;
+                    let count_pos = 4usize.checked_add(vendor_len).filter(|value| *value + 4 <= block.len()).ok_or(InspectError::Invalid)?;
+                    report.text("FLAC comments", "Vendor", &String::from_utf8_lossy(&block[4..count_pos]));
+                    let count = u32::from_le_bytes(block[count_pos..count_pos + 4].try_into().unwrap_or([0;4])).min(20_000);
+                    let mut cursor = count_pos + 4;
+                    for _ in 0..count {
+                        if cursor + 4 > block.len() { break; }
+                        let length = u32::from_le_bytes(block[cursor..cursor + 4].try_into().unwrap_or([0;4])) as usize;
+                        cursor += 4;
+                        let Some(value) = block.get(cursor..cursor.saturating_add(length)) else { break; };
+                        cursor += length;
+                        let text = String::from_utf8_lossy(value);
+                        if let Some((key, value)) = text.split_once('=') { report.text("FLAC comments", key, value); }
+                    }
+                }
+            }
+            pos = end;
+        }
+    } else if input.starts_with(b"OggS") {
+        let marker = input.windows(8).position(|w| w == b"OpusTags").map(|p| p + 8)
+            .or_else(|| input.windows(7).position(|w| w == b"\x03vorbis").map(|p| p + 7));
+        if let Some(mut pos) = marker && input.len().saturating_sub(pos) >= 4 {
+                let vendor = u32::from_le_bytes(input[pos..pos + 4].try_into().unwrap_or([0;4])) as usize;
+                pos += 4;
+                if let Some(bytes) = input.get(pos..pos.saturating_add(vendor)) {
+                    report.text("Ogg comments", "Vendor", &String::from_utf8_lossy(bytes));
+                    pos += vendor;
+                    if input.len().saturating_sub(pos) >= 4 {
+                        let count = u32::from_le_bytes(input[pos..pos + 4].try_into().unwrap_or([0;4])).min(20_000);
+                        pos += 4;
+                        for _ in 0..count {
+                            if input.len().saturating_sub(pos) < 4 { break; }
+                            let length = u32::from_le_bytes(input[pos..pos + 4].try_into().unwrap_or([0;4])) as usize;
+                            pos += 4;
+                            let Some(value) = input.get(pos..pos.saturating_add(length)) else { break; };
+                            pos += length;
+                            let text = String::from_utf8_lossy(value);
+                            if let Some((key, value)) = text.split_once('=') { report.text("Ogg comments", key, value); }
+                        }
+                    }
+                }
+        }
+    } else if input.len() >= 12 && &input[..4] == b"RIFF" {
+        let mut pos = 12usize;
+        while pos + 8 <= input.len() {
+            let kind = &input[pos..pos + 4];
+            let size = u32::from_le_bytes(input[pos + 4..pos + 8].try_into().unwrap_or([0;4])) as usize;
+            let start = pos + 8;
+            let end = match start.checked_add(size) { Some(value) if value <= input.len() => value, _ => return Err(InspectError::Invalid) };
+            let data = &input[start..end];
+            if kind == b"LIST" && data.starts_with(b"INFO") {
+                let mut cursor = 4usize;
+                while cursor + 8 <= data.len() {
+                    let key = String::from_utf8_lossy(&data[cursor..cursor + 4]).into_owned();
+                    let length = u32::from_le_bytes(data[cursor + 4..cursor + 8].try_into().unwrap_or([0;4])) as usize;
+                    cursor += 8;
+                    let value = data.get(cursor..cursor.saturating_add(length)).ok_or(InspectError::Invalid)?;
+                    report.text("WAV INFO metadata", &key, &String::from_utf8_lossy(value));
+                    cursor += length + (length & 1);
+                }
+            } else if matches!(kind, b"bext" | b"iXML" | b"axml" | b"cart") {
+                inspect_text_blob("WAV broadcast metadata", data, &mut report);
+            }
+            pos = end + (size & 1);
+        }
+    }
+    Ok(report)
 }
 
 fn inspect_jpeg(input: &[u8]) -> Result<MetadataReport, InspectError> {
@@ -754,4 +1006,60 @@ mod tests {
         let report = inspect(&jpeg).unwrap();
         assert!(!report.findings.iter().any(|f| !f.ai_evidence.is_empty()));
     }
+    #[test]
+    fn reads_pdf_info_fields_and_marks_compressed_streams_incomplete() {
+        let pdf = b"%PDF-1.7\n1 0 obj << /Title (A private title) /Author (Private Author) /CreationDate (D:20261217093000) /Filter /FlateDecode >> endobj\n%%EOF";
+        let report = inspect(pdf).unwrap();
+        assert!(report.findings.iter().any(|field| field.key == "Author" && field.value == "Private Author"));
+        assert!(report.findings.iter().any(|field| field.key == "Title" && field.value == "A private title"));
+        assert!(!report.inspection_complete);
+    }
+
+    #[test]
+    fn reads_tiff_camera_make_from_raw_ifd() {
+        let mut tiff = b"II*\0".to_vec();
+        tiff.extend_from_slice(&8u32.to_le_bytes());
+        tiff.extend_from_slice(&1u16.to_le_bytes());
+        tiff.extend_from_slice(&0x010Fu16.to_le_bytes());
+        tiff.extend_from_slice(&2u16.to_le_bytes());
+        tiff.extend_from_slice(&6u32.to_le_bytes());
+        tiff.extend_from_slice(&26u32.to_le_bytes());
+        tiff.extend_from_slice(&0u32.to_le_bytes());
+        tiff.extend_from_slice(b"Nikon\0");
+        let report = inspect(&tiff).unwrap();
+        assert!(report.findings.iter().any(|field| field.key == "Make" && field.value == "Nikon"));
+    }
+
+    #[test]
+    fn reads_id3_audio_tags() {
+        let mut mp3 = vec![b'I', b'D', b'3', 3, 0, 0, 0, 0, 0, 15];
+        mp3.extend_from_slice(b"TIT2");
+        mp3.extend_from_slice(&5u32.to_be_bytes());
+        mp3.extend_from_slice(&[0, 0]); // frame flags
+        mp3.push(0); // ISO-8859-1 encoding
+        mp3.extend_from_slice(b"Song");
+        mp3.extend_from_slice(b"FRAME");
+        let report = inspect(&mp3).unwrap();
+        assert!(report.findings.iter().any(|field| field.key == "TIT2" && field.value == "Song"));
+    }
+
+    #[test]
+    fn reads_flac_vorbis_comments() {
+        let mut flac = b"fLaC".to_vec();
+        flac.extend_from_slice(&[0, 0, 0, 34]);
+        flac.extend(std::iter::repeat_n(0u8, 34));
+        let mut comment = Vec::new();
+        comment.extend_from_slice(&3u32.to_le_bytes());
+        comment.extend_from_slice(b"app");
+        comment.extend_from_slice(&1u32.to_le_bytes());
+        let value = b"ARTIST=User";
+        comment.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        comment.extend_from_slice(value);
+        flac.extend_from_slice(&[0x84, 0, 0, comment.len() as u8]);
+        flac.extend_from_slice(&comment);
+        flac.extend_from_slice(b"AUDIO");
+        let report = inspect(&flac).unwrap();
+        assert!(report.findings.iter().any(|field| field.key == "ARTIST" && field.value == "User"));
+    }
+
 }

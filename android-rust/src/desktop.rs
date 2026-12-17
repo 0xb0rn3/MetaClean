@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use rayon::prelude::*;
 use rayon::ThreadPoolBuilder;
@@ -33,6 +33,9 @@ struct DesktopItem {
 enum DesktopKind {
     Photo,
     Video,
+    Audio,
+    Document,
+    Other,
 }
 
 impl DesktopItem {
@@ -64,11 +67,13 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-fn media_kind(extension: &str) -> Option<DesktopKind> {
-    match extension.to_ascii_lowercase().as_str() {
-        "jpg" | "jpeg" | "png" | "webp" => Some(DesktopKind::Photo),
-        "mp4" | "mov" | "m4v" | "3gp" | "3g2" => Some(DesktopKind::Video),
-        _ => None,
+fn media_kind(extension: &str) -> DesktopKind {
+    match crate::library::classify_extension(extension) {
+        crate::library::FileKind::Image => DesktopKind::Photo,
+        crate::library::FileKind::Video => DesktopKind::Video,
+        crate::library::FileKind::Audio => DesktopKind::Audio,
+        crate::library::FileKind::Document => DesktopKind::Document,
+        crate::library::FileKind::Other => DesktopKind::Other,
     }
 }
 
@@ -97,9 +102,10 @@ fn scan_library(root: &Path) -> Result<Vec<DesktopItem>, String> {
         let Some(extension) = entry.path().extension().and_then(|value| value.to_str()) else {
             continue;
         };
-        let Some(kind) = media_kind(extension) else {
+        if crate::library::is_noise_path(entry.path()) {
             continue;
-        };
+        }
+        let kind = media_kind(extension);
         let metadata = match entry.metadata() {
             Ok(metadata) => metadata,
             Err(_) => {
@@ -138,6 +144,9 @@ fn rows_for(items: &[DesktopItem], tab: &str, query: &str) -> Vec<MediaRow> {
     items.iter()
         .filter(|item| match tab {
             "Videos" => item.kind == DesktopKind::Video,
+            "Audio" => item.kind == DesktopKind::Audio,
+            "Documents" => item.kind == DesktopKind::Document,
+            "Other" => item.kind == DesktopKind::Other,
             "Photos" => item.kind == DesktopKind::Photo,
             _ => true,
         })
@@ -150,6 +159,9 @@ fn rows_for(items: &[DesktopItem], tab: &str, query: &str) -> Vec<MediaRow> {
             media_kind: match item.kind {
                 DesktopKind::Photo => "Photo",
                 DesktopKind::Video => "Video",
+                DesktopKind::Audio => "Audio",
+                DesktopKind::Document => "Document",
+                DesktopKind::Other => "Other",
             }.into(),
             detail: item.detail().into(),
             state: "INDEXED".into(),
@@ -463,6 +475,44 @@ fn spawn_scan(
     });
 }
 
+fn start_folder_monitor(
+    folder: PathBuf,
+    weak_window: slint::Weak<MainWindow>,
+    interval: Duration,
+    remove_content_credentials: bool,
+    notifications_enabled: bool,
+) -> Result<crate::monitor::MonitorHandle, String> {
+    crate::monitor::MonitorHandle::start(folder, interval, move |path| {
+        let extension = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav" | "docx" | "xlsx" | "pptx") {
+            return;
+        }
+        let destination = clean_copy_destination(&path);
+        let result = clean_to_copy(&path, &destination, remove_content_credentials);
+        if notifications_enabled && let Ok(summary) = result.as_ref() {
+                let _ = crate::notifications::send(
+                    "MetaClean · verified copy created",
+                    &format!("{} · {} metadata segments removed", summary.output_path.display(), summary.removed_segments),
+                );
+        }
+        let weak_for_update = weak_window.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak_for_update.upgrade() {
+                match result {
+                    Ok(summary) => {
+                        window.set_monitor_summary(format!("Monitoring is on · latest verified output: {}", summary.output_path.display()).into());
+                        window.set_status_message(format!("New or modified file processed · {} metadata segments removed.", summary.removed_segments).into());
+                    }
+                    Err(error) => {
+                        window.set_monitor_summary(format!("Monitoring is on · last file needs review: {error}").into());
+                        window.set_status_message("Automatic clean was skipped; source file was not changed.".into());
+                    }
+                }
+            }
+        });
+    })
+}
+
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = MainWindow::new()?;
     window.set_is_desktop(true);
@@ -471,9 +521,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.set_gallery_summary("Select a folder containing photos and videos. MetaClean reads files locally.".into());
     window.set_lan_summary("LAN hosting is off. Start it only when you want to receive files from a trusted private network.".into());
 
+    let settings_path = crate::settings::desktop_settings_path();
+    let initial_settings = crate::settings::AppSettings::load_or_default(&settings_path);
+    let root_value = initial_settings.library_root.clone().map(PathBuf::from);
+    window.set_remove_content_credentials(initial_settings.remove_content_credentials);
+    window.set_notifications_enabled(initial_settings.notifications_enabled);
+    if let Some(folder) = root_value.as_ref() {
+        window.set_root_path(folder.display().to_string().into());
+    }
+    window.set_monitor_summary(if initial_settings.monitor_enabled {
+        "Automatic folder monitoring is configured and will resume for the saved library.".into()
+    } else {
+        "Automatic folder monitoring is off.".into()
+    });
+
+    let settings: Arc<Mutex<crate::settings::AppSettings>> = Arc::new(Mutex::new(initial_settings));
     let items: Arc<Mutex<Vec<DesktopItem>>> = Arc::new(Mutex::new(Vec::new()));
-    let root: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
+    let root: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(root_value));
     let host: Arc<Mutex<Option<HostHandle>>> = Arc::new(Mutex::new(None));
+    let monitor: Arc<Mutex<Option<crate::monitor::MonitorHandle>>> = Arc::new(Mutex::new(None));
     let loaded_profile: Arc<Mutex<Option<IdentityProfile>>> = Arc::new(Mutex::new(None));
     refresh_profile_names(&window);
     let weak = window.as_weak();
@@ -482,6 +548,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let items = Arc::clone(&items);
         let root = Arc::clone(&root);
         let host = Arc::clone(&host);
+        let monitor = Arc::clone(&monitor);
+        let settings = Arc::clone(&settings);
+        let settings_path = settings_path.clone();
         let loaded_profile = Arc::clone(&loaded_profile);
         let weak_window = weak.clone();
         move |action| {
@@ -491,6 +560,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Some(folder) = rfd::FileDialog::new().set_title("Choose MetaClean library folder").pick_folder() {
                         if let Ok(mut selected_root) = root.lock() {
                             *selected_root = Some(folder.clone());
+                        }
+                        if let Ok(mut saved_settings) = settings.lock() {
+                            saved_settings.library_root = Some(folder.display().to_string());
+                            let _ = saved_settings.save(&settings_path);
                         }
                         if let Some(window) = weak_window.upgrade() {
                             window.set_status_message("Indexing the selected folder…".into());
@@ -512,8 +585,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.set_status_message("Choose a library folder first.".into());
                     }
                 }
-                "Photos" | "Videos" | "Gallery" => {
-                    let tab = if action == "Videos" { "Videos" } else { "Photos" };
+                "Photos" | "Videos" | "Audio" | "Documents" | "Other" | "Gallery" => {
+                    let tab = match action.as_str() {
+                        "Videos" => "Videos",
+                        "Audio" => "Audio",
+                        "Documents" => "Documents",
+                        "Other" => "Other",
+                        _ => "Photos",
+                    };
                     let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
                     let query = weak_window.upgrade().map(|window| window.get_search_query().to_string()).unwrap_or_default();
                     let rows = rows_for(&saved, tab, &query);
@@ -531,22 +610,31 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         return;
                     };
                     window.set_has_selection(true);
-                    window.set_can_delete_selected(false);
+                    window.set_can_delete_selected(true);
                     window.set_status_message(format!("Inspecting {}…", item.name).into());
                     window.set_inspection_summary("Reading the selected file and calculating its SHA-256 digest…".into());
+                    window.set_selected_preview(slint::Image::default());
                     let weak_inspect = weak_window.clone();
                     std::thread::spawn(move || {
-                        let result = (|| -> Result<(MetadataReport, String, u64), String> {
+                        let result = (|| -> Result<(MetadataReport, String, u64, Option<crate::preview::Thumbnail>), String> {
                             let file = File::open(&item.path).map_err(|error| error.to_string())?;
+                            let preview_file = file.try_clone().map_err(|error| error.to_string())?;
+                            let preview = crate::preview::from_file(preview_file).ok();
                             let hash_file = file.try_clone().map_err(|error| error.to_string())?;
                             let digest = sha256_reader(hash_file).map_err(|error| error.to_string())?;
                             let report = metadata::inspect_file(&file).map_err(|error| error.to_string())?;
-                            Ok((report, hex_digest(&digest.sha256), digest.bytes_read))
+                            Ok((report, hex_digest(&digest.sha256), digest.bytes_read, preview))
                         })();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_inspect.upgrade() {
                                 match result {
-                                    Ok((report, hash, bytes)) => {
+                                    Ok((report, hash, bytes, preview)) => {
+                                        if let Some(thumbnail) = preview {
+                                            let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                                                &thumbnail.rgba, thumbnail.width, thumbnail.height
+                                            );
+                                            window.set_selected_preview(slint::Image::from_rgba8(pixels));
+                                        }
                                         let count = report.findings.len();
                                         window.set_inspection_summary(report_summary(&report, &hash, bytes).into());
                                         window.set_status_message(format!("Inspection complete · {count} metadata findings").into());
@@ -560,16 +648,98 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         });
                     });
                 }
+                "delete-confirmed" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let id = window.get_selected_media_id().to_string();
+                    let Some(item) = selected_item(&items, &id) else {
+                        window.set_can_delete_selected(false);
+                        window.set_status_message("The selected file is no longer in the library. Scan again.".into());
+                        return;
+                    };
+                    window.set_can_delete_selected(false);
+                    window.set_status_message("Checking the selected file before deletion…".into());
+                    let items_after = Arc::clone(&items);
+                    let weak_delete = weak_window.clone();
+                    std::thread::spawn(move || {
+                        let result = (|| -> Result<(), String> {
+                            let current = std::fs::symlink_metadata(&item.path).map_err(|error| error.to_string())?;
+                            if !current.file_type().is_file() || current.len() != item.size_bytes {
+                                return Err("The file changed or is no longer a regular file. It was not deleted.".into());
+                            }
+                            let modified = current.modified().ok()
+                                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                                .map(|duration| duration.as_secs().min(i64::MAX as u64) as i64)
+                                .unwrap_or_default();
+                            if modified != item.modified_epoch_seconds {
+                                return Err("The file changed after it was indexed. It was not deleted; scan again.".into());
+                            }
+                            std::fs::remove_file(&item.path).map_err(|error| error.to_string())?;
+                            Ok(())
+                        })();
+                        if result.is_ok() && let Ok(mut saved) = items_after.lock() {
+                            saved.retain(|entry| entry.path != item.path);
+                        }
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak_delete.upgrade() {
+                                match result {
+                                    Ok(()) => {
+                                        window.set_has_selection(false);
+                                        window.set_selected_media_id("".into());
+                                        window.set_selected_media_name("".into());
+                                        window.set_inspection_summary("The selected original was deleted after the hold confirmation.".into());
+                                        window.set_status_message("File deleted. This is normal filesystem deletion, not secure erasure.".into());
+                                        let saved = items_after.lock().map(|items| items.clone()).unwrap_or_default();
+                                        let tab = window.get_active_tab().to_string();
+                                        let query = window.get_search_query().to_string();
+                                        let rows = rows_for(&saved, &tab, &query);
+                                        window.set_media_items(slint::ModelRc::from(rows.as_slice()));
+                                    }
+                                    Err(error) => window.set_status_message(format!("Deletion skipped: {error}").into()),
+                                }
+                            }
+                        });
+                    });
+                }
+                "toggle-c2pa-removal" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let enabled = window.get_remove_content_credentials();
+                    if let Ok(mut saved_settings) = settings.lock() {
+                        saved_settings.remove_content_credentials = enabled;
+                        let _ = saved_settings.save(&settings_path);
+                    }
+                    window.set_status_message(if enabled {
+                        "Content Credentials will be removed from supported outputs. Provenance will be lost.".into()
+                    } else {
+                        "Content Credentials will be preserved.".into()
+                    });
+                }
                 "clean-copy" => {
-                    let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    if !window.get_can_clean_selected() {
+                        window.set_status_message("This file type is currently inspection-only; the source was not changed.".into());
+                        return;
+                    }
+                    let id = window.get_selected_media_id().to_string();
+                    let remove_content_credentials = window.get_remove_content_credentials();
+                    if let Ok(mut saved_settings) = settings.lock() {
+                        saved_settings.remove_content_credentials = remove_content_credentials;
+                        let _ = saved_settings.save(&settings_path);
+                    }
                     let Some(item) = selected_item(&items, &id) else { return; };
                     if let Some(window) = weak_window.upgrade() {
                         window.set_status_message("Preparing a verified cleaned copy…".into());
                     }
+                    let notifications_enabled = settings.lock().map(|value| value.notifications_enabled).unwrap_or(true);
                     let weak_clean = weak_window.clone();
                     std::thread::spawn(move || {
                         let destination = clean_copy_destination(&item.path);
-                        let result = clean_to_copy(&item.path, &destination, false);
+                        let result = clean_to_copy(&item.path, &destination, remove_content_credentials);
+                        if notifications_enabled && let Ok(summary) = result.as_ref() {
+                                let _ = crate::notifications::send(
+                                    "MetaClean · verified copy created",
+                                    &format!("{} · {} metadata segments removed", summary.output_path.display(), summary.removed_segments),
+                                );
+                        }
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_clean.upgrade() {
                                 match result {
@@ -727,6 +897,88 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         });
                     });
                 }
+                "visual-duplicates" => {
+                    let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
+                    let paths: Vec<PathBuf> = saved.iter()
+                        .filter(|item| item.kind == DesktopKind::Photo)
+                        .map(|item| item.path.clone())
+                        .collect();
+                    if let Some(window) = weak_window.upgrade() {
+                        window.set_status_message(format!("Analysing up to {} photos for visual similarity…", paths.len().min(5_000)).into());
+                    }
+                    let weak_visual = weak_window.clone();
+                    std::thread::spawn(move || {
+                        let report = crate::visual_duplicates::scan_paths(&paths, 5_000, 8);
+                        let mut lines = vec![
+                            format!("Visual review · {} images analysed · {} skipped", report.scanned, report.skipped),
+                            "Similarity is a candidate signal, not proof of duplication. No files are changed or deleted.".into(),
+                        ];
+                        for (index, group) in report.groups.iter().take(30).enumerate() {
+                            let names = group.members.iter().take(4).map(|member| member.name.as_str()).collect::<Vec<_>>().join(" · ");
+                            lines.push(format!("{}. {} visually similar candidates · max distance {} · {}", index + 1, group.members.len(), group.max_distance, names));
+                        }
+                        if report.groups.is_empty() {
+                            lines.push("No visually similar groups were found at the selected threshold.".into());
+                        }
+                        let summary = lines.join("\\n");
+                        let group_count = report.groups.len();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak_visual.upgrade() {
+                                window.set_inspection_summary(summary.into());
+                                window.set_status_message(format!("Visual review finished · {group_count} candidate groups · originals untouched.").into());
+                            }
+                        });
+                    });
+                }
+                "monitor-toggle" => {
+                    let active = monitor.lock().ok().is_some_and(|slot| slot.is_some());
+                    if active {
+                        if let Ok(mut slot) = monitor.lock() { slot.take(); }
+                        if let Ok(mut saved_settings) = settings.lock() {
+                            saved_settings.monitor_enabled = false;
+                            let _ = saved_settings.save(&settings_path);
+                        }
+                        if let Some(window) = weak_window.upgrade() {
+                            window.set_monitor_summary("Automatic folder monitoring is off.".into());
+                            window.set_status_message("Folder monitoring stopped.".into());
+                        }
+                    } else {
+                        let selected_root = root.lock().ok().and_then(|value| value.clone());
+                        let Some(folder) = selected_root else {
+                            if let Some(window) = weak_window.upgrade() {
+                                window.set_status_message("Choose a library folder before enabling automatic monitoring.".into());
+                            }
+                            return;
+                        };
+                        let snapshot = settings.lock().map(|value| value.clone()).unwrap_or_default();
+                        match start_folder_monitor(
+                            folder.clone(),
+                            weak_window.clone(),
+                            Duration::from_secs(snapshot.monitor_interval_seconds),
+                            snapshot.remove_content_credentials,
+                            snapshot.notifications_enabled,
+                        ) {
+                            Ok(handle) => {
+                                if let Ok(mut slot) = monitor.lock() { *slot = Some(handle); }
+                                if let Ok(mut saved_settings) = settings.lock() {
+                                    saved_settings.monitor_enabled = true;
+                                    let _ = saved_settings.save(&settings_path);
+                                }
+                                if let Some(window) = weak_window.upgrade() {
+                                    window.set_monitor_summary(format!(
+                                        "Monitoring {} every {} seconds. Existing files are not processed.",
+                                        folder.display(), snapshot.monitor_interval_seconds
+                                    ).into());
+                                    window.set_status_message("Automatic folder monitoring enabled. New files are written to separate verified copies.".into());
+                                }
+                            }
+                            Err(error) => if let Some(window) = weak_window.upgrade() {
+                                window.set_monitor_summary("Automatic folder monitoring could not start.".into());
+                                window.set_status_message(error.into());
+                            },
+                        }
+                    }
+                }
                 "LAN" => {
                     let existing = host.lock().ok().and_then(|mut host| host.take());
                     if let Some(existing) = existing {
@@ -754,12 +1006,32 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         }
                     }
                 }
+                "toggle-notifications" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let enabled = window.get_notifications_enabled();
+                    if let Ok(mut saved_settings) = settings.lock() {
+                        saved_settings.notifications_enabled = enabled;
+                        if let Err(error) = saved_settings.save(&settings_path) {
+                            window.set_status_message(format!("Could not save notification preference: {error}").into());
+                            return;
+                        }
+                    }
+                    if enabled {
+                        let _ = crate::notifications::send("MetaClean notifications enabled", "You will be notified when a supported clean operation finishes.");
+                        window.set_status_message("Desktop completion notifications enabled.".into());
+                    } else {
+                        window.set_status_message("Desktop completion notifications disabled.".into());
+                    }
+                }
                 "Settings" => {
                     if let Some(window) = weak_window.upgrade() {
                         window.set_inspection_summary(format!(
-                            "Parallel worker limit: {}\nRewrite limit per file: {}\nOverride with METACLEAN_WORKERS and METACLEAN_MAX_REWRITE_BYTES.\nPrivacy: files remain on this computer unless you explicitly start the private LAN host.",
+                            "Parallel worker limit: {}\nRewrite limit per file: {}\nDesktop notifications: {}\nFolder monitoring: {}\nC2PA removal: {}\nPrivacy: files remain on this computer unless you explicitly start the private LAN host.",
                             worker_count(),
-                            format_bytes(crate::processing::max_rewrite_bytes())
+                            format_bytes(crate::processing::max_rewrite_bytes()),
+                            if settings.lock().map(|value| value.notifications_enabled).unwrap_or(true) { "on" } else { "off" },
+                            if settings.lock().map(|value| value.monitor_enabled).unwrap_or(false) { "on" } else { "off" },
+                            if settings.lock().map(|value| value.remove_content_credentials).unwrap_or(false) { "on" } else { "off" }
                         ).into());
                         window.set_status_message("Settings are local. Advanced limits use environment variables.".into());
                     }
@@ -769,11 +1041,48 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     });
 
+    let initial_snapshot = settings.lock().map(|value| value.clone()).unwrap_or_default();
+    if let Some(folder) = root.lock().ok().and_then(|value| value.clone()) {
+        if folder.is_dir() {
+            spawn_scan(folder.clone(), Arc::clone(&items), weak.clone(), "Photos".into(), String::new());
+            if initial_snapshot.monitor_enabled {
+                match start_folder_monitor(
+                    folder.clone(),
+                    weak.clone(),
+                    Duration::from_secs(initial_snapshot.monitor_interval_seconds),
+                    initial_snapshot.remove_content_credentials,
+                    initial_snapshot.notifications_enabled,
+                ) {
+                    Ok(handle) => {
+                        if let Ok(mut slot) = monitor.lock() { *slot = Some(handle); }
+                    }
+                    Err(error) => {
+                        if let Ok(mut saved_settings) = settings.lock() {
+                            saved_settings.monitor_enabled = false;
+                            let _ = saved_settings.save(&settings_path);
+                        }
+                        window.set_monitor_summary("Saved monitoring preference could not resume.".into());
+                        window.set_status_message(format!("Folder monitoring was not resumed: {error}").into());
+                    }
+                }
+            }
+        } else if initial_snapshot.monitor_enabled {
+            if let Ok(mut saved_settings) = settings.lock() {
+                saved_settings.monitor_enabled = false;
+                let _ = saved_settings.save(&settings_path);
+            }
+            window.set_monitor_summary("Saved library folder is no longer available. Monitoring is off.".into());
+        }
+    }
+
     window.run()?;
     if let Ok(mut host_slot) = host.lock()
         && let Some(host) = host_slot.take()
     {
         host.stop();
+    }
+    if let Ok(mut monitor_slot) = monitor.lock() {
+        monitor_slot.take();
     }
     Ok(())
 }
