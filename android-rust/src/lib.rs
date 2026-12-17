@@ -179,13 +179,16 @@ fn android_main(app: slint::android::AndroidApp) {
                     let result = android_bridge::open_media_file(&app_for_inspection, &selected_item.content_uri)
                         .map_err(|error| format!("Could not open selected media: {error}"))
                         .and_then(|file| {
+                            let preview_file = file.try_clone()
+                                .map_err(|error| format!("Could not open the preview stream: {error}"))?;
+                            let preview = crate::preview::from_file(preview_file).ok();
                             let digest_file = file.try_clone()
                                 .map_err(|error| format!("Could not create a read-only hash stream: {error}"))?;
                             let digest = hash::sha256_reader(digest_file)
                                 .map_err(|error| format!("Could not hash selected media: {error}"))?;
                             let report = metadata::inspect_file(&file)
                                 .map_err(|error| format!("Metadata inspection unavailable: {error}"))?;
-                            Ok((report, hash::hex_digest(&digest.sha256), digest.bytes_read))
+                            Ok((report, hash::hex_digest(&digest.sha256), digest.bytes_read, preview))
                         });
 
                     let weak = weak_for_inspection;
