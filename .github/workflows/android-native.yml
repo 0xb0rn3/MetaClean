@@ -1,0 +1,298 @@
+name: MetaClean native Android
+
+on:
+  push:
+    branches: [android/rust-native-standalone]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+    paths:
+      - "android-rust/**"
+      - "android/**"
+      - ".github/workflows/android-native.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: metaclean-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-tests:
+    name: Rust core tests and format checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host font metadata headers for Slint compilation
+        run: |
+          # The hosted runner may include a Microsoft package source that is not
+          # needed by this build and can intermittently return HTTP 403.
+          mapfile -t microsoft_sources < <(grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d /etc/apt/sources.list 2>/dev/null || true)
+          for source in "${microsoft_sources[@]}"; do
+            sudo mv "$source" "$source.disabled"
+          done
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libfontconfig1-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev \
+            libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev \
+            libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Test pure Rust container engine
+        working-directory: android-rust
+        run: |
+          cargo fmt --all
+          cargo test --features desktop
+          cargo clippy --all-targets --features desktop -- -D warnings
+
+  android-apk:
+    name: Cross-compile and package Android APK
+    runs-on: ubuntu-latest
+    needs: host-tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host font metadata headers for Slint compilation
+        run: |
+          # The hosted runner may include a Microsoft package source that is not
+          # needed by this build and can intermittently return HTTP 403.
+          mapfile -t microsoft_sources < <(grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d /etc/apt/sources.list 2>/dev/null || true)
+          for source in "${microsoft_sources[@]}"; do
+            sudo mv "$source" "$source.disabled"
+          done
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libfontconfig1-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev \
+            libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev \
+            libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          # Avoid the obsolete "tools" package requested by the action default.
+          packages: platform-tools
+      - name: Install Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(command -v sdkmanager)"
+          echo "Using Android SDK at: $ANDROID_HOME"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses <<< "$(printf 'y\n%.0s' {1..100})"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;30.0.16248370"
+          echo "Installed Android platform files:"
+          find "$ANDROID_HOME/platforms" -maxdepth 3 -name android.jar -print
+          test -s "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -d "$ANDROID_HOME/ndk/30.0.16248370"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "ANDROID_PLATFORM=android-36" >> "$GITHUB_ENV"
+          echo "ANDROID_API_LEVEL=36" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Test and compile Rust native libraries
+        working-directory: android-rust
+        run: |
+          set -euo pipefail
+          cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../android/app/src/main/jniLibs build --release --features lan
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            test -s "../android/app/src/main/jniLibs/$abi/libmetaclean_android.so"
+          done
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+      - name: Build standalone APK
+        working-directory: android
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Verify unsigned APK package
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$APK" ]; then APK="android/app/build/outputs/apk/release/app-release.apk"; fi
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.oxborn3.metaclean'"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -Z1 "$APK" | grep -Fx "lib/$abi/libmetaclean_android.so"
+          done
+      - name: Require persistent Android release-signing secrets
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" || { echo 'Missing ANDROID_KEYSTORE_BASE64 repository secret'; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo 'Missing ANDROID_KEYSTORE_PASSWORD repository secret'; exit 1; }
+          test -n "$KEY_ALIAS" || { echo 'Missing ANDROID_KEY_ALIAS repository secret'; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo 'Missing ANDROID_KEY_PASSWORD repository secret'; exit 1; }
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/metaclean-release.jks"
+          test -s "$RUNNER_TEMP/metaclean-release.jks"
+      - name: Sign and verify installable Android APK
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$APK" ]; then APK="android/app/build/outputs/apk/release/app-release.apk"; fi
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
+            --ks "$RUNNER_TEMP/metaclean-release.jks" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out android/app/build/outputs/apk/release/MetaClean-Android.apk "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose android/app/build/outputs/apk/release/MetaClean-Android.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging android/app/build/outputs/apk/release/MetaClean-Android.apk | grep -F "package: name='com.oxborn3.metaclean'"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -Z1 android/app/build/outputs/apk/release/MetaClean-Android.apk | grep -Fx "lib/$abi/libmetaclean_android.so"
+          done
+          sha256sum android/app/build/outputs/apk/release/MetaClean-Android.apk | tee android/app/build/outputs/apk/release/MetaClean-Android.apk.sha256
+      - name: Upload signed release APK
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: metaclean-android-release-${{ github.run_number }}
+          path: |
+            android/app/build/outputs/apk/release/MetaClean-Android.apk
+            android/app/build/outputs/apk/release/MetaClean-Android.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  desktop-build:
+    name: Build native desktop app (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    needs: host-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            package: linux
+            architecture: x86_64
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            package: linux
+            architecture: aarch64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            package: windows
+            architecture: x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install Linux windowing dependencies
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          mapfile -t microsoft_sources < <(grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d /etc/apt/sources.list 2>/dev/null || true)
+          for source in "${microsoft_sources[@]}"; do sudo mv "$source" "$source.disabled"; done
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libfontconfig1-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+      - name: Build native desktop executable
+        working-directory: android-rust
+        run: cargo build --release --features desktop --bin metaclean --target ${{ matrix.target }}
+      - name: Assemble Linux portable package
+        if: matrix.package == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          NAME="MetaClean-linux-${{ matrix.architecture }}"
+          mkdir -p "dist/$NAME/packaging"
+          cp "android-rust/target/${{ matrix.target }}/release/metaclean" "dist/$NAME/metaclean"
+          cp packaging/INSTALL-LINUX.md packaging/install-linux.sh packaging/uninstall-linux.sh "dist/$NAME/"
+          cp packaging/metaclean.desktop packaging/metaclean.svg "dist/$NAME/packaging/"
+          cp LICENSE NOTICE "dist/$NAME/"
+          chmod 755 "dist/$NAME/metaclean"
+          tar -C dist -cJf "$NAME.tar.xz" "$NAME"
+          sha256sum "$NAME.tar.xz" > "$NAME.tar.xz.sha256"
+      - name: Assemble Windows portable package
+        if: matrix.package == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Name = "MetaClean-windows-${{ matrix.architecture }}"
+          New-Item -ItemType Directory -Force -Path "dist/$Name" | Out-Null
+          Copy-Item "android-rust/target/${{ matrix.target }}/release/metaclean.exe" "dist/$Name/MetaClean.exe"
+          Copy-Item -Path @("packaging/INSTALL-WINDOWS.md", "packaging/install-windows.ps1", "packaging/uninstall-windows.ps1", "LICENSE", "NOTICE") -Destination "dist/$Name/"
+          Compress-Archive -Path "dist/$Name/*" -DestinationPath "$Name.zip" -CompressionLevel Optimal
+          $Hash = (Get-FileHash -Algorithm SHA256 "$Name.zip").Hash.ToLowerInvariant()
+          "$Hash *$Name.zip" | Set-Content -NoNewline -Encoding ascii "$Name.zip.sha256"
+      - name: Upload Linux package
+        if: matrix.package == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: metaclean-desktop-${{ github.run_number }}-${{ matrix.target }}
+          path: |
+            MetaClean-linux-${{ matrix.architecture }}.tar.xz
+            MetaClean-linux-${{ matrix.architecture }}.tar.xz.sha256
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Windows package
+        if: matrix.package == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: metaclean-desktop-${{ github.run_number }}-${{ matrix.target }}
+          path: |
+            MetaClean-windows-${{ matrix.architecture }}.zip
+            MetaClean-windows-${{ matrix.architecture }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    name: Publish signed Android and desktop releases
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    needs: [android-apk, desktop-build]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: metaclean-android-release-${{ github.run_number }}
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: metaclean-desktop-${{ github.run_number }}-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish verified Android and desktop assets
+        uses: softprops/action-gh-release@v2
+        with:
+          name: MetaClean ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/MetaClean-Android.apk
+            release-assets/MetaClean-Android.apk.sha256
+            release-assets/MetaClean-linux-x86_64.tar.xz
+            release-assets/MetaClean-linux-x86_64.tar.xz.sha256
+            release-assets/MetaClean-linux-aarch64.tar.xz
+            release-assets/MetaClean-linux-aarch64.tar.xz.sha256
+            release-assets/MetaClean-windows-x86_64.zip
+            release-assets/MetaClean-windows-x86_64.zip.sha256

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://metaclean-29n.pages.dev/sitemap.xml

@@ -1,0 +1,80 @@
+[package]
+name = "metaclean"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0"
+description = "Cross-platform native media metadata inspector and cleaner"
+
+[lib]
+name = "metaclean_android"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "metaclean"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = []
+lan = ["dep:axum", "dep:tokio", "dep:async-stream", "dep:bytes", "dep:futures-core", "dep:if-addrs", "dep:tempfile", "dep:zip"]
+desktop = ["dep:walkdir", "dep:rayon", "dep:rfd", "lan"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+futures-core = { version = "0.3", optional = true }
+sha2 = "0.10"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+thiserror = "2"
+memmap2 = "0.9"
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+i-slint-core = { version = "=1.19.1", features = ["image-decoders", "svg"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-18", "renderer-software", "accessibility"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.4"
+slint = { version = "1.19.1", default-features = false, features = ["backend-android-activity-06"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart", "json", "query"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "signal"], optional = true }
+async-stream = { version = "0.3", optional = true }
+bytes = { version = "1", optional = true }
+if-addrs = { version = "0.13", optional = true }
+tempfile = { version = "3", optional = true }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["backend-winit"] }
+walkdir = { version = "2.5", optional = true }
+rayon = { version = "1.10", optional = true }
+rfd = { version = "0.15.4", default-features = false, features = ["xdg-portal", "async-std"], optional = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart", "json", "query"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "signal"], optional = true }
+async-stream = { version = "0.3", optional = true }
+bytes = { version = "1", optional = true }
+if-addrs = { version = "0.13", optional = true }
+tempfile = { version = "3", optional = true }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["backend-winit"] }
+walkdir = { version = "2.5", optional = true }
+rayon = { version = "1.10", optional = true }
+rfd = { version = "0.15.4", default-features = false, optional = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart", "json", "query"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "signal"], optional = true }
+async-stream = { version = "0.3", optional = true }
+bytes = { version = "1", optional = true }
+if-addrs = { version = "0.13", optional = true }
+tempfile = { version = "3", optional = true }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
+
+[build-dependencies]
+slint-build = { version = "1.19.1", features = ["renderer-software"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

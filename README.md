@@ -1,16 +1,110 @@
 # MetaClean
 
-**MetaClean** is a cross-platform metadata inspection and sanitization toolkit for Android/Termux, Linux distributions and Windows. It includes a local dashboard and an optional private-LAN upload host.
+**Local-first media metadata inspection, identity controls and verified cleaning.**
 
-It inventories accessible files, reports metadata in supported formats, and cleans supported files. The default output policy is **verified atomic replacement**: MetaClean stages the cleaned output, verifies it, saves a recovery copy ending in `.metaclean.bak`, and then atomically replaces the original at the same path. If verification fails or the source changes during processing, the original is not replaced. A separate `.cleaned` copy remains available as a non-destructive alternative. One targeted exception applies to JPEG FBMD cleanup in separate-copy mode: FBMD record bytes are cleared from the source after the cleaned copy is written; the photograph and unrelated IPTC resources are preserved.
+MetaClean is moving to one shared Rust codebase with a common Slint interface and platform adapters. Android, Linux and Windows are built as separate native binaries from the same Rust crate. The older Python/Go browser server remains available for the Termux workflow while its features are migrated.
 
-## Installation options (Termux)
+## Native editions
 
-Choose any one of the following methods. All three install the same application.
+| Edition | Package | Interface and processing |
+|---|---|---|
+| **Android** | Signed APK | Slint UI, Android MediaStore bridge and shared Rust metadata engine |
+| **Linux x86-64** | `.tar.xz` portable package | Native Rust desktop app, local file index, parallel duplicate scan and private LAN host |
+| **Linux ARM64** | `.tar.xz` portable package | Same application and shared Rust engine, compiled for AArch64 |
+| **Windows x86-64** | `.zip` containing `MetaClean.exe` | Native Rust desktop app with a per-user PowerShell installer |
 
-### Option 1 — Git clone (source checkout)
+The Android app and desktop app share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go.
 
-Install Git, clone the repository, then run the setup script:
+**Release downloads:** [GitHub Releases](https://github.com/0xb0rn3/MetaClean/releases). The `latest/download` links below become usable after the first successful tagged desktop/Android release:
+- [Android APK](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-Android.apk)
+- [Linux x86-64](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-linux-x86_64.tar.xz)
+- [Linux ARM64](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-linux-aarch64.tar.xz)
+- [Windows x86-64](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-windows-x86_64.zip)
+
+Each release package is published with a SHA-256 checksum. Do not treat temporary Actions artifacts or source archives as an installable release.
+
+## Native desktop app
+
+The desktop edition is built from `android-rust/` using the `desktop` Cargo feature. It indexes a folder locally, inspects supported images and videos, hashes files in parallel, groups exact duplicates, creates verified cleaned copies, and can replace an original only after confirmation and a recovery backup.
+
+### Linux
+
+Extract the architecture-matching `.tar.xz` archive. In the extracted folder run:
+
+```sh
+sh install-linux.sh
+```
+
+The per-user installer places the executable in `~/.local/bin`, installs a desktop launcher and icon, and does not require administrator access. Use `sh uninstall-linux.sh` to remove the application files without touching media or profiles.
+
+The GUI requires an X11 or Wayland desktop session and the corresponding runtime libraries, including XKB common. The GNU/Linux packages target mainstream glibc distributions; they are not static musl binaries and very old distributions may not provide the required system libraries.
+
+### Windows 10/11
+
+Extract `MetaClean-windows-x86_64.zip`. In PowerShell, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
+```
+
+This installs the executable under the current user's `%LOCALAPPDATA%\Programs\MetaClean` folder and creates a Start Menu shortcut. Administrator rights are not required. You can also launch `MetaClean.exe` directly from the extracted folder. Run `uninstall-windows.ps1` to remove the app and shortcut.
+
+## Metadata identity and privacy profiles
+
+The native identity editor lets users choose how each supported identity field is handled:
+
+- **Preserve** a value that the parser can read from the source.
+- **Remove** it from the export.
+- **Replace** it with a value the user enters.
+- **Pseudonymize** it with a stable, per-installation salt and per-file hash.
+
+Profiles cover camera make/model, software, creator/author, copyright, description, capture time, owner name, camera body serial, lens make/model/serial and image-unique ID. Every field has its own Preserve, Remove, Replace or Pseudonymize policy. Built-in options include remove identity, generic camera and pseudonymous camera profiles. Custom profiles can be saved locally and reused.
+
+Custom Make/Model values are ordinary user-supplied file metadata, not cryptographic proof of a genuine capture device. MetaClean labels their source in the profile workflow; they do not validate the camera that actually took the image. Choose only the fields you want to change—the source file is not modified when creating a copy.
+
+Custom identity writing currently targets JPEG, PNG and WebP still images. MP4/MOV metadata editing and HEIF/HEIC/AVIF writing remain restricted until their container writers have separate structural test coverage.
+
+## Platform-aware social metadata inspection
+
+The shared Rust inspector recognizes embedded app metadata signatures for Facebook/Meta (including FBMD), Instagram, WhatsApp, TikTok, X/Twitter, Threads, Snapchat, Telegram, Signal, Reddit, Pinterest, LinkedIn, YouTube, Discord, Twitch, Bluesky and Mastodon. It checks known Android app package identifiers wherever they occur in parsed metadata payloads, and checks recognizable app names only in identity fields such as Software, CreatorTool, Encoder and Application. A normal caption or comment that merely mentions a platform is not classified as an app signature.
+
+The inspection report labels these separately as **Social platform metadata** and names each marker found. This is evidence of an app-related value embedded in the inspected file, not proof that the service uploaded the file, identifies its author, or has a server-side record.
+
+For supported metadata containers, the normal cleaner removes the metadata blocks that can contain these fields:
+- **JPEG:** EXIF/XMP, Photoshop/IPTC APP13 and JPEG comments.
+- **PNG:** text, compressed text, international text, EXIF and time chunks.
+- **WebP:** EXIF, XMP and IPTC chunks.
+- **Supported MP4/MOV:** QuickTime user metadata and recognized item-list metadata.
+
+**HEIF/HEIC/AVIF are inspect-only in this build.** Audio, office documents, unknown containers and unparsed/private metadata blocks are not covered by the native Android cleaner. The report and verification are limited to structures the current parser understands; an absent marker is not proof that no other metadata exists.
+
+This feature is a metadata privacy tool, not a way to defeat content recognition. It does not alter image pixels, fingerprints, visual similarity, watermarks, moderation signals, account associations, upload history, cloud copies or server-side records. Social platforms may add their own metadata or retain information independently after upload.
+
+## Processing model and current limits
+
+- **Indexing:** traverses the selected folder without following symbolic links. Unsupported file types are not passed to the cleaner.
+- **Exact duplicates:** SHA-256 is streamed in bounded buffers and parallelized across available CPU threads. A hash match and size match are used; filenames are not proof.
+- **Cleaning:** supported containers are staged, re-opened and inspected before a separate copy is published. Replace mode rechecks the source and retains a `.metaclean.bak` recovery file before replacement.
+- **LAN transfer:** optional and off by default. Starting the host binds a private-network listener on an ephemeral port and generates a temporary bearer link. Uploads are size-limited, same-origin checked, processed by the Rust container engine and returned as a ZIP. Stop the host to revoke the link.
+- **Profiles:** reusable identity profiles and a local pseudonymization salt stay in the user's application configuration folder. Each field can independently be preserved, removed, replaced or pseudonymized. Custom fields currently include Make, Model, Software, Artist/Creator, Copyright, Description, capture time, owner name, camera body serial, lens make/model/serial and image-unique ID.
+
+Hashing is streaming and can process large libraries without loading every file into memory. The current format-specific rewrite parsers still stage an individual file in memory; the default rewrite limit is 512 MiB per file and can be adjusted up to 2 GiB with `METACLEAN_MAX_REWRITE_BYTES`. Large-media streaming rewrite support is a separate engineering milestone, so very large videos may be indexed and hashed but rejected for rewriting at the current limit.
+
+The desktop LAN host currently accepts up to 25 JPEG, PNG, WebP, MP4 or MOV files per batch, with a 1 GiB aggregate upload limit. Per-file rewrite limits still apply.
+
+## Android app
+
+The Android app uses the same shared Rust engine and Slint source but a platform-specific MediaStore bridge. Android controls which photos and videos are available to the app; selected/partial media access is respected. The APK does not require Termux, Python, Go, Flask or a browser server.
+
+Install only the signed APK attached to an official GitHub Release. Android may ask you to allow the browser or file manager to install apps from that source. Install updates over the existing app so local data remains available.
+
+## Legacy local-server edition (Termux)
+
+The existing Flask/Go server is retained for current Termux users while features are migrated to the shared Rust core. It is not the native Windows/Linux desktop application and does not share the desktop executable's runtime.
+
+### Install on Termux
+
+Run inside Termux:
 
 ```bash
 pkg update -y
@@ -20,222 +114,43 @@ cd MetaClean/metaclean
 bash setup.sh
 ```
 
-### Option 2 — Direct curl (no Git required)
-
-This downloads the current `main` branch archive directly from GitHub, extracts only the runnable `metaclean/` project into `~/MetaClean`, and runs setup:
-
-```bash
-pkg update -y
-pkg install curl tar -y
-mkdir -p "$HOME/MetaClean"
-cd "$HOME/MetaClean"
-curl -fL https://github.com/0xb0rn3/MetaClean/archive/refs/heads/main.tar.gz -o metaclean.tar.gz
-tar -xzf metaclean.tar.gz --strip-components=2 MetaClean-main/metaclean
-rm metaclean.tar.gz
-bash setup.sh
-```
-
-### Option 3 — GitHub ZIP download
-
-1. Open [MetaClean on GitHub](https://github.com/0xb0rn3/MetaClean).
-2. Select **Code → Download ZIP**, then extract the archive in Termux.
-3. Enter the extracted `MetaClean-main/metaclean/` directory.
-4. Run:
-
-   ```bash
-   bash setup.sh
-   ```
-
-### Finish setup
-
-During installation, Android may ask for shared-storage permission. Tap **Allow**. The setup script automatically installs and verifies the required Termux packages (Python, Go, ExifTool, FFmpeg/ffprobe, qpdf, `termux-tools`, and `termux-api`) plus Python web-app dependencies. It compiles and startup-checks the required native Go engine before installing the global `metaclean` launcher. The Go engine is mandatory: native scanning, hashing, and visual matching do not fall back to Python.
-
-Start the dashboard from any directory:
+Grant shared-storage access when Android prompts you. The installer provisions Python, Go, ExifTool, FFmpeg/ffprobe, qpdf and the required Termux packages. Start the local dashboard with:
 
 ```bash
 metaclean
 ```
 
-Open **http://127.0.0.1:5000** in the device browser. The launcher attempts to open it automatically.
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000).
 
-Useful commands:
-
-```bash
-metaclean          # start the service
-metaclean open     # start and open the dashboard
-metaclean status   # show service state
-metaclean stop     # stop the service
-metaclean restart  # restart the service
-metaclean logs     # follow the service log
-metaclean-update   # fetch latest upstream archive and update in place
-metaclean-setup    # compatibility alias for metaclean-update
-```
-
-## Linux installation
-
-Supported package-manager families: APT, DNF, Pacman, Zypper, APK and XBPS. The installer provisions curl/tar bootstrap utilities, Python with pip/venv, Go, ExifTool, FFmpeg/ffprobe, qpdf, a virtual environment, the required native Go engine, and the global `metaclean` command. It verifies required executables before declaring success. MAT2 is optional on Linux; Go is not.
-
-Run from a cloned repository:
+Useful service commands:
 
 ```bash
-bash install-linux.sh
+metaclean          # start local service
+metaclean open     # start and open dashboard
+metaclean status   # show service status
+metaclean stop     # stop service
+metaclean restart  # restart service
+metaclean logs     # follow service log
+metaclean-update   # update legacy server edition
 ```
 
-Or install directly without cloning:
+The server's Go scanner remains internal to that older edition until exact and perceptual duplicate analysis is fully migrated to Rust.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/0xb0rn3/MetaClean/main/install-linux.sh | bash
-```
+## Privacy and safety
 
-Start with `metaclean`. The default file root is `~/MetaClean/Files`.
+The normal desktop index and processing are local. LAN hosting is explicitly user-started and off by default; it is intended only for trusted private networks. Do not port-forward it or expose it through a public reverse proxy. The remote device's original files are not changed.
 
-## Automatic Termux/Linux installer
-
-A single Unix bootstrapper detects Termux or a standard Linux distribution and starts the matching setup:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/0xb0rn3/MetaClean/main/install.sh | bash
-```
-
-Use the Windows PowerShell command in the Windows section above on Windows. The installed Windows command `metaclean-update` refreshes from the latest complete upstream ZIP archive.
-
-## Windows installation
-
-Windows 10/11 with [Windows Package Manager (winget)](https://learn.microsoft.com/windows/package-manager/winget/) is required. Open PowerShell and run:
-
-```powershell
-irm https://raw.githubusercontent.com/0xb0rn3/MetaClean/main/install.ps1 | iex
-```
-
-The bootstrapper installs Python 3.12, Go, FFmpeg/ffprobe, ExifTool and qpdf, verifies required executables and Python imports, compiles and verifies the required native Go engine, creates a virtual environment, installs the Flask dashboard requirements, and adds `metaclean` to the user's PATH. Windows Package Manager (winget/App Installer) must already be available. Termux setup also installs the `termux-api` package automatically; Android still requires the separate Termux:API companion app from the same distribution source as Termux. Open a new PowerShell window and run:
-
-```powershell
-metaclean
-```
-
-The default file root is `%USERPROFILE%\MetaClean\Files`.
-
-### Updating
-
-Use the installed updater on Termux and Linux:
-
-```bash
-metaclean-update
-```
-
-On Windows, open PowerShell and run:
-
-```powershell
-metaclean-update
-```
-
-The updater downloads the **complete latest `main` branch archive** from GitHub (codeload), extracts it into a temporary directory, validates that the expected application and installer files exist, and runs the newest platform installer.
-
-**Existing installations created before `metaclean-update` was introduced need a one-time updater bootstrap.** On Termux, run this once from any directory:
-
-```bash
-pkg install curl tar -y
-TMP="$(mktemp -d)"
-curl -fL --retry 3 https://codeload.github.com/0xb0rn3/MetaClean/tar.gz/refs/heads/main -o "$TMP/source.tar.gz"
-mkdir -p "$TMP/source"
-tar -xzf "$TMP/source.tar.gz" -C "$TMP/source" --strip-components=1
-bash "$TMP/source/metaclean/setup.sh"
-rm -rf "$TMP"
-```
-
-On Linux or Windows, rerun the current full-archive installer once using the installation commands above. Subsequent updates use the persistent `metaclean-update` command. It does not fetch individual `raw.githubusercontent.com` files, so deleting or renaming an individual raw-file URL does not break an existing installation's update command. The updater is installed locally and remains available even if its original source file is later removed upstream. The current installation is not overwritten if the downloaded archive is incomplete. A working network connection and the platform's package/bootstrap tools are still required.
-
-This updates application source and rebuilds the required Go engine. It does not delete the user's media, settings stored outside the application directory, or recovery backups. Git users can still use `git pull` for source-checkout development; use `metaclean-update` to refresh the installed application.
-
-## Features
-
-- Recursive inventory of accessible regular files under `~/storage/shared`, including unsupported extensions.
-- Metadata inspection using ExifTool and MAT2 when available. Termux deliberately skips MAT2 and uses ExifTool, FFmpeg and built-in document fallbacks.
-- **Meta FBMD detection and removal for JPEGs**: parses JPEG APP13 → Photoshop IRB → IPTC (resource `0x0404`) and validates FBMD records in IPTC Special Instructions. It clears the FBMD record bytes in the cleaned copy and, after the copy is produced, the source JPEG too. It does not re-encode image pixels or blank unrelated IPTC resources.
-- Image and video thumbnails, file filtering, progress tracking, and batch jobs.
-- **Native duplicate engine** uses bounded Go worker pools for streaming SHA-256 matching and optional perceptual image matching. Exact mode finds byte-identical files regardless of names or folders. Deep visual mode uses FFmpeg-decoded 256-bit fingerprints to find likely resized, recompressed or re-encoded images. Visual matches are candidates, not proof of equivalence; they require manual selection and are re-fingerprinted before removal. No Python hashing or visual-scan fallback is used.
-- **RUN ALL** scans storage and applies the selected output mode to each supported original. The default is verified atomic replacement at the original path with a retained `.metaclean.bak` recovery copy.
-- **Separate copy mode** writes adjacent `.cleaned` files and retains originals by default. Its optional delete-source switch is off by default and only removes a source after verification succeeds.
-- Optional **Host for devices on your local network** turns the computer or Termux device into a processing server. Another device opens a generated link, uploads supported files, and downloads a ZIP cleaned by the host's CPU and installed tools.
-- Termux uses the same all-interface server listener, token-protected upload portal and temporary-file processing path as Linux and Windows. While Termux Host mode is enabled, MetaClean requests an Android wake lock through Termux:API and releases it when hosting is stopped.
-- Remote uploads and outputs use a temporary host directory and are removed when the download response closes. Remote source files are never written into the host's normal inventory and the source on the uploading device is not changed.
-- Optional monitoring detects new or changed supported files and sanitizes them into copies while the MetaClean service is running.
-- Verified atomic replacement is the default: staged output is flushed and checked, a recovery backup is retained, then the cleaned file takes the original path. Separate-copy mode remains available.
-- Explicitly confirmed deletion; Termux:API notifications when the matching package and Android app are installed.
-- Local dashboard protected by a per-process API token. LAN uploads are disabled until the host explicitly enables them and shares the generated access link.
-
-## Fast processing and native engine
-
-MetaClean requires a compiled, dependency-free Go engine for file hashing, exact duplicate grouping, perceptual image fingerprints, visual candidate clustering, and duplicate-group ranking. The installer provisions Go and builds the native executable; startup checks fail visibly if that engine is missing. The scanner uses a same-size prefilter, bounded goroutines, fixed-size streaming buffers, and a bounded top-K image inventory. It does not retain full image pixels or load whole media files into RAM for hashing. The Flask dashboard/API still uses Python, but Python is not a fallback for native scanning, hashing, or visual matching.
-
-Metadata cleaning also uses bounded concurrency across independent files. This is not an unbounded thread-per-file design: tools such as FFmpeg and ExifTool can consume substantial memory themselves. Defaults are conservative and can be tuned before startup:
-
-| Variable | Default | Purpose |
-|---|---:|---|
-| `MCLEAN_WORKERS` | CPU-aware, 2–4 | Overall worker ceiling |
-| `MCLEAN_HASH_WORKERS` | Worker ceiling | Exact-hash worker count |
-| `MCLEAN_CLEAN_WORKERS` | Up to 4 | Concurrent file-cleaning workers |
-| `MCLEAN_VISUAL_LIMIT` | 5000 | Maximum photos analysed in a deep visual pass |
-
-All worker values are clamped internally. Visual decoding uses at most two concurrent FFmpeg workers to limit memory pressure. Increasing concurrency may improve SSD throughput but also increases battery use, memory pressure and heat on phones. The dashboard reports whether the required Go engine is active; if it is unavailable, it reports an installation error rather than switching to Python.
-
-## Intelligent duplicate detection
-
-**Fast exact scan** compares SHA-256 content hashes after a same-size prefilter. Names and directories do not need to match. It excludes known cache/temp clutter and does not count hard links as separate physical copies. Groups are ordered by reclaimable space; the suggested keeper favours larger files and then newer timestamps. File size is a heuristic, not proof of better resolution.
-
-Enable **Deep scan: include visually similar photos** for perceptual image matching. FFmpeg scales each still image to a tiny grayscale grid and MetaClean computes a 256-bit difference hash. Candidates are grouped only when they match one representative image within the similarity threshold; transitive chains are not merged. The scan stores a content hash and visual fingerprint for each result and rechecks both before deleting a visual candidate.
-
-Visual matching is opt-in because decoding every image takes materially longer than exact hashing. It analyses up to `MCLEAN_VISUAL_LIMIT` photos per run (default 5000); the report states how many were not analysed when the cap is reached. It targets still images, not visually similar video clips. A visual match means perceptual similarity, not proof that two photos are interchangeable. Inspect the previews and paths before confirming removal.
-
-## Verified replacement and recovery
-
-The default output mode stages the cleaned file beside its destination, checks that it is usable, verifies flagged metadata, confirms the source did not change while cleaning, creates a `.metaclean.bak` copy, and atomically swaps the staged file into the original path. A failed or incomplete verification prevents replacement. The recovery backup is retained; remove it only after checking the replacement and keeping another backup.
-
-Separate-copy mode remains available. Its optional delete-source switch only removes the source after the cleaned output passes verification. This switch is off by default. Neither replacement nor ordinary deletion guarantees secure erasure of flash storage, filesystem snapshots, cloud copies or backups.
-## Smarter file discovery
-
-The main **Media & docs** view prioritises recognised user content instead of filling the dashboard with miscellaneous app and system files. Detection covers common photos and camera RAW formats, video containers, audio formats, and office/document formats, including formats that are view-only.
-
-- **Other files** remains available as a separate tab for unrecognised file types.
-- Obvious clutter is excluded from inventory: cache/thumbnail/temp folders, `.nomedia`, OS housekeeping files, and incomplete download/temp/lock/log files.
-- Detection is broader than cleaning support. Files labelled **view only** can be browsed but cannot be selected for batch cleaning unless a safe cleaner is registered.
-- RUN ALL and automatic monitoring still operate only on the existing safe-cleaner registry. Detecting a file does not make it eligible for cleaning.
-
-## Supported formats
-
-| Kind | Extensions |
-|---|---|
-| Images | JPG, JPEG, PNG, WebP, HEIC |
-| Video | MP4, MKV, MOV |
-| Audio | MP3, FLAC |
-| Documents | PDF, DOCX, XLSX, PPTX |
-
-Actual cleaning coverage depends on installed tools and each format's support. Unsupported file types remain visible in the inventory and are not sent to a generic destructive fallback.
-
-## Storage and privacy notes
-
-- Android's protected `Android/data` and `Android/obb` directories are excluded; ordinary Termux shared-storage permission does not grant access to them.
-- The server's network listener is guarded: the normal dashboard and API remain loopback-only; the separate upload portal accepts private-LAN clients only while Host mode is enabled and only with its generated bearer link.
-- Host mode is intended for a trusted Wi-Fi/LAN. Do not port-forward TCP 5000 or expose the host to the public internet. Stop hosting to revoke the current link.
-- On Termux, install the separate Termux:API Android app from the same source as the Termux app; the `termux-api` package alone does not install that Android companion. Host mode displays whether the wake-lock request succeeded. The lock uses additional battery power, and Android vendor battery controls or Wi-Fi changes can still interrupt service. Keep the phone on the same Wi-Fi network as clients and stop hosting when finished.
-- A remote upload is temporarily written to the host's system temp directory for processing and download. Normal completion removes the temporary workspace when the response closes; an abrupt power loss or process kill can interrupt that cleanup.
-- Default cleaning uses verified atomic replacement and retains a `.metaclean.bak` recovery copy. Separate-copy mode remains available; its optional delete-source switch is independent and off by default.
-- Exact matching requires byte-identical content. Deep visual matching uses a 256-bit fingerprint as a still-image heuristic and may return false positives; inspect previews and paths carefully. Visual analysis is capped at 5,000 images per scan by default. Duplicate scanning includes accessible regular files even when MetaClean cannot clean the format. Keep one copy per group; deletion is ordinary filesystem deletion.
-- Meta FBMD scrubbing is currently specific to valid records in JPEG Photoshop/IPTC APP13 blocks. It does not claim to remove every Facebook-related identifier from every format or remove server-side/social-platform records.
-- Metadata removal is format-specific. A clean verification scan is not proof that every possible embedded provenance structure has been removed.
-- MetaClean is **not** a secure-erasure tool. Flash storage wear levelling, snapshots, caches, and cloud backups prevent reliable forensic erasure through ordinary file deletion.
-- Keep independent backups of important files. Use replace and delete actions carefully.
+A successful verification scan only confirms the fields that the selected container parser can inspect. Metadata removal is format-specific and is not secure erasure; it cannot remove information from external backups, cloud copies, caches or previously shared files. Keep independent backups of important media.
 
 ## Project layout
 
-The runnable project is in `metaclean/`. The self-contained source bundle is also provided as `MetaClean-Termux.tar.xz`.
+- `android-rust/` — shared Rust library, desktop binary, Slint UI, container parsers, identity profiles and LAN host.
+- `android/` — Android packaging, manifest and native activity wrapper.
+- `metaclean/` — legacy Termux browser server and Go duplicate scanner.
+- `packaging/` — Linux and Windows per-user installation files.
+- `site/` — public project and download pages.
+- `.github/workflows/` — Android, desktop and release validation/build workflows.
 
-## License and original-author attribution
+## License and attribution
 
-MetaClean is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE).
-
-The accompanying [NOTICE](NOTICE) identifies the original project author and repository owner as **@0xb0rn3** and links to the original repository: https://github.com/0xb0rn3/MetaClean.
-
-Apache License 2.0 Section 4(c) and (d) require downstream distributors of source or derivative works to retain applicable original attribution notices and, because this project includes a NOTICE file, to carry a readable copy of its applicable attribution in the NOTICE file, source, accompanying documentation, or the derivative application's normal notices display. The MetaClean dashboard and remote upload portal also show the original-author credit.
-
-You may modify and redistribute the project under the Apache 2.0 terms. Mark modified files clearly and do not imply that the original author endorses a fork. See the full license for the exact conditions.
+MetaClean is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution to the original project author, **@0xb0rn3**. Modified files must be marked as changed, and forks must not imply endorsement by the original author.

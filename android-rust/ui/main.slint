@@ -1,0 +1,767 @@
+import { ScrollView, ComboBox } from "std-widgets.slint";
+
+export struct MediaRow {
+    media_id: string,
+    display_name: string,
+    media_kind: string,
+    detail: string,
+    state: string,
+}
+
+component HoldToConfirm inherits Rectangle {
+    in property<string> label: "Delete selected media";
+    in property<bool> enabled: false;
+    in property<int> hold-duration-ms: 900;
+    in-out property<int> hold-progress-ms: 0;
+    in-out property<bool> hold-complete: false;
+    callback confirmed();
+
+    height: 60px;
+    background: root.enabled ? #171114 : #151719;
+    border-color: touch.pressed ? #B15A61 : #5A3539;
+    border-width: 1px;
+    border-radius: 10px;
+    clip: true;
+
+    progress-fill := Rectangle {
+        x: 0px;
+        y: 0px;
+        height: parent.height;
+        width: parent.width * (root.hold-progress-ms * 1.0 / root.hold-duration-ms);
+        background: #67353B;
+        opacity: root.enabled ? 0.78 : 0;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: root.hold-complete ? "Hold confirmed" : root.label;
+            color: root.enabled ? #F1F4F5 : #8B9690;
+            font-size: 14px;
+            font-weight: 650;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.hold-complete ? "Awaiting the selected media action" : "Press and hold for 0.9 seconds · release to cancel";
+            color: root.enabled ? #D0B9BC : #7C8B83;
+            font-size: 11px;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.hold-progress-ms = 0;
+                root.hold-complete = false;
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                if (!root.hold-complete) {
+                    root.hold-progress-ms = 0;
+                }
+            }
+        }
+    }
+
+    Timer {
+        interval: 30ms;
+        running: touch.pressed && !root.hold-complete;
+        triggered => {
+            root.hold-progress-ms = min(root.hold-duration-ms, root.hold-progress-ms + 30);
+            if (root.hold-progress-ms >= root.hold-duration-ms) {
+                root.hold-complete = true;
+                root.confirmed();
+            }
+        }
+    }
+}
+
+component IdentityFieldEditor inherits HorizontalLayout {
+    in property<string> label;
+    in property<[string]> options;
+    in-out property<string> value;
+    in-out property<string> policy;
+    spacing: 8px;
+    Text {
+        text: root.label;
+        color: #87939A;
+        width: 112px;
+        vertical-alignment: center;
+        font-size: 11px;
+    }
+    TextInput {
+        text <=> root.value;
+        color: #F1F4F5;
+        font-size: 12px;
+        horizontal-stretch: 1;
+    }
+    ComboBox {
+        model: root.options;
+        current-value <=> root.policy;
+        width: 120px;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "MetaClean";
+    width: root.is-desktop ? 1180px : 412px;
+    height: root.is-desktop ? 820px : 892px;
+    background: #050608;
+
+    in property<bool> is-desktop: false;
+    in-out property<string> root-path: "";
+    in-out property<string> source-action-label: "Grant gallery access";
+    in-out property<string> lan-summary: "LAN hosting is off.";
+    in-out property<bool> has-selection: false;
+    in-out property<string> camera-make: "";
+    in-out property<string> camera-model: "";
+    in-out property<string> identity-software: "";
+    in-out property<string> identity-creator: "";
+    in-out property<string> identity-copyright: "";
+    in-out property<string> identity-description: "";
+    in-out property<string> identity-capture-time: "";
+    in-out property<string> identity-image-unique-id: "";
+    in-out property<string> identity-owner-name: "";
+    in-out property<string> identity-camera-serial: "";
+    in-out property<string> identity-lens-make: "";
+    in-out property<string> identity-lens-model: "";
+    in-out property<string> identity-lens-serial: "";
+    in property<[string]> identity-policy-options: ["Replace", "Remove", "Pseudonymize", "Preserve"];
+    in-out property<string> make-policy: "Replace";
+    in-out property<string> model-policy: "Replace";
+    in-out property<string> software-policy: "Replace";
+    in-out property<string> creator-policy: "Replace";
+    in-out property<string> copyright-policy: "Replace";
+    in-out property<string> description-policy: "Replace";
+    in-out property<string> capture-time-policy: "Replace";
+    in-out property<string> image-unique-id-policy: "Remove";
+    in-out property<string> owner-name-policy: "Remove";
+    in-out property<string> camera-serial-policy: "Remove";
+    in-out property<string> lens-make-policy: "Remove";
+    in-out property<string> lens-model-policy: "Remove";
+    in-out property<string> lens-serial-policy: "Remove";
+    in-out property<string> identity-profile-name: "My camera profile";
+    in-out property<[string]> profile-names: ["Custom"];
+    in-out property<string> selected-profile-name: "Custom";
+
+    in-out property<string> status-message: "Grant gallery access to index photos and videos";
+    in-out property<string> active-tab: "Photos";
+    in-out property<string> search-query: "";
+    in-out property<string> photo-count: "—";
+    in-out property<string> video-count: "—";
+    in-out property<string> clean-count: "0";
+    in-out property<string> gallery-summary: "Grant photo and video access to scan this device.";
+    in-out property<[MediaRow]> media-items: [];
+    in-out property<string> selected-media-id: "";
+    in-out property<string> selected-media-name: "";
+    in-out property<string> inspection-summary: "Select a photo or video to inspect its embedded metadata.";
+    in-out property<bool> can-delete-selected: false;
+
+    callback action(string);
+
+    VerticalLayout {
+        spacing: 0px;
+
+        Rectangle {
+            background: #050608;
+            height: 68px;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                alignment: center;
+                spacing: 10px;
+                Rectangle {
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 8px;
+                    background: #D6E0E4;
+                    Text {
+                        text: "M";
+                        color: #11171B;
+                        font-size: 19px;
+                        font-weight: 800;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    spacing: 0px;
+                    Text { text: "MetaClean"; color: #F1F4F5; font-size: 20px; font-weight: 700; }
+                    Text { text: root.is-desktop ? "DESKTOP LIBRARY" : "MEDIA LIBRARY"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
+                }
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                Text { text: "LOCAL"; color: #8BC9A7; font-size: 11px; }
+            }
+        }
+
+        Rectangle {
+            background: #0C0F12;
+            height: 104px;
+            border-color: #303940;
+            border-width: 1px;
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 14px;
+                spacing: 8px;
+                Text { text: root.is-desktop ? "Media library" : "Your gallery"; color: #F1F4F5; font-size: 23px; font-weight: 700; }
+                Text { text: root.status-message; color: #B3BDC3; font-size: 13px; }
+            }
+        }
+
+        HorizontalLayout {
+            height: 76px;
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 10px;
+            Rectangle {
+                horizontal-stretch: 1;
+                background: #151A1F;
+                border-radius: 10px;
+                border-color: #303940;
+                border-width: 1px;
+                VerticalLayout {
+                    padding-left: 13px;
+                    padding-top: 10px;
+                    spacing: 3px;
+                    Text { text: root.photo-count; color: #F1F4F5; font-size: 21px; font-weight: 700; }
+                    Text { text: "PHOTOS"; color: #87939A; font-size: 10px; }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                background: #151A1F;
+                border-radius: 10px;
+                border-color: #303940;
+                border-width: 1px;
+                VerticalLayout {
+                    padding-left: 13px;
+                    padding-top: 10px;
+                    spacing: 3px;
+                    Text { text: root.video-count; color: #F1F4F5; font-size: 21px; font-weight: 700; }
+                    Text { text: "VIDEOS"; color: #87939A; font-size: 10px; }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                background: #151A1F;
+                border-radius: 10px;
+                border-color: #303940;
+                border-width: 1px;
+                VerticalLayout {
+                    padding-left: 13px;
+                    padding-top: 10px;
+                    spacing: 3px;
+                    Text { text: root.clean-count; color: #8BC9A7; font-size: 21px; font-weight: 700; }
+                    Text { text: "VERIFIED"; color: #87939A; font-size: 10px; }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 52px;
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                background: root.active-tab == "Photos" ? #202830 : #0C0F12;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: root.active-tab == "Photos" ? #65747D : #303940;
+                TouchArea {
+                    clicked => { root.active-tab = "Photos"; root.action("Photos"); }
+                    Text {
+                        text: "Photos";
+                        color: root.active-tab == "Photos" ? #F1F4F5 : #B3BDC3;
+                        font-size: 14px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                background: root.active-tab == "Videos" ? #202830 : #0C0F12;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: root.active-tab == "Videos" ? #65747D : #303940;
+                TouchArea {
+                    clicked => { root.active-tab = "Videos"; root.action("Videos"); }
+                    Text {
+                        text: "Videos";
+                        color: root.active-tab == "Videos" ? #F1F4F5 : #B3BDC3;
+                        font-size: 14px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 48px;
+            background: #0C0F12;
+            border-color: #303940;
+            border-width: 1px;
+            border-radius: 9px;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                alignment: center;
+                spacing: 8px;
+                Text { text: "⌕"; color: #B3BDC3; font-size: 21px; }
+                Text { text: "Search"; color: #87939A; font-size: 12px; }
+                TextInput {
+                    text <=> root.search-query;
+                    color: #F1F4F5;
+                    font-size: 14px;
+                }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Text { text: root.is-desktop ? "INDEXED MEDIA" : "MEDIA ON THIS DEVICE"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
+                Text { text: root.gallery-summary; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
+                if root.media-items.length == 0 : Rectangle {
+                    height: 108px;
+                    background: #0C0F12;
+                    border-color: #303940;
+                    border-width: 1px;
+                    border-radius: 10px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 5px;
+                        Text { text: "No indexed media yet"; color: #F1F4F5; font-size: 15px; font-weight: 650; }
+                        Text { text: root.is-desktop ? "Choose a library folder, then scan. Files are indexed locally." : "Grant access, then scan. Android may limit the gallery to items you select."; color: #87939A; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+                for item in root.media-items : Rectangle {
+                    height: 62px;
+                    background: root.selected-media-id == item.media_id ? #202830 : #0C0F12;
+                    border-color: root.selected-media-id == item.media_id ? #65747D : #303940;
+                    border-width: 1px;
+                    border-radius: 9px;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        Rectangle {
+                            width: 30px;
+                            height: 34px;
+                            border-radius: 6px;
+                            background: #171F20;
+                            Text {
+                                text: item.media_kind == "Video" ? "VID" : "IMG";
+                                color: #A8D8BB;
+                                font-size: 9px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        VerticalLayout {
+                            vertical-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: item.display_name; color: #ECF2EF; font-size: 12px; overflow: elide; }
+                            Text { text: item.detail; color: #87939A; font-size: 10px; overflow: elide; }
+                        }
+                        Text { text: item.state; color: #A8D8BB; font-size: 9px; }
+                    }
+                    TouchArea {
+                        clicked => {
+                            root.selected-media-id = item.media_id;
+                            root.selected-media-name = item.display_name;
+                            root.action("select-media");
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: #293530; }
+                Text { text: "SAFE BY DEFAULT"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
+                Text {
+                    text: "Nothing changes without verification.";
+                    color: #F1F4F5;
+                    font-size: 20px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "Cleaning will stage a separate output and verify the container before replacement is offered. Selection alone never enables deletion.";
+                    color: #B3BDC3;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 50px;
+                    background: #D6E0E4;
+                    border-radius: 9px;
+                    TouchArea {
+                        clicked => { root.action("grant-media-access"); }
+                        Text {
+                            text: root.source-action-label;
+                            color: #11171B;
+                            font-size: 13px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 50px;
+                    border-radius: 9px;
+                    border-color: #303940;
+                    border-width: 1px;
+                    background: #0C0F12;
+                    TouchArea {
+                        clicked => { root.action("scan"); }
+                        Text {
+                            text: root.is-desktop ? "Refresh library index" : "Scan for new media";
+                            color: #F1F4F5;
+                            font-size: 13px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 1px;
+                    background: #293530;
+                }
+                Rectangle {
+                    background: #0C0F12;
+                    border-color: #303940;
+                    border-width: 1px;
+                    border-radius: 9px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 7px;
+                        Text { text: "LOCAL NETWORK"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: root.lan-summary; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
+                        Rectangle {
+                            height: 44px;
+                            background: #151A1F;
+                            border-radius: 8px;
+                            border-color: #303940;
+                            border-width: 1px;
+                            TouchArea {
+                                clicked => { root.action("LAN"); }
+                                Text { text: "Start / stop private LAN host"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+                if root.has-selection : Rectangle {
+                    background: #0C0F12;
+                    border-color: #303940;
+                    border-width: 1px;
+                    border-radius: 9px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Text { text: "METADATA IDENTITY PROFILE"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: "Edit the camera and creator fields for this export. These values are user-supplied metadata, not verified capture provenance."; color: #B3BDC3; font-size: 11px; wrap: word-wrap; }
+                        IdentityFieldEditor {
+                            label: "Camera make";
+                            value <=> root.camera-make;
+                            policy <=> root.make-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Camera model";
+                            value <=> root.camera-model;
+                            policy <=> root.model-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Software";
+                            value <=> root.identity-software;
+                            policy <=> root.software-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Creator / author";
+                            value <=> root.identity-creator;
+                            policy <=> root.creator-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Copyright";
+                            value <=> root.identity-copyright;
+                            policy <=> root.copyright-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Description";
+                            value <=> root.identity-description;
+                            policy <=> root.description-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Capture time";
+                            value <=> root.identity-capture-time;
+                            policy <=> root.capture-time-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Image unique ID";
+                            value <=> root.identity-image-unique-id;
+                            policy <=> root.image-unique-id-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Owner name";
+                            value <=> root.identity-owner-name;
+                            policy <=> root.owner-name-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Camera serial";
+                            value <=> root.identity-camera-serial;
+                            policy <=> root.camera-serial-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Lens make";
+                            value <=> root.identity-lens-make;
+                            policy <=> root.lens-make-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Lens model";
+                            value <=> root.identity-lens-model;
+                            policy <=> root.lens-model-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Lens serial";
+                            value <=> root.identity-lens-serial;
+                            policy <=> root.lens-serial-policy;
+                            options: root.identity-policy-options;
+                        }
+                        Text { text: "Choose a policy separately for each field. Replace writes your value; Pseudonymize creates a stable local alias."; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Profile name"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            TextInput { text <=> root.identity-profile-name; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Saved profiles"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            ComboBox { model: root.profile-names; current-value <=> root.selected-profile-name; horizontal-stretch: 1; }
+                            Rectangle {
+                                width: 78px;
+                                height: 36px;
+                                background: #151A1F;
+                                border-color: #303940;
+                                border-width: 1px;
+                                border-radius: 8px;
+                                TouchArea {
+                                    clicked => { root.action("identity-load-saved"); }
+                                    Text { text: "Load"; color: #F1F4F5; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 38px;
+                                background: #151A1F;
+                                border-color: #303940;
+                                border-width: 1px;
+                                border-radius: 8px;
+                                TouchArea {
+                                    clicked => { root.action("identity-save"); }
+                                    Text { text: "Save current profile"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 38px;
+                                background: #151A1F;
+                                border-color: #303940;
+                                border-width: 1px;
+                                border-radius: 8px;
+                                TouchArea {
+                                    clicked => { root.action("identity-refresh-profiles"); }
+                                    Text { text: "Refresh saved list"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 40px;
+                            background: #17231D;
+                            border-color: #3B5949;
+                            border-width: 1px;
+                            border-radius: 8px;
+                            TouchArea {
+                                clicked => { root.action("identity-apply-saved"); }
+                                Text { text: "Apply the selected saved profile to a verified copy"; color: #8BC9A7; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 42px;
+                                background: #8BC9A7;
+                                border-radius: 8px;
+                                TouchArea {
+                                    clicked => { root.action("identity-custom"); }
+                                    Text { text: "Create profile copy"; color: #101B16; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 42px;
+                                background: #151A1F;
+                                border-color: #303940;
+                                border-width: 1px;
+                                border-radius: 8px;
+                                TouchArea {
+                                    clicked => { root.action("identity-generic"); }
+                                    Text { text: "Generic camera"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 42px;
+                                background: #151A1F;
+                                border-color: #303940;
+                                border-width: 1px;
+                                border-radius: 8px;
+                                TouchArea {
+                                    clicked => { root.action("identity-pseudonym"); }
+                                    Text { text: "Pseudonym"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 38px;
+                            border-radius: 8px;
+                            border-color: #303940;
+                            border-width: 1px;
+                            background: transparent;
+                            TouchArea {
+                                clicked => { root.action("identity-remove"); }
+                                Text { text: "Remove camera and creator identity"; color: #D3A0A4; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        Text { text: "Supported custom identity fields: JPEG, PNG and WebP. MP4/MOV identity editing is not yet enabled."; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                    }
+                }
+                if root.is-desktop && root.has-selection : Rectangle {
+                    background: #0C0F12;
+                    border-color: #303940;
+                    border-width: 1px;
+                    border-radius: 9px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Text { text: "CLEANING"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                        Rectangle {
+                            height: 44px;
+                            background: #8BC9A7;
+                            border-radius: 8px;
+                            TouchArea {
+                                clicked => { root.action("clean-copy"); }
+                                Text { text: "Create verified cleaned copy"; color: #101B16; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        HoldToConfirm {
+                            label: "Hold to replace original · backup retained";
+                            enabled: true;
+                            confirmed => { root.action("replace-confirmed"); }
+                        }
+                    }
+                }
+                if root.selected-media-id != "" : Rectangle {
+                    background: #0C1112;
+                    border-color: #293530;
+                    border-width: 1px;
+                    border-radius: 9px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+                        Text { text: "INSPECTION · " + root.selected-media-name; color: #A8D8BB; font-size: 10px; }
+                        Text { text: root.inspection-summary; color: #B3BDC3; font-size: 11px; wrap: word-wrap; }
+                    }
+                }
+                Text { text: "DESTRUCTIVE ACTIONS"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
+                HoldToConfirm {
+                    label: root.can-delete-selected ? "Delete selected original" : "Verify a clean result first";
+                    enabled: root.can-delete-selected;
+                    confirmed => { root.action("delete-confirmed"); }
+                }
+            }
+        }
+
+
+        Rectangle {
+            height: 78px;
+            background: #0C0F12;
+            border-color: #303940;
+            border-width: 1px;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 4px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    TouchArea {
+                        clicked => { root.action("Gallery"); }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "▦"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: "Gallery"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    TouchArea {
+                        clicked => { root.action("Activity"); }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "↻"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: "Activity"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    TouchArea {
+                        clicked => { root.action("LAN"); }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "⌁"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: "LAN"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    TouchArea {
+                        clicked => { root.action("Settings"); }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "⚙"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: "Settings"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
