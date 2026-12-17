@@ -82,7 +82,7 @@ mod tests {
         assert_eq!(removed, 2);
         assert!(!out.windows(4).any(|w| w == b"EXIF"));
         assert!(!out.windows(4).any(|w| w == b"XMP "));
-        assert!(out.windows(9).any(|w| w == b"image-data"));
+        assert!(out.windows(10).any(|w| w == b"image-data"));
         assert_eq!(out[20] & 0x0C, 0);
     }
 }
