@@ -31,6 +31,7 @@ fn android_main(app: slint::android::AndroidApp) {
             match action.as_str() {
                 "grant-media-access" => window.set_status_message("Android gallery permission bridge is being initialized".into()),
                 "scan" => window.set_status_message("MediaStore scanner is being initialized".into()),
+                "delete-confirmed" => window.set_status_message("Hold confirmed. No media is selected yet; deletion stays unavailable until a verified item is selected.".into()),
                 "Gallery" | "Photos" | "Videos" => {},
                 "Activity" | "LAN" | "Settings" => window.set_status_message(format!("{action} screen is being initialized").into()),
                 _ => {},
