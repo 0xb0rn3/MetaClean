@@ -3,12 +3,13 @@ use std::os::fd::FromRawFd;
 use std::path::Path;
 
 use jni::{
-    Env, JavaVM,
+    Env,
     objects::{JObject, JString, JValue},
     refs::Global,
     sys::jobject,
+    vm::JavaVM,
 };
-use slint::android::android_activity::AndroidApp;
+use slint::android::AndroidApp;
 
 use crate::media::{MediaItem, MediaKind, MediaState};
 
@@ -367,15 +368,16 @@ fn sdk_version(env: &mut Env<'_>) -> jni::errors::Result<i32> {
 
 fn with_activity<T>(
     app: &AndroidApp,
-    callback: impl FnOnce(&mut Env<'_>, &JObject<'static>) -> jni::errors::Result<T>,
+    callback: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> jni::errors::Result<T>,
 ) -> jni::errors::Result<T> {
+    // android-activity documents both pointers as unowned references that
+    // remain valid for the lifetime of the AndroidApp.
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
-    let raw_activity: jobject = app.activity_as_ptr().cast();
+    let raw_activity: jobject = app.activity_as_ptr() as _;
     vm.attach_current_thread(|env| {
-        // SAFETY: android-activity documents this as an unowned global Activity
-        // reference valid for the AndroidApp lifetime. This borrowed cast does
-        // not delete that reference when dropped.
-        let activity = unsafe { env.as_cast_raw::<Global<JObject<'static>>>(&raw_activity)? };
+        // SAFETY: This is an unowned global Activity reference. Cast keeps
+        // ownership external; dropping it must not delete the JNI reference.
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw_activity)? };
         callback(env, activity.as_ref())
     })
 }
