@@ -217,7 +217,10 @@ fn android_main(app: slint::android::AndroidApp) {
                                     let status = format!("Inspection complete · {count} metadata findings");
                                     window.set_inspection_summary(summary.into());
                                     if let Some(thumbnail) = preview {
-                                        window.set_selected_preview(thumbnail.to_slint_image());
+                                        let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                                            &thumbnail.rgba, thumbnail.width, thumbnail.height
+                                        );
+                                        window.set_selected_preview(slint::Image::from_rgba8(pixels));
                                     }
                                     window.set_status_message(status.into());
                                     window.set_can_delete_selected(false);
