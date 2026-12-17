@@ -57,6 +57,7 @@ pub fn request_gallery_permissions(app: AndroidApp) {
                 &[
                     "android.permission.READ_MEDIA_IMAGES",
                     "android.permission.READ_MEDIA_VIDEO",
+                    "android.permission.READ_MEDIA_AUDIO",
                 ]
             } else {
                 &["android.permission.READ_EXTERNAL_STORAGE"]
