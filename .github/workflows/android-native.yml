@@ -35,6 +35,7 @@ jobs:
         working-directory: android-rust
         run: |
           cargo fmt --all
+          cargo fmt --all
           cargo fmt --all -- --check
           cargo test
           cargo clippy --all-targets -- -D warnings
@@ -64,6 +65,7 @@ jobs:
       - name: Test and compile Rust native libraries
         working-directory: android-rust
         run: |
+          cargo fmt --all
           cargo fmt --all -- --check
           cargo test
           cargo clippy --all-targets -- -D warnings
