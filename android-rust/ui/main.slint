@@ -158,6 +158,8 @@ export component MainWindow inherits Window {
     in-out property<string> selected-media-name: "";
     in-out property<string> inspection-summary: "Select a photo or video to inspect its embedded metadata.";
     in-out property<bool> can-delete-selected: false;
+    in-out property<bool> can-clean-selected: false;
+    in-out property<bool> remove-content-credentials: false;
 
     callback action(string);
 
@@ -727,7 +729,7 @@ export component MainWindow inherits Window {
                         Text { text: "Supported custom identity fields: JPEG, PNG and WebP. MP4/MOV identity editing is not yet enabled."; color: #87939A; font-size: 10px; wrap: word-wrap; }
                     }
                 }
-                if root.is-desktop && root.has-selection : Rectangle {
+                if root.has-selection : Rectangle {
                     background: #0C0F12;
                     border-color: #303940;
                     border-width: 1px;
@@ -736,18 +738,35 @@ export component MainWindow inherits Window {
                         padding: 12px;
                         spacing: 8px;
                         Text { text: "CLEANING"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                        Text {
+                            text: root.can-clean-selected ? "Supported Rust writer available. The original remains read-only." : "This file is indexed for inspection, but no verified Rust writer is available yet.";
+                            color: #B3BDC3; font-size: 11px; wrap: word-wrap;
+                        }
                         Rectangle {
                             height: 44px;
-                            background: #8BC9A7;
+                            background: root.can-clean-selected ? #8BC9A7 : #252B30;
                             border-radius: 8px;
                             TouchArea {
+                                enabled: root.can-clean-selected;
                                 clicked => { root.action("clean-copy"); }
-                                Text { text: "Create verified cleaned copy"; color: #101B16; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: root.can-clean-selected ? "Create verified cleaned copy" : "Format is currently inspect-only"; color: root.can-clean-selected ? #101B16 : #87939A; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
-                        HoldToConfirm {
+                        Rectangle {
+                            height: 40px;
+                            background: root.remove-content-credentials ? #17231D : #151A1F;
+                            border-radius: 8px;
+                            border-color: #303940;
+                            border-width: 1px;
+                            TouchArea {
+                                clicked => { root.remove-content-credentials = !root.remove-content-credentials; }
+                                Text { text: root.remove-content-credentials ? "✓ Remove embedded Content Credentials (C2PA)" : "Keep embedded Content Credentials (C2PA)"; color: root.remove-content-credentials ? #8BC9A7 : #B3BDC3; font-size: 10px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        Text { text: "Removing C2PA deletes the embedded provenance record; this choice is separate and off by default."; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                        if root.is-desktop : HoldToConfirm {
                             label: "Hold to replace original · backup retained";
-                            enabled: true;
+                            enabled: root.can-clean-selected;
                             confirmed => { root.action("replace-confirmed"); }
                         }
                     }
