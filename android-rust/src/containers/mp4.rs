@@ -5,12 +5,34 @@ const C2PA_UUID: [u8; 16] = [
     0x92, 0x97, 0x58, 0x28, 0x87, 0x7E, 0xC4, 0x81,
 ];
 
-pub fn is_iso_bmff(input: &[u8]) -> bool {
-    input.len() >= 12 && (&input[4..8] == b"ftyp" || &input[4..8] == b"styp" || &input[4..8] == b"moov" || &input[4..8] == b"mdat")
+/// Restrict metadata writes to common video/movie BMFF brands. HEIF/HEIC,
+/// AVIF and unknown brands remain inspect-only until item/property reference
+/// handling has separate fixture coverage.
+pub fn is_supported_video(input: &[u8]) -> bool {
+    if input.len() < 16 || &input[4..8] != b"ftyp" {
+        return false;
+    }
+    let major = &input[8..12];
+    let excluded = [
+        b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis",
+    ];
+    if excluded.iter().any(|brand| brand.as_slice() == major) {
+        return false;
+    }
+    let compatible = input.get(16..).unwrap_or_default();
+    let supported = [
+        b"isom", b"iso2", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1",
+        b"qt  ", b"M4V ", b"3gp4", b"3gp5", b"3gp6", b"3g2a", b"dash",
+        b"MSNV",
+    ];
+    supported.iter().any(|brand| brand.as_slice() == major)
+        || compatible.chunks_exact(4).any(|candidate| {
+            supported.iter().any(|brand| brand.as_slice() == candidate)
+        })
 }
 
 pub fn strip(input: &[u8], remove_content_credentials: bool) -> Result<(Vec<u8>, usize), ContainerError> {
-    if !is_iso_bmff(input) { return Err(ContainerError::Invalid); }
+    if !is_supported_video(input) { return Err(ContainerError::Unsupported); }
     let (out, count) = rewrite_boxes(input, remove_content_credentials, 0)?;
     if out.len() < 8 { return Err(ContainerError::Invalid); }
     Ok((out, count))
@@ -156,4 +178,14 @@ mod tests {
         assert_eq!(removed, 1);
         assert!(!out.windows(8).any(|w| w == b"manifest"));
     }
+    #[test]
+    fn heif_and_avif_brands_are_not_written_by_the_video_cleaner() {
+        let heic = box_bytes(b"ftyp", b"heic\0\0\0\0mif1heic");
+        let avif = box_bytes(b"ftyp", b"avif\0\0\0\0mif1avif");
+        assert!(!is_supported_video(&heic));
+        assert!(!is_supported_video(&avif));
+        assert_eq!(strip(&heic, false).unwrap_err(), ContainerError::Unsupported);
+        assert_eq!(strip(&avif, false).unwrap_err(), ContainerError::Unsupported);
+    }
+
 }
