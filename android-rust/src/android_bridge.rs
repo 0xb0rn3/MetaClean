@@ -233,10 +233,30 @@ fn insert_pending_image(
             &[JValue::Object(&uri), JValue::Object(&mode)],
         )?.l()?;
         if descriptor.is_null() {
+            let _ = env.call_method(
+                &resolver,
+                "delete",
+                "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+                &[
+                    JValue::Object(&uri),
+                    JValue::Object(&JObject::null()),
+                    JValue::Object(&JObject::null()),
+                ],
+            );
             return Err(jni::errors::Error::NullPtr);
         }
         let raw_fd = env.call_method(&descriptor, "detachFd", "()I", &[])?.i()?;
         if raw_fd < 0 {
+            let _ = env.call_method(
+                &resolver,
+                "delete",
+                "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+                &[
+                    JValue::Object(&uri),
+                    JValue::Object(&JObject::null()),
+                    JValue::Object(&JObject::null()),
+                ],
+            );
             return Err(jni::errors::Error::NullPtr);
         }
         Ok((uri_text, raw_fd))
@@ -260,7 +280,7 @@ fn set_image_pending(app: &AndroidApp, uri_text: &str, pending: bool) -> Result<
         )?.l()?;
         let values = env.new_object("android/content/ContentValues", "()V", &[])?;
         values_put_int(env, &values, "is_pending", if pending { 1 } else { 0 })?;
-        env.call_method(
+        let updated = env.call_method(
             &resolver,
             "update",
             "(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I",
@@ -270,7 +290,10 @@ fn set_image_pending(app: &AndroidApp, uri_text: &str, pending: bool) -> Result<
                 JValue::Object(&JObject::null()),
                 JValue::Object(&JObject::null()),
             ],
-        )?;
+        )?.i()?;
+        if updated == 0 {
+            return Err(jni::errors::Error::NullPtr);
+        }
         Ok(())
     }).map_err(|error| error.to_string())
 }
