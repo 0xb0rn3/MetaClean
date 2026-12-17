@@ -17,7 +17,8 @@ required-features = ["desktop"]
 
 [features]
 default = []
-desktop = ["dep:walkdir", "dep:rayon", "dep:rfd", "dep:axum", "dep:tokio", "dep:async-stream", "dep:bytes", "dep:uuid", "dep:if-addrs", "dep:tempfile", "dep:zip"]
+lan = ["dep:axum", "dep:tokio", "dep:async-stream", "dep:bytes", "dep:uuid", "dep:if-addrs", "dep:tempfile", "dep:zip"]
+desktop = ["dep:walkdir", "dep:rayon", "dep:rfd", "lan"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -32,6 +33,14 @@ slint = { version = "1.19.1", default-features = false, features = ["std", "comp
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"
 slint = { version = "1.19.1", default-features = false, features = ["backend-android-activity-06"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "signal"], optional = true }
+async-stream = { version = "0.3", optional = true }
+bytes = { version = "1", optional = true }
+uuid = { version = "1", features = ["v4"], optional = true }
+if-addrs = { version = "0.13", optional = true }
+tempfile = { version = "3", optional = true }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 slint = { version = "1.19.1", default-features = false, features = ["backend-winit"] }
@@ -52,6 +61,14 @@ slint = { version = "1.19.1", default-features = false, features = ["backend-win
 walkdir = { version = "2.5", optional = true }
 rayon = { version = "1.10", optional = true }
 rfd = { version = "0.15.4", default-features = false, optional = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "signal"], optional = true }
+async-stream = { version = "0.3", optional = true }
+bytes = { version = "1", optional = true }
+uuid = { version = "1", features = ["v4"], optional = true }
+if-addrs = { version = "0.13", optional = true }
+tempfile = { version = "3", optional = true }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "signal"], optional = true }
 async-stream = { version = "0.3", optional = true }
