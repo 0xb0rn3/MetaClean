@@ -31,6 +31,7 @@ pub enum ContainerError {
 
 pub fn clean_metadata(input: &[u8], remove_content_credentials: bool) -> Result<(Vec<u8>, CleanResult), ContainerError> {
     if input.starts_with(b"ID3") || input.starts_with(b"fLaC") ||
+        (input.len() >= 2 && input[0] == 0xFF && input[1] & 0xE0 == 0xE0) ||
         (input.len() >= 12 && &input[..4] == b"RIFF" && &input[8..12] == b"WAVE")
     {
         let (output, removed) = audio::strip(input)?;
