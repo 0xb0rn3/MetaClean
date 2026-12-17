@@ -25,10 +25,8 @@ fn stamp(path: &Path) -> Option<FileStamp> {
 fn snapshot(root: &Path) -> HashMap<PathBuf, FileStamp> {
     let mut files = HashMap::new();
     for entry in walkdir::WalkDir::new(root).follow_links(false).max_open(32).into_iter().filter_map(Result::ok) {
-        if entry.file_type().is_file() {
-            if let Some(value) = stamp(entry.path()) {
-                files.insert(entry.path().to_path_buf(), value);
-            }
+        if entry.file_type().is_file() && let Some(value) = stamp(entry.path()) {
+            files.insert(entry.path().to_path_buf(), value);
         }
     }
     files
@@ -65,8 +63,8 @@ impl MonitorHandle {
                 for (path, stamp) in &current {
                     let changed = seen.get(path).is_some_and(|old| old != stamp);
                     let created = !seen.contains_key(path);
-                    if created || changed {
-                        if !thread_stop.load(Ordering::Acquire) { on_changed_file(path.clone()); }
+                    if (created || changed) && !thread_stop.load(Ordering::Acquire) {
+                        on_changed_file(path.clone());
                     }
                 }
                 seen = current;

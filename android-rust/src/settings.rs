@@ -22,6 +22,8 @@ pub struct AppSettings {
     pub remove_content_credentials: bool,
     pub notifications_enabled: bool,
     pub show_unsupported_files: bool,
+    #[serde(skip)]
+    read_only: bool,
 }
 
 impl Default for AppSettings {
@@ -36,6 +38,7 @@ impl Default for AppSettings {
             remove_content_credentials: false,
             notifications_enabled: true,
             show_unsupported_files: true,
+            read_only: false,
         }
     }
 }
@@ -61,10 +64,18 @@ impl AppSettings {
     }
 
     pub fn load_or_default(path: &Path) -> Self {
-        Self::load(path).unwrap_or_default()
+        match Self::load(path) {
+            Ok(settings) => settings,
+            Err(_) => Self { read_only: true, ..Self::default() },
+        }
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
     }
 
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        if self.read_only { return Err(SettingsError::ReadOnly); }
         let mut settings = self.clone();
         settings.normalize();
         let bytes = serde_json::to_vec_pretty(&settings).map_err(SettingsError::Json)?;
@@ -124,6 +135,8 @@ pub fn desktop_settings_path() -> PathBuf {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
+    #[error("settings file is read-only because it could not be safely loaded; the existing file was left untouched")]
+    ReadOnly,
     #[error("settings file is too large")]
     TooLarge,
     #[error("settings path is invalid")]
@@ -155,11 +168,13 @@ mod tests {
     #[test]
     fn round_trips_settings_and_normalizes_limits() {
         let path = temp_path("roundtrip");
-        let mut settings = AppSettings::default();
-        settings.library_root = Some("/media/photos".into());
-        settings.monitor_enabled = true;
-        settings.monitor_interval_seconds = 1;
-        settings.visual_duplicate_threshold = 90;
+        let settings = AppSettings {
+            library_root: Some("/media/photos".into()),
+            monitor_enabled: true,
+            monitor_interval_seconds: 1,
+            visual_duplicate_threshold: 90,
+            ..AppSettings::default()
+        };
         settings.save(&path).unwrap();
         let loaded = AppSettings::load(&path).unwrap();
         let _ = std::fs::remove_file(path);
@@ -174,6 +189,9 @@ mod tests {
         let path = temp_path("malformed");
         std::fs::write(&path, b"{not-json").unwrap();
         assert!(AppSettings::load(&path).is_err());
+        let fallback = AppSettings::load_or_default(&path);
+        assert!(fallback.is_read_only());
+        assert!(fallback.save(&path).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"{not-json");
         let _ = std::fs::remove_file(path);
     }

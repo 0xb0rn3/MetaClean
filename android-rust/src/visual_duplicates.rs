@@ -96,9 +96,9 @@ pub fn group_candidates(mut candidates: Vec<VisualCandidate>, threshold: u32) ->
         }
     }
     let mut clusters = std::collections::BTreeMap::<usize, Vec<VisualCandidate>>::new();
-    for index in 0..len {
+    for (index, candidate) in candidates.iter().enumerate() {
         let cluster = root(&mut parent, index);
-        clusters.entry(cluster).or_default().push(candidates[index].clone());
+        clusters.entry(cluster).or_default().push(candidate.clone());
     }
     let mut groups = Vec::new();
     for (_, members) in clusters {

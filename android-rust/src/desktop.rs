@@ -489,13 +489,11 @@ fn start_folder_monitor(
         }
         let destination = clean_copy_destination(&path);
         let result = clean_to_copy(&path, &destination, remove_content_credentials);
-        if notifications_enabled {
-            if let Ok(summary) = result.as_ref() {
+        if notifications_enabled && let Ok(summary) = result.as_ref() {
                 let _ = crate::notifications::send(
                     "MetaClean · verified copy created",
                     &format!("{} · {} metadata segments removed", summary.output_path.display(), summary.removed_segments),
                 );
-            }
         }
         let weak_for_update = weak_window.clone();
         let _ = slint::invoke_from_event_loop(move || {
@@ -678,10 +676,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             std::fs::remove_file(&item.path).map_err(|error| error.to_string())?;
                             Ok(())
                         })();
-                        if result.is_ok() {
-                            if let Ok(mut saved) = items_after.lock() {
-                                saved.retain(|entry| entry.path != item.path);
-                            }
+                        if result.is_ok() && let Ok(mut saved) = items_after.lock() {
+                            saved.retain(|entry| entry.path != item.path);
                         }
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_delete.upgrade() {
@@ -738,13 +734,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     std::thread::spawn(move || {
                         let destination = clean_copy_destination(&item.path);
                         let result = clean_to_copy(&item.path, &destination, remove_content_credentials);
-                        if notifications_enabled {
-                            if let Ok(summary) = result.as_ref() {
+                        if notifications_enabled && let Ok(summary) = result.as_ref() {
                                 let _ = crate::notifications::send(
                                     "MetaClean · verified copy created",
                                     &format!("{} · {} metadata segments removed", summary.output_path.display(), summary.removed_segments),
                                 );
-                            }
                         }
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_clean.upgrade() {

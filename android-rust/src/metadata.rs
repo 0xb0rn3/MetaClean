@@ -165,13 +165,11 @@ fn inspect_pdf(input: &[u8]) -> Result<MetadataReport, InspectError> {
         }
     }
     let has_xmp = find_ascii(input, b"x:xmpmeta") || find_ascii(input, b"xpacket") || find_ascii(input, b"adobe:ns:meta");
-    if has_xmp {
-        if let Some(start) = input.windows(9).position(|window| window == b"x:xmpmeta") {
+    if has_xmp && let Some(start) = input.windows(9).position(|window| window == b"x:xmpmeta") {
             let start = input[..start].iter().rposition(|byte| *byte == b'<').unwrap_or(start);
             let tail = &input[start..];
             let end = tail.windows(12).position(|window| window == b"</x:xmpmeta>").map(|value| value + 12).unwrap_or(tail.len().min(8 * 1024 * 1024));
-            inspect_text_blob("PDF XMP metadata", &tail[..end], &mut report);
-        }
+        inspect_text_blob("PDF XMP metadata", &tail[..end], &mut report);
     }
     if find_ascii(input, b"jumbf") || find_ascii(input, b"c2pa") {
         report.c2pa("PDF embedded metadata");
@@ -240,7 +238,7 @@ fn pdf_info_value(input: &[u8], key: &[u8]) -> Option<String> {
 
 fn decode_pdf_string(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFE, 0xFF]) {
-        let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
+        let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|pair| u16::from_be_bytes(*pair)).collect();
         String::from_utf16_lossy(&units)
     } else {
         String::from_utf8_lossy(bytes).into_owned()
@@ -253,9 +251,9 @@ fn decode_id3_text(bytes: &[u8]) -> String {
         1 | 2 => {
             let little = encoding == 1 && rest.starts_with(&[0xFF, 0xFE]);
             let data = if rest.starts_with(&[0xFF, 0xFE]) || rest.starts_with(&[0xFE, 0xFF]) { &rest[2..] } else { rest };
-            let units: Vec<u16> = data.chunks_exact(2).map(|pair| {
-                if little { u16::from_le_bytes([pair[0], pair[1]]) }
-                else { u16::from_be_bytes([pair[0], pair[1]]) }
+            let units: Vec<u16> = data.as_chunks::<2>().0.iter().map(|pair| {
+                if little { u16::from_le_bytes(*pair) }
+                else { u16::from_be_bytes(*pair) }
             }).collect();
             String::from_utf16_lossy(&units).trim_matches(char::from(0)).to_string()
         }
@@ -334,8 +332,7 @@ fn inspect_audio(input: &[u8]) -> Result<MetadataReport, InspectError> {
     } else if input.starts_with(b"OggS") {
         let marker = input.windows(8).position(|w| w == b"OpusTags").map(|p| p + 8)
             .or_else(|| input.windows(7).position(|w| w == b"\x03vorbis").map(|p| p + 7));
-        if let Some(mut pos) = marker {
-            if input.len().saturating_sub(pos) >= 4 {
+        if let Some(mut pos) = marker && input.len().saturating_sub(pos) >= 4 {
                 let vendor = u32::from_le_bytes(input[pos..pos + 4].try_into().unwrap_or([0;4])) as usize;
                 pos += 4;
                 if let Some(bytes) = input.get(pos..pos.saturating_add(vendor)) {
@@ -355,7 +352,6 @@ fn inspect_audio(input: &[u8]) -> Result<MetadataReport, InspectError> {
                         }
                     }
                 }
-            }
         }
     } else if input.len() >= 12 && &input[..4] == b"RIFF" {
         let mut pos = 12usize;
