@@ -70,17 +70,6 @@ pub fn strip(input: &[u8]) -> Result<(Vec<u8>, usize), ContainerError> {
         }
     }
     if removed == 0 { return Err(ContainerError::NothingToClean); }
-    // Ensure canonical empty property parts exist even when absent in the source.
-    for (name, present, content) in [
-        ("docProps/core.xml", seen_core, CORE),
-        ("docProps/app.xml", seen_app, APP),
-        ("docProps/custom.xml", seen_custom, CUSTOM),
-    ] {
-        if !present {
-            writer.start_file(name, options).map_err(|_| ContainerError::Invalid)?;
-            writer.write_all(content).map_err(|_| ContainerError::Invalid)?;
-        }
-    }
     writer.finish().map_err(|_| ContainerError::Invalid)?;
     Ok((output.into_inner(), removed))
 }
