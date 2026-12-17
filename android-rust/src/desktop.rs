@@ -285,26 +285,7 @@ fn profile_from_controls(window: &MainWindow) -> IdentityProfile {
 }
 
 fn local_installation_salt() -> String {
-    let Ok(profiles) = crate::identity::profile_store_directory() else {
-        return uuid::Uuid::new_v4().to_string();
-    };
-    let Some(directory) = profiles.parent() else {
-        return uuid::Uuid::new_v4().to_string();
-    };
-    let path = directory.join("identity.salt");
-    if let Ok(existing) = std::fs::read_to_string(&path) {
-        let existing = existing.trim();
-        if !existing.is_empty() {
-            return existing.to_string();
-        }
-    }
-    let salt = uuid::Uuid::new_v4().to_string();
-    if let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-        use std::io::Write;
-        let _ = file.write_all(salt.as_bytes());
-        let _ = file.sync_all();
-    }
-    std::fs::read_to_string(&path).map(|value| value.trim().to_string()).unwrap_or(salt)
+    crate::identity::installation_salt()
 }
 
 fn refresh_profile_names(window: &MainWindow) {
