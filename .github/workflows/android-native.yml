@@ -80,9 +80,24 @@ jobs:
           # Avoid the obsolete "tools" package requested by the action default.
           packages: platform-tools
       - name: Install Android SDK and NDK
+        shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;30.0.16248370"
+          set -euo pipefail
+          SDKMANAGER="$(command -v sdkmanager)"
+          echo "Using Android SDK at: $ANDROID_HOME"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses <<< "$(printf 'y\\n%.0s' {1..100})"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \\
+            "platform-tools" \\
+            "platforms;android-36" \\
+            "build-tools;36.0.0" \\
+            "ndk;30.0.16248370"
+          echo "Installed Android platform files:"
+          find "$ANDROID_HOME/platforms" -maxdepth 3 -name android.jar -print
+          test -s "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -d "$ANDROID_HOME/ndk/30.0.16248370"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
