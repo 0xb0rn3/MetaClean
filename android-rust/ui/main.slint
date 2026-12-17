@@ -113,6 +113,7 @@ export component MainWindow inherits Window {
     in-out property<string> root-path: "";
     in-out property<string> source-action-label: "Grant gallery access";
     in-out property<string> lan-summary: "LAN hosting is off.";
+    in-out property<string> monitor-summary: "Automatic folder monitoring is off.";
     in-out property<bool> has-selection: false;
     in-out property<string> camera-make: "";
     in-out property<string> camera-model: "";
@@ -263,37 +264,19 @@ export component MainWindow inherits Window {
             height: 52px;
             padding-left: 18px;
             padding-right: 18px;
-            spacing: 8px;
-            Rectangle {
+            spacing: 7px;
+            for tab in ["Photos", "Videos", "Audio", "Documents", "Other"] : Rectangle {
                 horizontal-stretch: 1;
-                background: root.active-tab == "Photos" ? #202830 : #0C0F12;
+                background: root.active-tab == tab ? #202830 : #0C0F12;
                 border-radius: 9px;
                 border-width: 1px;
-                border-color: root.active-tab == "Photos" ? #65747D : #303940;
+                border-color: root.active-tab == tab ? #65747D : #303940;
                 TouchArea {
-                    clicked => { root.active-tab = "Photos"; root.action("Photos"); }
+                    clicked => { root.active-tab = tab; root.action(tab); }
                     Text {
-                        text: "Photos";
-                        color: root.active-tab == "Photos" ? #F1F4F5 : #B3BDC3;
-                        font-size: 14px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                }
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-                background: root.active-tab == "Videos" ? #202830 : #0C0F12;
-                border-radius: 9px;
-                border-width: 1px;
-                border-color: root.active-tab == "Videos" ? #65747D : #303940;
-                TouchArea {
-                    clicked => { root.active-tab = "Videos"; root.action("Videos"); }
-                    Text {
-                        text: "Videos";
-                        color: root.active-tab == "Videos" ? #F1F4F5 : #B3BDC3;
-                        font-size: 14px;
+                        text: tab;
+                        color: root.active-tab == tab ? #F1F4F5 : #B3BDC3;
+                        font-size: 11px;
                         font-weight: 600;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -361,7 +344,7 @@ export component MainWindow inherits Window {
                             border-radius: 6px;
                             background: #171F20;
                             Text {
-                                text: item.media_kind == "Video" ? "VID" : "IMG";
+                                text: item.media_kind == "Video" ? "VID" : (item.media_kind == "Audio" ? "AUD" : (item.media_kind == "Document" ? "DOC" : (item.media_kind == "Other" ? "FILE" : "IMG")));
                                 color: #A8D8BB;
                                 font-size: 9px;
                                 font-weight: 700;
@@ -431,6 +414,53 @@ export component MainWindow inherits Window {
                             font-weight: 600;
                             horizontal-alignment: center;
                             vertical-alignment: center;
+                        }
+                    }
+                }
+                if root.is-desktop : Rectangle {
+                    background: #0C0F12;
+                    border-color: #303940;
+                    border-width: 1px;
+                    border-radius: 9px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 7px;
+                        Text { text: "LIBRARY MONITOR"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: root.monitor-summary; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
+                        Rectangle {
+                            height: 44px;
+                            background: #151A1F;
+                            border-radius: 8px;
+                            border-color: #303940;
+                            border-width: 1px;
+                            TouchArea {
+                                clicked => { root.action("monitor-toggle"); }
+                                Text { text: "Enable / stop automatic new-file cleaning"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        Text { text: "When enabled, newly added or modified supported files are cleaned to a separate verified copy. Existing files are not bulk processed."; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                    }
+                }
+                if root.is-desktop : Rectangle {
+                    background: #0C0F12;
+                    border-color: #303940;
+                    border-width: 1px;
+                    border-radius: 9px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 7px;
+                        Text { text: "DUPLICATE REVIEW"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: "Exact duplicate analysis compares SHA-256. Visual matching compares image similarity only; it is review-only and never deletes automatically."; color: #B3BDC3; font-size: 11px; wrap: word-wrap; }
+                        Rectangle {
+                            height: 44px;
+                            background: #151A1F;
+                            border-radius: 8px;
+                            border-color: #303940;
+                            border-width: 1px;
+                            TouchArea {
+                                clicked => { root.action("visual-duplicates"); }
+                                Text { text: "Scan for visually similar photos"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            }
                         }
                     }
                 }
