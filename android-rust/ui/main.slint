@@ -760,7 +760,7 @@ export component MainWindow inherits Window {
                             border-color: #303940;
                             border-width: 1px;
                             TouchArea {
-                                clicked => { root.remove-content-credentials = !root.remove-content-credentials; }
+                                clicked => { root.remove-content-credentials = !root.remove-content-credentials; root.action("toggle-c2pa-removal"); }
                                 Text { text: root.remove-content-credentials ? "✓ Remove embedded Content Credentials (C2PA)" : "Keep embedded Content Credentials (C2PA)"; color: root.remove-content-credentials ? #8BC9A7 : #B3BDC3; font-size: 10px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
