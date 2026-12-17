@@ -1,34 +1,94 @@
 # MetaClean
 
-**A local-first media metadata inspector and cleaner.** MetaClean has two separate editions: a native Android app and a cross-platform local-server edition. They share the same restrained graphite-and-sage design language, but they do not share the same runtime.
+**Local-first media metadata inspection, identity controls and verified cleaning.**
 
-## Editions
+MetaClean is moving to one shared Rust codebase with a common Slint interface and platform adapters. Android, Linux and Windows are built as separate native binaries from the same Rust crate. The older Python/Go browser server remains available for the Termux workflow while its features are migrated.
 
-| Edition | Interface | Processing |
+## Native editions
+
+| Edition | Package | Interface and processing |
 |---|---|---|
-| **Android app** | Standalone native Android UI | Rust engine, runs on the device |
-| **Local server** | Local Flask dashboard in a browser | Python service plus a native Go scanner for duplicate analysis and installed media tools for cleaning |
+| **Android** | Signed APK | Slint UI, Android MediaStore bridge and shared Rust metadata engine |
+| **Linux x86-64** | `.tar.xz` portable package | Native Rust desktop app, local file index, parallel duplicate scan and private LAN host |
+| **Linux ARM64** | `.tar.xz` portable package | Same application and shared Rust engine, compiled for AArch64 |
+| **Windows x86-64** | `.zip` containing `MetaClean.exe` | Native Rust desktop app with a per-user PowerShell installer |
 
-The Android APK does not require Termux, Python, Go, a browser dashboard or a network server. The local-server edition is maintained separately for Termux, Linux and Windows workflows.
+The Android app and desktop app share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go.
+
+**Release downloads:** [GitHub Releases](https://github.com/0xb0rn3/MetaClean/releases). The `latest/download` links below become usable after the first successful tagged desktop/Android release:
+- [Android APK](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-Android.apk)
+- [Linux x86-64](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-linux-x86_64.tar.xz)
+- [Linux ARM64](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-linux-aarch64.tar.xz)
+- [Windows x86-64](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-windows-x86_64.zip)
+
+Each release package is published with a SHA-256 checksum. Do not treat temporary Actions artifacts or source archives as an installable release.
+
+## Native desktop app
+
+The desktop edition is built from `android-rust/` using the `desktop` Cargo feature. It indexes a folder locally, inspects supported images and videos, hashes files in parallel, groups exact duplicates, creates verified cleaned copies, and can replace an original only after confirmation and a recovery backup.
+
+### Linux
+
+Extract the architecture-matching `.tar.xz` archive. In the extracted folder run:
+
+```sh
+sh install-linux.sh
+```
+
+The per-user installer places the executable in `~/.local/bin`, installs a desktop launcher and icon, and does not require administrator access. Use `sh uninstall-linux.sh` to remove the application files without touching media or profiles.
+
+The GUI requires an X11 or Wayland desktop session and the corresponding runtime libraries, including XKB common. The GNU/Linux packages target mainstream glibc distributions; they are not static musl binaries and very old distributions may not provide the required system libraries.
+
+### Windows 10/11
+
+Extract `MetaClean-windows-x86_64.zip`. In PowerShell, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
+```
+
+This installs the executable under the current user's `%LOCALAPPDATA%\Programs\MetaClean` folder and creates a Start Menu shortcut. Administrator rights are not required. You can also launch `MetaClean.exe` directly from the extracted folder. Run `uninstall-windows.ps1` to remove the app and shortcut.
+
+## Metadata identity and privacy profiles
+
+The native identity editor lets users choose how each supported identity field is handled:
+
+- **Preserve** a value that the parser can read from the source.
+- **Remove** it from the export.
+- **Replace** it with a value the user enters.
+- **Pseudonymize** it with a stable, per-installation salt and per-file hash.
+
+Profiles cover camera make and model, software, creator/author, copyright, description and capture time. Built-in options include remove identity, generic camera and pseudonymous camera profiles. Custom profiles can be saved locally and reused.
+
+Custom Make/Model values are ordinary user-supplied file metadata, not cryptographic proof of a genuine capture device. MetaClean labels their source in the profile workflow; they do not validate the camera that actually took the image. Choose only the fields you want to change—the source file is not modified when creating a copy.
+
+Custom identity writing currently targets JPEG, PNG and WebP still images. MP4/MOV metadata editing and HEIF/HEIC/AVIF writing remain restricted until their container writers have separate structural test coverage.
+
+## Processing model and current limits
+
+- **Indexing:** traverses the selected folder without following symbolic links. Unsupported file types are not passed to the cleaner.
+- **Exact duplicates:** SHA-256 is streamed in bounded buffers and parallelized across available CPU threads. A hash match and size match are used; filenames are not proof.
+- **Cleaning:** supported containers are staged, re-opened and inspected before a separate copy is published. Replace mode rechecks the source and retains a `.metaclean.bak` recovery file before replacement.
+- **LAN transfer:** optional and off by default. Starting the host binds a private-network listener on an ephemeral port and generates a temporary bearer link. Uploads are size-limited, same-origin checked, processed by the Rust container engine and returned as a ZIP. Stop the host to revoke the link.
+- **Profiles:** reusable identity profiles and a local pseudonymization salt stay in the user's application configuration folder.
+
+Hashing is streaming and can process large libraries without loading every file into memory. The current format-specific rewrite parsers still stage an individual file in memory; the default rewrite limit is 512 MiB per file and can be adjusted up to 2 GiB with `METACLEAN_MAX_REWRITE_BYTES`. Large-media streaming rewrite support is a separate engineering milestone, so very large videos may be indexed and hashed but rejected for rewriting at the current limit.
+
+The desktop LAN host currently accepts up to 25 JPEG, PNG, WebP, MP4 or MOV files per batch, with a 1 GiB aggregate upload limit. Per-file rewrite limits still apply.
 
 ## Android app
 
-The native Android app is built with Rust and Slint. It accesses media through Android's permission-controlled media APIs and performs inspection and cleaning locally.
+The Android app uses the same shared Rust engine and Slint source but a platform-specific MediaStore bridge. Android controls which photos and videos are available to the app; selected/partial media access is respected. The APK does not require Termux, Python, Go, Flask or a browser server.
 
-- [Download the latest Android APK](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-Android.apk)
-- [Browse all releases and SHA-256 checksums](https://github.com/0xb0rn3/MetaClean/releases)
+Install only the signed APK attached to an official GitHub Release. Android may ask you to allow the browser or file manager to install apps from that source. Install updates over the existing app so local data remains available.
 
-Install the APK attached to the latest official GitHub Release. Android may ask you to allow your browser or file manager to install apps from that source. Future updates should be installed over the existing app so its local data remains available.
+## Legacy local-server edition (Termux)
 
-**Release status:** the download URL is reserved for the signed release asset. When no APK is attached to the Releases page, there is no published Android installer yet. Do not install unsigned build artifacts or treat GitHub source archives as APK releases.
+The existing Flask/Go server is retained for current Termux users while features are migrated to the shared Rust core. It is not the native Windows/Linux desktop application and does not share the desktop executable's runtime.
 
-## Local server edition
+### Install on Termux
 
-The local server is intended for users who want a browser-based file inventory and cleaning workflow on Termux, Linux or Windows. It is separate from the native Android app.
-
-### Termux
-
-Run these commands inside Termux:
+Run inside Termux:
 
 ```bash
 pkg update -y
@@ -38,9 +98,7 @@ cd MetaClean/metaclean
 bash setup.sh
 ```
 
-Grant shared-storage access when Android prompts you. The installer provisions Python, Go, ExifTool, FFmpeg/ffprobe, qpdf and the required Termux packages. Go builds the server edition's native file-index and duplicate-analysis engine; it is not a runtime dependency of the Android APK.
-
-Start the dashboard:
+Grant shared-storage access when Android prompts you. The installer provisions Python, Go, ExifTool, FFmpeg/ffprobe, qpdf and the required Termux packages. Start the local dashboard with:
 
 ```bash
 metaclean
@@ -48,86 +106,34 @@ metaclean
 
 Open [http://127.0.0.1:5000](http://127.0.0.1:5000).
 
-Useful commands:
+Useful service commands:
 
 ```bash
-metaclean          # start the local service
-metaclean open     # start and open the dashboard
+metaclean          # start local service
+metaclean open     # start and open dashboard
 metaclean status   # show service status
-metaclean stop     # stop the service
-metaclean restart  # restart the service
-metaclean logs     # follow the service log
-metaclean-update   # update the installed server edition
+metaclean stop     # stop service
+metaclean restart  # restart service
+metaclean logs     # follow service log
+metaclean-update   # update legacy server edition
 ```
 
-### Linux
+The server's Go scanner remains internal to that older edition until exact and perceptual duplicate analysis is fully migrated to Rust.
 
-From a cloned repository:
+## Privacy and safety
 
-```bash
-bash install-linux.sh
-```
+The normal desktop index and processing are local. LAN hosting is explicitly user-started and off by default; it is intended only for trusted private networks. Do not port-forward it or expose it through a public reverse proxy. The remote device's original files are not changed.
 
-Or run the installer directly:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/0xb0rn3/MetaClean/main/install-linux.sh | bash
-```
-
-The installer provisions the local service, native scanner and supported media tools. Start it with `metaclean`; the default file root is `~/MetaClean/Files`.
-
-### Windows 10/11
-
-With Windows Package Manager available, open PowerShell and run:
-
-```powershell
-irm https://raw.githubusercontent.com/0xb0rn3/MetaClean/main/install.ps1 | iex
-```
-
-Open a new PowerShell window and start the service with:
-
-```powershell
-metaclean
-```
-
-The default file root is `%USERPROFILE%\\MetaClean\\Files`.
-
-### Updating the server edition
-
-Use the installed updater:
-
-```bash
-metaclean-update
-```
-
-The updater downloads and validates a complete upstream source archive before replacing application files and rebuilding the native scanner. It does not delete user media or `.metaclean.bak` recovery copies. Windows users can run the same `metaclean-update` command in PowerShell.
-
-## What the local server does
-
-The local dashboard inventories accessible files, previews supported media, shows embedded metadata and starts verified cleaning jobs. It can also compare files for duplicates.
-
-- **Inspection:** metadata fields are shown with their categories and source information. AI-generation clues are reported only when embedded metadata identifies them; appearance alone is not proof that a file is AI-generated.
-- **Cleaning:** the server stages a candidate, verifies it and checks that the source did not change. Replace mode keeps a `.metaclean.bak` recovery copy before atomically replacing the original. Separate-copy mode writes a `.cleaned` file and preserves the source by default.
-- **Duplicate analysis:** the native Go scanner performs bounded streaming SHA-256 matching. Optional visual-photo matching uses FFmpeg fingerprints and is a similarity heuristic, not proof that two images are interchangeable. Review the paths and previews before deletion.
-- **LAN transfer:** Host mode is off by default. When deliberately enabled, a temporary, token-protected upload page processes files on the host and returns a ZIP. Uploaded media is not added to the host's normal inventory and is not changed on the sending device.
-- **Monitoring:** optional monitoring can process newly detected supported files while the local service is running.
-
-The Go scanner belongs to the local-server edition because its duplicate-analysis workflow calls it. The Android APK uses its own Rust engine; the Go executable is not bundled into or called by the native app.
-
-## Safety and privacy
-
-The normal dashboard and API are local-only. LAN uploads are available only after Host mode is explicitly enabled and a generated private-network link is shared. Do not port-forward the server or expose it to the public internet.
-
-Remote uploads are temporarily stored for processing and ZIP delivery, then removed when the response closes. An abrupt process termination or power loss can interrupt cleanup of temporary data.
-
-Metadata cleaning is format-specific. A successful verification scan only confirms the fields the selected tools can inspect; it does not prove that every possible embedded record or provenance structure is absent. MetaClean is not a secure-erasure tool. Keep independent backups of important files.
+A successful verification scan only confirms the fields that the selected container parser can inspect. Metadata removal is format-specific and is not secure erasure; it cannot remove information from external backups, cloud copies, caches or previously shared files. Keep independent backups of important media.
 
 ## Project layout
 
-- `android/` and `android-rust/` — native Android app and Rust engine.
-- `metaclean/` — local Flask dashboard, server processing and native Go scanner.
-- `site/` — public release and project website.
-- `.github/workflows/` — build and validation workflows.
+- `android-rust/` — shared Rust library, desktop binary, Slint UI, container parsers, identity profiles and LAN host.
+- `android/` — Android packaging, manifest and native activity wrapper.
+- `metaclean/` — legacy Termux browser server and Go duplicate scanner.
+- `packaging/` — Linux and Windows per-user installation files.
+- `site/` — public project and download pages.
+- `.github/workflows/` — Android, desktop and release validation/build workflows.
 
 ## License and attribution
 
