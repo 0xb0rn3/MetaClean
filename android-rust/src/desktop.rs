@@ -770,10 +770,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     });
 
     window.run()?;
-    if let Ok(mut host_slot) = host.lock() {
-        if let Some(host) = host_slot.take() {
-            host.stop();
-        }
+    if let Ok(mut host_slot) = host.lock()
+        && let Some(host) = host_slot.take()
+    {
+        host.stop();
     }
     Ok(())
 }
