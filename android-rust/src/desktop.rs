@@ -33,6 +33,9 @@ struct DesktopItem {
 enum DesktopKind {
     Photo,
     Video,
+    Audio,
+    Document,
+    Other,
 }
 
 impl DesktopItem {
@@ -64,11 +67,13 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-fn media_kind(extension: &str) -> Option<DesktopKind> {
-    match extension.to_ascii_lowercase().as_str() {
-        "jpg" | "jpeg" | "png" | "webp" => Some(DesktopKind::Photo),
-        "mp4" | "mov" | "m4v" | "3gp" | "3g2" => Some(DesktopKind::Video),
-        _ => None,
+fn media_kind(extension: &str) -> DesktopKind {
+    match crate::library::classify_extension(extension) {
+        crate::library::FileKind::Image => DesktopKind::Photo,
+        crate::library::FileKind::Video => DesktopKind::Video,
+        crate::library::FileKind::Audio => DesktopKind::Audio,
+        crate::library::FileKind::Document => DesktopKind::Document,
+        crate::library::FileKind::Other => DesktopKind::Other,
     }
 }
 
@@ -97,9 +102,10 @@ fn scan_library(root: &Path) -> Result<Vec<DesktopItem>, String> {
         let Some(extension) = entry.path().extension().and_then(|value| value.to_str()) else {
             continue;
         };
-        let Some(kind) = media_kind(extension) else {
+        if crate::library::is_noise_path(entry.path()) {
             continue;
-        };
+        }
+        let kind = media_kind(extension);
         let metadata = match entry.metadata() {
             Ok(metadata) => metadata,
             Err(_) => {
@@ -138,6 +144,9 @@ fn rows_for(items: &[DesktopItem], tab: &str, query: &str) -> Vec<MediaRow> {
     items.iter()
         .filter(|item| match tab {
             "Videos" => item.kind == DesktopKind::Video,
+            "Audio" => item.kind == DesktopKind::Audio,
+            "Documents" => item.kind == DesktopKind::Document,
+            "Other" => item.kind == DesktopKind::Other,
             "Photos" => item.kind == DesktopKind::Photo,
             _ => true,
         })
@@ -150,6 +159,9 @@ fn rows_for(items: &[DesktopItem], tab: &str, query: &str) -> Vec<MediaRow> {
             media_kind: match item.kind {
                 DesktopKind::Photo => "Photo",
                 DesktopKind::Video => "Video",
+                DesktopKind::Audio => "Audio",
+                DesktopKind::Document => "Document",
+                DesktopKind::Other => "Other",
             }.into(),
             detail: item.detail().into(),
             state: "INDEXED".into(),
@@ -512,8 +524,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.set_status_message("Choose a library folder first.".into());
                     }
                 }
-                "Photos" | "Videos" | "Gallery" => {
-                    let tab = if action == "Videos" { "Videos" } else { "Photos" };
+                "Photos" | "Videos" | "Audio" | "Documents" | "Other" | "Gallery" => {
+                    let tab = match action.as_str() {
+                        "Videos" => "Videos",
+                        "Audio" => "Audio",
+                        "Documents" => "Documents",
+                        "Other" => "Other",
+                        _ => "Photos",
+                    };
                     let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
                     let query = weak_window.upgrade().map(|window| window.get_search_query().to_string()).unwrap_or_default();
                     let rows = rows_for(&saved, tab, &query);
