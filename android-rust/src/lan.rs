@@ -11,7 +11,7 @@ use std::thread::{self, JoinHandle};
 use async_stream::try_stream;
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path as RoutePath, Query, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -261,6 +261,7 @@ async fn upload(
     State(state): State<HostState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     RoutePath(token): RoutePath<String>,
+    headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Response {
     if !private_client(peer.ip()) {
@@ -268,6 +269,19 @@ async fn upload(
     }
     if !token_matches(&token, &state.token) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    // A LAN bearer link is a capability: never let another website trick a
+    // browser holding that link into uploading files (DNS rebinding / CSRF).
+    if let Some(origin) = headers.get(header::ORIGIN).and_then(|value| value.to_str().ok()) {
+        let host = headers.get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or("");
+        if origin != format!("http://{host}") {
+            return (StatusCode::FORBIDDEN, "Cross-origin uploads are not allowed.").into_response();
+        }
+    } else {
+        let fetch_site = headers.get("sec-fetch-site").and_then(|value| value.to_str().ok()).unwrap_or("");
+        if !matches!(fetch_site, "" | "same-origin" | "none") {
+            return (StatusCode::FORBIDDEN, "Cross-origin uploads are not allowed.").into_response();
+        }
     }
 
     let workspace = match tempfile::tempdir() {
@@ -339,20 +353,6 @@ async fn upload(
         Ok(metadata) => metadata.len(),
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
-    let mut headers = HeaderMap::new();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
-    headers.insert(
-        header::CONTENT_DISPOSITION,
-        HeaderValue::from_static("attachment; filename=\"MetaClean-cleaned.zip\""),
-    );
-    headers.insert(
-        "x-metaclean-result",
-        HeaderValue::from_str(&format!(
-            "files={};cleaned={};unchanged={}",
-            summary.files, summary.cleaned, summary.unchanged
-        )).unwrap_or_else(|_| HeaderValue::from_static("complete")),
-    );
-
     let stream = try_stream! {
         // Keep the temporary workspace alive until the response stream closes.
         let _workspace = workspace;
@@ -375,7 +375,6 @@ async fn upload(
         ))
         .body(Body::from_stream(stream))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
-    let _ = headers;
     response
 }
 
