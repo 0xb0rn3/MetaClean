@@ -35,7 +35,7 @@ impl GalleryAccess {
     }
 
     pub fn is_full(&self) -> bool {
-        self.images && self.videos
+        self.images && self.videos && self.audio
     }
 }
 
