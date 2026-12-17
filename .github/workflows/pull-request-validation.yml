@@ -1,5 +1,4 @@
 name: MetaClean pull request validation
-# Keep this workflow on the default branch so it can validate new pull requests.
 
 on:
   pull_request:
