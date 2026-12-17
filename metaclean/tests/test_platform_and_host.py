@@ -265,6 +265,31 @@ class PlatformAndHostTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def test_social_platform_metadata_is_classified_from_app_fields_and_package_ids(self):
+        samples = [
+            ("XMP", "CreatorTool", "Instagram 321.0", "social"),
+            ("XMP", "Software", "com.whatsapp", "social"),
+            ("XMP", "VendorApplication", "org.telegram.messenger", "social"),
+            ("QuickTime", "Encoder", "com.twitter.android", "social"),
+            ("XMP", "AppName", "TikTok 40.0", "social"),
+        ]
+        for group, name, value, expected in samples:
+            with self.subTest(name=name, value=value):
+                self.assertEqual(metaclean.classify(group, name, value), expected)
+
+    def test_platform_names_in_captions_are_not_treated_as_app_metadata(self):
+        self.assertEqual(
+            metaclean.classify("Comment", "Comment", "I posted this on Instagram and X."),
+            "other",
+        )
+        self.assertNotEqual(metaclean.classify("XMP", "Software", "X"), "social")
+
+    def test_fbmd_is_classified_as_social_platform_metadata(self):
+        self.assertEqual(
+            metaclean.classify("IPTC", "Special Instructions", "FBMD01000012345678"),
+            "social",
+        )
+
     def test_fbmd_parser_finds_record_only_inside_jpeg_photoshop_iptc(self):
         jpeg = make_jpeg_with_fbmd()
         ranges = metaclean.find_fbmd_ranges_in_jpeg(jpeg)
