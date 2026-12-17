@@ -122,8 +122,9 @@ mod tests {
     #[test]
     fn strips_flac_vorbis_comment_and_preserves_streaminfo_and_audio() {
         let mut input = b"fLaC".to_vec();
-        input.extend_from_slice(&[0x00, 0, 0, 0]); // empty STREAMINFO
-        input.extend_from_slice(&[0x84, 0, 0, 3]); // last VORBIS_COMMENT
+        input.extend_from_slice(&[0x00, 0, 0, 34]); // STREAMINFO block
+        input.extend(std::iter::repeat_n(0u8, 34));
+        input.extend_from_slice(&[0x84, 0, 0, 26]); // last VORBIS_COMMENT
         input.extend_from_slice(b"TAG");
         input.extend_from_slice(b"FRAME");
         let (output, removed) = strip(&input).unwrap();
