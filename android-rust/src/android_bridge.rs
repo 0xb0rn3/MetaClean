@@ -1,3 +1,5 @@
+use std::fs::File;
+use std::os::fd::FromRawFd;
 use std::path::Path;
 
 use jni::{
@@ -89,6 +91,53 @@ pub fn gallery_access(app: &AndroidApp) -> Result<GalleryAccess, String> {
         let sdk = sdk_version(env)?;
         gallery_access_from_env(env, activity, sdk)
     }).map_err(|e| e.to_string())
+}
+
+/// Open one MediaStore content URI as an owned read-only file descriptor.
+/// The URI must belong to the external image/video collections returned by
+/// scan_gallery. File data is streamed or memory-mapped by the Rust engine.
+pub fn open_media_file(app: &AndroidApp, content_uri: &str) -> Result<File, String> {
+    let is_image = content_uri.starts_with("content://media/external/images/media/");
+    let is_video = content_uri.starts_with("content://media/external/video/media/");
+    if !is_image && !is_video {
+        return Err("Only scanned MediaStore image/video items can be opened.".to_string());
+    }
+
+    with_activity(app, |env, activity| {
+        let resolver = env.call_method(
+            activity,
+            "getContentResolver",
+            "()Landroid/content/ContentResolver;",
+            &[],
+        )?.l()?;
+        let uri_string = env.new_string(content_uri)?;
+        let uri = env.call_static_method(
+            "android/net/Uri",
+            "parse",
+            "(Ljava/lang/String;)Landroid/net/Uri;",
+            &[JValue::Object(&uri_string)],
+        )?.l()?;
+        let mode = env.new_string("r")?;
+        let descriptor = env.call_method(
+            &resolver,
+            "openFileDescriptor",
+            "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
+            &[JValue::Object(&uri), JValue::Object(&mode)],
+        )?.l()?;
+
+        if descriptor.is_null() {
+            return Err(jni::errors::Error::NullPtr);
+        }
+
+        let raw_fd = env.call_method(&descriptor, "detachFd", "()I", &[])?.i()?;
+        if raw_fd < 0 {
+            return Err(jni::errors::Error::NullPtr);
+        }
+
+        // SAFETY: ParcelFileDescriptor.detachFd() transfers ownership of this
+        // descriptor to native code. File closes it exactly once on drop.
+        Ok(unsafe { File::from_raw_fd(raw_fd) })
+    }).map_err(|error| error.to_string())
 }
 
 /// Query scoped MediaStore image/video collections. The scanner never crawls the
