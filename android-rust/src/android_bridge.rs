@@ -25,12 +25,13 @@ const MAX_GALLERY_ITEMS: usize = 50_000;
 pub struct GalleryAccess {
     pub images: bool,
     pub videos: bool,
+    pub audio: bool,
     pub selected_media: bool,
 }
 
 impl GalleryAccess {
     pub fn can_read_any(&self) -> bool {
-        self.images || self.videos || self.selected_media
+        self.images || self.videos || self.audio || self.selected_media
     }
 
     pub fn is_full(&self) -> bool {
@@ -49,6 +50,7 @@ pub fn request_gallery_permissions(app: AndroidApp) {
                 &[
                     "android.permission.READ_MEDIA_IMAGES",
                     "android.permission.READ_MEDIA_VIDEO",
+                    "android.permission.READ_MEDIA_AUDIO",
                     "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
                 ]
             } else if sdk >= 33 {
@@ -103,8 +105,9 @@ pub fn gallery_access(app: &AndroidApp) -> Result<GalleryAccess, String> {
 pub fn open_media_file(app: &AndroidApp, content_uri: &str) -> Result<File, String> {
     let is_image = content_uri.starts_with("content://media/external/images/media/");
     let is_video = content_uri.starts_with("content://media/external/video/media/");
-    if !is_image && !is_video {
-        return Err("Only scanned MediaStore image/video items can be opened.".to_string());
+    let is_audio = content_uri.starts_with("content://media/external/audio/media/");
+    if !is_image && !is_video && !is_audio {
+        return Err("Only scanned MediaStore image/video/audio items can be opened.".to_string());
     }
 
     with_activity(app, |env, activity| {
@@ -412,8 +415,9 @@ pub fn export_clean_copy(
 ) -> Result<(String, usize, u64), String> {
     let is_image = content_uri.starts_with("content://media/external/images/media/");
     let is_video = content_uri.starts_with("content://media/external/video/media/");
-    if !is_image && !is_video {
-        return Err("Only scanned gallery images and videos can be exported by this cleaner.".into());
+    let is_audio = content_uri.starts_with("content://media/external/audio/media/");
+    if !is_image && !is_video && !is_audio {
+        return Err("Only scanned gallery images, videos and audio can be exported by this cleaner.".into());
     }
     let extension = Path::new(original_name).extension().and_then(|value| value.to_str())
         .unwrap_or("").to_ascii_lowercase();
@@ -423,6 +427,9 @@ pub fn export_clean_copy(
         (true, "webp") => ("image/webp", "Pictures/MetaClean"),
         (false, "mp4" | "m4v") => ("video/mp4", "Movies/MetaClean"),
         (false, "mov") => ("video/quicktime", "Movies/MetaClean"),
+        (false, "mp3") if is_audio => ("audio/mpeg", "Music/MetaClean"),
+        (false, "flac") if is_audio => ("audio/flac", "Music/MetaClean"),
+        (false, "wav") if is_audio => ("audio/wav", "Music/MetaClean"),
         _ => return Err("This container is indexed but does not yet have a verified Rust writer. The source was not changed.".into()),
     };
 
@@ -464,8 +471,10 @@ pub fn export_clean_copy(
     let destination_name = format!("cleaned-{}", base);
     let (destination_uri, raw_fd) = if is_image {
         insert_pending_media(app, "content://media/external/images/media", relative_path, &destination_name, mime_type)?
-    } else {
+    } else if is_video {
         insert_pending_video(app, &destination_name, mime_type)?
+    } else {
+        insert_pending_media(app, "content://media/external/audio/media", relative_path, &destination_name, mime_type)?
     };
     let write_result = (|| -> Result<(), String> {
         // SAFETY: MediaStore transferred ownership of this pending item's writable descriptor.
@@ -540,6 +549,17 @@ pub fn scan_gallery(app: &AndroidApp) -> Result<Vec<MediaItem>, String> {
             )?.into_iter().take(remaining));
         }
 
+
+        if access.audio && items.len() < MAX_GALLERY_ITEMS {
+            let remaining = MAX_GALLERY_ITEMS - items.len();
+            items.extend(query_collection(
+                env,
+                &resolver,
+                "content://media/external/audio/media",
+                MediaKind::Audio,
+                sdk,
+            )?.into_iter().take(remaining));
+        }
         Ok(items)
     }).map_err(|e| e.to_string())
 }
@@ -635,7 +655,11 @@ fn query_collection<'local>(
                 (MediaKind::Photo, _) if extension.as_deref().is_some_and(is_raw_photo) => MediaKind::RawPhoto,
                 _ => kind,
             };
-            let table = if kind == MediaKind::Video { "video" } else { "images" };
+            let table = match kind {
+                MediaKind::Video => "video",
+                MediaKind::Audio => "audio",
+                _ => "images",
+            };
             Ok::<MediaItem, jni::errors::Error>(MediaItem {
                 media_store_id: id.to_string(),
                 content_uri: format!("content://media/external/{table}/media/{id}"),
@@ -691,14 +715,15 @@ fn gallery_access_from_env(
 ) -> jni::errors::Result<GalleryAccess> {
     if sdk <= 32 {
         let legacy = has_permission(env, activity, "android.permission.READ_EXTERNAL_STORAGE")?;
-        return Ok(GalleryAccess { images: legacy, videos: legacy, selected_media: false });
+        return Ok(GalleryAccess { images: legacy, videos: legacy, audio: legacy, selected_media: false });
     }
 
     let images = has_permission(env, activity, "android.permission.READ_MEDIA_IMAGES")?;
     let videos = has_permission(env, activity, "android.permission.READ_MEDIA_VIDEO")?;
+    let audio = has_permission(env, activity, "android.permission.READ_MEDIA_AUDIO")?;
     let selected_media = sdk >= 34
         && has_permission(env, activity, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")?;
-    Ok(GalleryAccess { images, videos, selected_media })
+    Ok(GalleryAccess { images, videos, audio, selected_media })
 }
 
 fn has_permission(
@@ -755,7 +780,7 @@ mod tests {
 
     #[test]
     fn selected_media_grant_allows_a_limited_gallery_query() {
-        let access = GalleryAccess { images: false, videos: false, selected_media: true };
+        let access = GalleryAccess { images: false, videos: false, audio: false, selected_media: true };
         assert!(access.can_read_any());
         assert!(!access.is_full());
     }
