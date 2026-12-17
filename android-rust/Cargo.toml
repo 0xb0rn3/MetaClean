@@ -17,7 +17,7 @@ required-features = ["desktop"]
 
 [features]
 default = []
-lan = ["dep:axum", "dep:tokio", "dep:async-stream", "dep:bytes", "dep:uuid", "dep:if-addrs", "dep:tempfile", "dep:zip"]
+lan = ["dep:axum", "dep:tokio", "dep:async-stream", "dep:bytes", "dep:if-addrs", "dep:tempfile", "dep:zip"]
 desktop = ["dep:walkdir", "dep:rayon", "dep:rfd", "lan"]
 
 [dependencies]
@@ -27,6 +27,7 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 thiserror = "2"
 memmap2 = "0.9"
 serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
 i-slint-core = { version = "=1.19.1", features = ["image-decoders", "svg"] }
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-18", "renderer-software", "accessibility"] }
 
@@ -37,7 +38,6 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "signal"], optional = true }
 async-stream = { version = "0.3", optional = true }
 bytes = { version = "1", optional = true }
-uuid = { version = "1", features = ["v4"], optional = true }
 if-addrs = { version = "0.13", optional = true }
 tempfile = { version = "3", optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
