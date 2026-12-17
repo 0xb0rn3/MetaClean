@@ -28,13 +28,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install host font metadata headers for Slint compilation
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libfontconfig1-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - name: Test pure Rust container engine
         working-directory: android-rust
         run: |
-          cargo fmt --all
           cargo fmt --all
           cargo fmt --all -- --check
           cargo test
