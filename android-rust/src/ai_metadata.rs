@@ -45,6 +45,9 @@ pub fn classify(key: &str, value: &str) -> Vec<AiEvidence> {
         "invokeai", "midjourney", "dall-e", "dalle", "adobe firefly",
         "firefly", "leonardo.ai", "ideogram", "novelai", "krita ai",
         "diffusionbee", "draw things", "recraft", "flux.1", "black forest labs",
+        "google imagen", "imagen", "gemini", "sora", "runway", "pika",
+        "luma dream machine", "kling", "hailuo", "nightcafe", "playground ai",
+        "canva magic media", "dreamstudio", "artbreeder", "fotor ai", "pixlr ai",
     ];
     if contains_any(&k, &["software", "creatortool", "creator tool", "generator", "generating software"])
         && contains_any(&v, &generators)
@@ -59,7 +62,7 @@ pub fn classify(key: &str, value: &str) -> Vec<AiEvidence> {
     }
 
     if contains_any(&k, &["model", "modelname", "model hash", "checkpoint", "lora", "vae"])
-        && (contains_any(&v, &["safetensors", "checkpoint", "diffusion", "flux", "sdxl", "pony", "lora"])
+        && (contains_any(&v, &["safetensors", "checkpoint", "diffusion", "flux", "sdxl", "sd1", "sd2", "pony", "lora", "dreamshaper", "juggernaut", "realvis", "anything v"])
             || k.contains("model hash"))
     {
         found.push(evidence(AiEvidenceKind::Model, "Generation model reference", EvidenceConfidence::Strong, key));
