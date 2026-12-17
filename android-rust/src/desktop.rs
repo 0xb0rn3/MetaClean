@@ -308,9 +308,9 @@ fn local_installation_salt() -> String {
 }
 
 fn refresh_profile_names(window: &MainWindow) {
-    let mut names = vec!["Custom".to_string()];
+    let mut names = vec![slint::SharedString::from("Custom")];
     if let Ok(saved) = crate::identity::list_saved_profiles() {
-        names.extend(saved);
+        names.extend(saved.into_iter().map(slint::SharedString::from));
     }
     window.set_profile_names(slint::ModelRc::from(names.as_slice()));
 }
