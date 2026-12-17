@@ -460,6 +460,104 @@ pub fn rewrite_image(
     Ok(output)
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum ProfileStoreError {
+    #[error("profile storage error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("profile data is invalid: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("profile name must contain at least one letter or number")]
+    InvalidName,
+    #[error("a profile with this name already exists")]
+    AlreadyExists,
+}
+
+pub fn profile_store_directory() -> Result<std::path::PathBuf, ProfileStoreError> {
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(std::path::PathBuf::from)
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config")))
+    };
+    let base = base.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "user configuration directory is unavailable"))?;
+    let directory = base.join("MetaClean").join("profiles");
+    std::fs::create_dir_all(&directory)?;
+    Ok(directory)
+}
+
+fn profile_slug(name: &str) -> Result<String, ProfileStoreError> {
+    let slug = name.chars()
+        .filter(|character| character.is_ascii_alphanumeric() || *character == ' ' || *character == '-' || *character == '_')
+        .map(|character| if character == ' ' || character == '_' { '-' } else { character.to_ascii_lowercase() })
+        .collect::<String>()
+        .split('-')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if slug.is_empty() {
+        return Err(ProfileStoreError::InvalidName);
+    }
+    Ok(slug.chars().take(60).collect())
+}
+
+pub fn save_profile(profile: &IdentityProfile) -> Result<std::path::PathBuf, ProfileStoreError> {
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let directory = profile_store_directory()?;
+    let slug = profile_slug(&profile.name)?;
+    let destination = directory.join(format!("{slug}.json"));
+    if destination.exists() {
+        return Err(ProfileStoreError::AlreadyExists);
+    }
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let temporary = directory.join(format!(".{slug}-{}-{timestamp}.tmp", std::process::id()));
+    let payload = serde_json::to_vec_pretty(profile)?;
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+    let result = (|| -> Result<(), ProfileStoreError> {
+        file.write_all(&payload)?;
+        file.sync_all()?;
+        drop(file);
+        // Hard-link publication is atomic and refuses to overwrite another profile.
+        std::fs::hard_link(&temporary, &destination)?;
+        std::fs::remove_file(&temporary)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result?;
+    Ok(destination)
+}
+
+pub fn load_profile(name: &str) -> Result<IdentityProfile, ProfileStoreError> {
+    let path = profile_store_directory()?.join(format!("{}.json", profile_slug(name)?));
+    let file_type = std::fs::symlink_metadata(&path)?;
+    if !file_type.file_type().is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "profile is not a regular file").into());
+    }
+    let contents = std::fs::read(path)?;
+    Ok(serde_json::from_slice(&contents)?)
+}
+
+pub fn list_saved_profiles() -> Result<Vec<String>, ProfileStoreError> {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(profile_store_directory()?)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if path.extension().is_some_and(|extension| extension == "json") {
+            if let Some(name) = path.file_stem().and_then(|value| value.to_str()) {
+                names.push(name.replace('-', " "));
+            }
+        }
+    }
+    names.sort_by_key(|name| name.to_ascii_lowercase());
+    Ok(names)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
