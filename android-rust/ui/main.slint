@@ -528,6 +528,17 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
+                        Rectangle {
+                            height: 40px;
+                            background: #17231D;
+                            border-color: #3B5949;
+                            border-width: 1px;
+                            border-radius: 8px;
+                            TouchArea {
+                                clicked => { root.action("identity-apply-saved"); }
+                                Text { text: "Apply the selected saved profile to a verified copy"; color: #8BC9A7; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
                         HorizontalLayout {
                             spacing: 8px;
                             Rectangle {
