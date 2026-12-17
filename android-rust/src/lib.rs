@@ -1,4 +1,6 @@
 pub mod ai_metadata;
+#[cfg(target_os = "android")]
+pub mod android_bridge;
 pub mod clean;
 pub mod containers;
 pub mod media;
