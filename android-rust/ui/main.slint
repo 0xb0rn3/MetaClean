@@ -265,26 +265,62 @@ export component MainWindow inherits Window {
             padding-left: 18px;
             padding-right: 18px;
             spacing: 7px;
-            for tab in ["Photos", "Videos", "Audio", "Documents", "Other"] : Rectangle {
+            Rectangle {
                 horizontal-stretch: 1;
-                background: root.active-tab == tab ? #202830 : #0C0F12;
+                background: root.active-tab == "Photos" ? #202830 : #0C0F12;
                 border-radius: 9px;
                 border-width: 1px;
-                border-color: root.active-tab == tab ? #65747D : #303940;
+                border-color: root.active-tab == "Photos" ? #65747D : #303940;
                 TouchArea {
-                    clicked => { root.active-tab = tab; root.action(tab); }
-                    Text {
-                        text: tab;
-                        color: root.active-tab == tab ? #F1F4F5 : #B3BDC3;
-                        font-size: 11px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
+                    clicked => { root.active-tab = "Photos"; root.action("Photos"); }
+                    Text { text: "Photos"; color: root.active-tab == "Photos" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                background: root.active-tab == "Videos" ? #202830 : #0C0F12;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: root.active-tab == "Videos" ? #65747D : #303940;
+                TouchArea {
+                    clicked => { root.active-tab = "Videos"; root.action("Videos"); }
+                    Text { text: "Videos"; color: root.active-tab == "Videos" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            if root.is-desktop : Rectangle {
+                horizontal-stretch: 1;
+                background: root.active-tab == "Audio" ? #202830 : #0C0F12;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: root.active-tab == "Audio" ? #65747D : #303940;
+                TouchArea {
+                    clicked => { root.active-tab = "Audio"; root.action("Audio"); }
+                    Text { text: "Audio"; color: root.active-tab == "Audio" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            if root.is-desktop : Rectangle {
+                horizontal-stretch: 1;
+                background: root.active-tab == "Documents" ? #202830 : #0C0F12;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: root.active-tab == "Documents" ? #65747D : #303940;
+                TouchArea {
+                    clicked => { root.active-tab = "Documents"; root.action("Documents"); }
+                    Text { text: "Docs"; color: root.active-tab == "Documents" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            if root.is-desktop : Rectangle {
+                horizontal-stretch: 1;
+                background: root.active-tab == "Other" ? #202830 : #0C0F12;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: root.active-tab == "Other" ? #65747D : #303940;
+                TouchArea {
+                    clicked => { root.active-tab = "Other"; root.action("Other"); }
+                    Text { text: "Other"; color: root.active-tab == "Other" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                 }
             }
         }
-
         Rectangle {
             height: 48px;
             background: #0C0F12;
