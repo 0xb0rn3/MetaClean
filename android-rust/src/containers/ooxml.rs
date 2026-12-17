@@ -37,9 +37,6 @@ pub fn strip(input: &[u8]) -> Result<(Vec<u8>, usize), ContainerError> {
         .compression_method(zip::CompressionMethod::Deflated)
         .unix_permissions(0o644);
     let mut removed = 0usize;
-    let mut seen_core = false;
-    let mut seen_app = false;
-    let mut seen_custom = false;
 
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|_| ContainerError::Invalid)?;

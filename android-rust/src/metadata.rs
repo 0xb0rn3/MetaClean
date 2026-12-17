@@ -1036,10 +1036,11 @@ mod tests {
 
     #[test]
     fn reads_id3_audio_tags() {
-        let mut mp3 = b"ID3\x03\0\0\0\0\0\x11".to_vec();
+        let mut mp3 = vec![b'I', b'D', b'3', 3, 0, 0, 0, 0, 0, 15];
         mp3.extend_from_slice(b"TIT2");
-        mp3.extend_from_slice(&7u32.to_be_bytes());
-        mp3.extend_from_slice(&[0, 0, 3]);
+        mp3.extend_from_slice(&5u32.to_be_bytes());
+        mp3.extend_from_slice(&[0, 0]); // frame flags
+        mp3.push(0); // ISO-8859-1 encoding
         mp3.extend_from_slice(b"Song");
         mp3.extend_from_slice(b"FRAME");
         let report = inspect(&mp3).unwrap();

@@ -120,7 +120,7 @@ mod tests {
     use super::*;
     #[test]
     fn strips_id3v2_and_id3v1_while_preserving_mpeg_frames() {
-        let mut input = b"ID3\x04\0\0\0\0\0\03".to_vec();
+        let mut input = vec![b'I', b'D', b'3', 4, 0, 0, 0, 0, 0, 0];
         input.extend_from_slice(b"MP3FRAME");
         input.extend_from_slice(b"TAG");
         input.extend(std::iter::repeat_n(0u8, 125));
@@ -133,14 +133,21 @@ mod tests {
         let mut input = b"fLaC".to_vec();
         input.extend_from_slice(&[0x00, 0, 0, 34]); // STREAMINFO block
         input.extend(std::iter::repeat_n(0u8, 34));
-        input.extend_from_slice(&[0x84, 0, 0, 26]); // last VORBIS_COMMENT
-        input.extend_from_slice(b"TAG");
+        let mut comment = Vec::new();
+        comment.extend_from_slice(&3u32.to_le_bytes());
+        comment.extend_from_slice(b"app");
+        comment.extend_from_slice(&1u32.to_le_bytes());
+        let field = b"ARTIST=User";
+        comment.extend_from_slice(&(field.len() as u32).to_le_bytes());
+        comment.extend_from_slice(field);
+        input.extend_from_slice(&[0x84, 0, 0, comment.len() as u8]); // last VORBIS_COMMENT
+        input.extend_from_slice(&comment);
         input.extend_from_slice(b"FRAME");
         let (output, removed) = strip(&input).unwrap();
         assert_eq!(removed, 1);
         assert!(output.ends_with(b"FRAME"));
         assert_eq!(output[4] & 0x80, 0x80);
-        assert_eq!(&output[8..12], b"FRAME");
+        assert_eq!(&output[42..], b"FRAME");
     }
     #[test]
     fn rejects_truncated_audio_metadata() {

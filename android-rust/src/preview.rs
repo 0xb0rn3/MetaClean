@@ -1,7 +1,7 @@
 //! Bounded native image previews shared by Android and desktop.
 //! Thumbnails are decoded in Rust and handed to Slint as an in-memory pixel buffer.
 
-use std::io::BufReader;
+use std::io::{BufReader, Seek, SeekFrom};
 
 use image::ImageReader;
 
@@ -30,7 +30,7 @@ pub enum ThumbnailError {
 }
 
 /// Decode a bounded still-image preview without modifying or exporting the source.
-pub fn from_file(file: std::fs::File) -> Result<Thumbnail, ThumbnailError> {
+pub fn from_file(mut file: std::fs::File) -> Result<Thumbnail, ThumbnailError> {
     let size = file.metadata()?.len();
     if size == 0 || size > MAX_SOURCE_BYTES { return Err(ThumbnailError::TooLarge); }
 
@@ -41,6 +41,9 @@ pub fn from_file(file: std::fs::File) -> Result<Thumbnail, ThumbnailError> {
         return Err(ThumbnailError::TooLarge);
     }
 
+    // try_clone shares the underlying file offset on Unix. Rewind before the
+    // actual decoder opens its independent buffered reader.
+    file.seek(SeekFrom::Start(0))?;
     let reader = ImageReader::new(BufReader::new(file)).with_guessed_format()?;
     let decoded = reader.decode().map_err(|error| match error {
         image::ImageError::Unsupported(_) => ThumbnailError::Unsupported,
