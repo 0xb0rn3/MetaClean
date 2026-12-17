@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <meta name="mc-token" content="{{ token }}">
-<title>MetaClean</title>
+<title>MetaClean · Local media library</title>
 {% raw %}
 <style>
 :root{
@@ -185,13 +185,131 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
 #toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:50;max-width:92%;background:var(--text);color:var(--bg);border-radius:10px;padding:10px 14px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.show{opacity:1}#toast.err{background:var(--danger);color:#fff}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
+
+/* MetaClean native visual system — shared with the Rust Android app. */
+:root{
+  --bg:#050608;
+  --panel:#0C0F12;
+  --panel2:#151A1F;
+  --text:#F1F4F5;
+  --muted:#B3BDC3;
+  --line:#303940;
+  --accent:#8BC9A7;
+  --accent-ink:#101B16;
+  --danger:#B15A61;
+  --warn:#E9C17C;
+  --ok:#8BC9A7;
+  --c-ai:#A8D8BB;
+  --c-location:#A9B7BE;
+  --c-identity:#C58D91;
+  --c-software:#B4C1C7;
+  --c-device:#87939A;
+  --c-social:#9FC7B2;
+  --c-other:#74828A;
+  --shadow:none;
+  color-scheme:dark;
+}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.top{background:var(--bg);backdrop-filter:none;box-shadow:none;border-bottom:1px solid var(--line);padding:calc(14px + env(safe-area-inset-top)) max(18px,calc((100vw - 1160px)/2)) 14px}
+.brand b{font-size:19px;letter-spacing:0;font-weight:700}
+.brand small{font:11px/1.45 var(--mono);color:#87939A}
+.brand-mark{width:30px;height:30px;border-radius:8px;background:#D6E0E4;color:#11171B;box-shadow:none;font:800 12px/1 var(--mono)}
+main{max-width:1160px;padding:18px 22px 34px}
+.btn{min-height:48px;border-radius:8px;padding:10px 15px;background:var(--panel2);border-color:var(--line);font-weight:600;box-shadow:none}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.danger{background:#67353B;border-color:#67353B;color:#F1F4F5}
+.btn.ghost{background:transparent}
+.btn.small{min-height:40px;padding:7px 11px}
+.btn:disabled{opacity:.42}
+.btn:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.banner{border-radius:8px;background:var(--panel);border:1px solid var(--line);border-left-width:2px;padding:12px 14px}
+.controls{gap:12px;margin:16px 0 8px}
+#q,select{border-radius:8px;background:var(--panel);border-color:var(--line);color:var(--text);min-height:46px}
+.chips{gap:6px}
+.chip{border-radius:8px;padding:9px 12px;background:transparent;border-color:var(--line);color:var(--muted);min-height:42px}
+.chip.on{background:var(--panel2);border-color:var(--accent);color:var(--text)}
+.chip.on b{color:var(--accent);opacity:1}
+.opts{border-radius:10px;background:var(--panel);border-color:var(--line);box-shadow:none;padding:0 14px}
+.opts summary{padding:14px 0}
+.optgrid{gap:12px;padding-bottom:14px}
+.chk{align-items:flex-start;line-height:1.4}
+.chk input{flex:none;accent-color:var(--accent)}
+.hint{color:#87939A;line-height:1.55}
+.overview{gap:10px;margin:14px 0}
+.metric{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:13px 14px;box-shadow:none}
+.metric:after{display:none}
+.metric-label{font-size:10px;letter-spacing:.07em;color:#87939A}
+.metric-value{font-size:20px;font-weight:650;letter-spacing:-.02em}
+.metric-note{font-size:11px;color:#87939A}
+.metric.ok .metric-value{color:var(--accent)}
+.metric.warn .metric-value{color:var(--warn)}
+.metric.error .metric-value{color:#D48A8F}
+.listhead{margin:18px 2px 10px;color:#AAB5BA}
+.grid{gap:10px}
+.card{border-radius:10px;background:var(--panel);border-color:var(--line);box-shadow:none;transition:border-color .14s ease}
+.card:active{transform:none}
+@media(hover:hover){.card:hover{transform:none;border-color:#65766D;box-shadow:none}}
+.card.sel{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.thumb{background:#101519}
+.thumb .ico{opacity:.45}
+.thumb .ext{border-radius:5px;background:#050708;color:#D6E0E4}
+.info{padding:11px 12px 13px;gap:4px}
+.nm{font-size:14px;font-weight:600}
+.sub{color:#87939A}
+.bd{border-radius:5px;background:#17231D;color:var(--accent);font-weight:600}
+.empty{border:1px dashed #3A454B;border-radius:10px;background:transparent;padding:42px 16px}
+.selbar{background:#080B0D;border-top:1px solid var(--line);box-shadow:none;padding:12px 18px calc(12px + env(safe-area-inset-bottom))}
+.selbar span{font-size:13px;color:#D6E0E4}
+.job{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:none;padding:13px 14px}
+.job.done .jst{color:var(--accent)}
+.track{height:4px;border-radius:2px;background:#273137}
+.track i{background:var(--accent);border-radius:2px;transition:width .18s linear}
+.job summary{color:var(--accent)}
+.duplicate-group{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:none}
+.duplicate-group.visual{border-left:2px solid var(--warn)}
+.duplicate-group.exact{border-left:2px solid var(--accent)}
+.duplicate-file input{accent-color:var(--accent)}
+.dup-thumb{border-radius:6px}
+.duplicate-actions{gap:8px}
+dialog{background:var(--panel);border-color:var(--line);border-radius:12px 12px 0 0;box-shadow:none}
+@media(min-width:700px){dialog{border-radius:12px}}
+.dh{padding:16px;border-color:var(--line)}
+.dt b{font-size:16px}
+.dt small,.tk{color:#87939A}
+.db{padding:16px}
+.df{padding:12px 16px calc(14px + env(safe-area-inset-bottom));border-color:var(--line)}
+.df .btn{min-height:48px}
+.prev img,.prev video{border-radius:8px}
+.pill{border-radius:7px;border-color:var(--line);padding:4px 8px}
+.pill:before{display:none}
+.tag{border-radius:0 6px 6px 0;background:var(--panel2);padding:9px 11px}
+.tk{font-size:11px}
+.tv{font-size:13px}
+#toast{background:#D6E0E4;color:#11171B;border-radius:8px;box-shadow:none}
+#toast.err{background:#67353B;color:#F1F4F5}
+footer{border-top:1px solid var(--line)}
+a{color:var(--accent)}
+@media(max-width:520px){
+  .top{padding-left:14px;padding-right:14px}
+  main{padding:14px 14px 28px}
+  .top .btn{min-height:44px}
+  .metric{padding:11px}
+  .metric-value{font-size:18px}
+  .selbar{gap:8px;padding-left:12px;padding-right:12px}
+  .selbar div{gap:6px}
+  .selbar .btn{padding:8px 10px;min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}
+}
+
 </style>
 {% endraw %}
 </head>
 <body>
 <header class="top">
-  <div class="brand"><b><span class="brand-mark">MC</span> MetaClean</b><small id="root">shared storage · native file engine</small></div>
-  <div style="display:flex;gap:6px"><button class="btn primary" id="btnRun" type="button">RUN ALL</button><button class="btn ghost" id="btnScan" type="button">Scan</button></div>
+  <div class="brand"><b><span class="brand-mark">MC</span> MetaClean</b><small id="root">Local library · index engine</small></div>
+  <div style="display:flex;gap:6px"><button class="btn primary" id="btnRun" type="button">Clean all</button><button class="btn ghost" id="btnScan" type="button">Scan</button></div>
 </header>
 
 <main>
@@ -254,7 +372,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
     <details class="opts" id="duplicateOptions">
       <summary>Find and remove duplicate files</summary>
       <div class="optgrid">
-        <p class="hint">Exact and deep-visual analysis both run in the required Go engine. Exact mode uses bounded streaming SHA-256 workers. Deep visual mode asks FFmpeg to decode each still image, then builds 256-bit fingerprints and similarity groups in Go. There is no Python scan/hash fallback; the installer builds and verifies the native engine. Visual matches are candidates, not proof that photos are interchangeable, so inspect every preview and path before removal.</p>
+        <p class="hint">Exact matching compares file contents. Optional visual matching checks still-photo similarity. The scanner uses bounded workers and does not load whole media files into memory. Visual matches are candidates, not proof that photos are interchangeable, so inspect each preview and path before removal.</p>
         <label class="chk"><input type="checkbox" id="optVisualDupes"> Deep scan: include visually similar photos (slower)</label>
         <button class="btn primary" id="btnDuplicates" type="button">Scan for duplicates</button>
         <div id="duplicateResults" class="duplicate-results" hidden>
@@ -290,9 +408,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
   <div id="sentinel" style="height:1px"></div>
 </main>
 <footer style="padding:18px 14px 34px;text-align:center;color:var(--muted);font-size:12px">
-  Originally created by <a href="https://github.com/0xb0rn3" target="_blank" rel="noopener noreferrer">@0xb0rn3</a>
-  · <a href="https://github.com/0xb0rn3/MetaClean/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache License 2.0</a>
-  · <a href="https://github.com/0xb0rn3/MetaClean/blob/main/NOTICE" target="_blank" rel="noopener noreferrer">Attribution NOTICE</a>
+  MetaClean · <a href="https://github.com/0xb0rn3/MetaClean" target="_blank" rel="noopener noreferrer">Source</a> · <a href="https://github.com/0xb0rn3/MetaClean/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache License 2.0</a> · <a href="https://github.com/0xb0rn3/MetaClean/blob/main/NOTICE" target="_blank" rel="noopener noreferrer">Notices</a>
 </footer>
 
 <div id="bar" class="selbar" hidden>
@@ -432,12 +548,12 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
     const native = perf.native || {};
     const storage = snapshot.storage || {};
     const engineState = native.available ? 'ok' : 'error';
-    const engineValue = native.available ? 'Go ' + (native.version || 'ready') : 'Engine missing';
+    const engineValue = native.available ? 'Ready' : 'Unavailable';
     const storageState = !storage.ok ? 'error' : (storage.writable ? 'ok' : 'warn');
     const storageValue = !storage.ok ? 'Unavailable' : (storage.writable ? 'Ready' : 'Read only');
     const metrics = [
       { label: 'Indexed files', value: Number(snapshot.indexed || 0).toLocaleString(), note: 'Recognised and view-only files', state: '' },
-      { label: 'Native engine', value: engineValue, note: native.available ? 'Required scanner online · no Python fallback' : (native.message || 'Rerun the installer'), state: engineState },
+      { label: 'Index engine', value: engineValue, note: native.available ? 'File indexing and duplicate matching ready' : (native.message || 'Rerun the installer'), state: engineState },
       { label: 'Worker capacity', value: String(perf.clean_workers || 1) + ' clean / ' + String(perf.hash_workers || 1) + ' hash', note: 'Bounded parallel processing', state: '' },
       { label: 'Storage', value: storageValue, note: storage.ok ? (storage.writable ? 'Read and write access available' : 'Cleaning requires write access') : (storage.reason || 'Check the configured root'), state: storageState }
     ];
@@ -459,7 +575,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
       const perf = status.performance || {};
       const native = perf.native || {};
       $('#root').textContent = status.root + ' · ' +
-        (native.available ? 'native Go ' + (native.version || '') : 'native engine missing') +
+        (native.available ? 'index engine ready' : 'index engine unavailable') +
         ' · ' + (perf.clean_workers || 1) + ' cleaning workers';
       if (status.platform && status.platform.termux) {
         $('#optEngine option[value="mat2"]').hidden = true;
@@ -738,7 +854,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
       duplicateGroups = [];
       duplicateKeepers = new Map();
       $('#duplicateResults').hidden = false;
-      $('#duplicateSummary').textContent = prefs.visualDupes ? 'Native Go exact hashing + perceptual photo matching…' : 'Native Go exact duplicate scan…';
+      $('#duplicateSummary').textContent = prefs.visualDupes ? 'Checking exact matches and similar photos…' : 'Checking exact file matches…';
       $('#duplicateGroups').innerHTML = '';
       $('#btnRemoveDuplicates').disabled = true;
       toast(d.reused ? 'Duplicate scan already running' : 'Duplicate scan started');
@@ -934,7 +1050,7 @@ dialog::backdrop{background:rgba(5,8,12,.62)}
         j.kind === 'duplicate-delete' && !FINAL.includes(j.status)
       );
       $('#btnRun').disabled = runningAll;
-      $('#btnRun').textContent = runningAll ? 'RUNNING…' : 'RUN ALL';
+      $('#btnRun').textContent = runningAll ? 'Cleaning…' : 'Clean all';
       $('#btnScan').textContent = scanning ? 'Scanning' : 'Scan storage';
       $('#btnDuplicates').disabled = duplicateWorking;
       $('#btnDuplicates').textContent = duplicateRemoving ? 'Removing duplicates…' :
