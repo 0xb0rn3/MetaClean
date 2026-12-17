@@ -77,6 +77,32 @@ component HoldToConfirm inherits Rectangle {
     }
 }
 
+component IdentityFieldEditor inherits HorizontalLayout {
+    in property<string> label;
+    in property<[string]> options;
+    in-out property<string> value;
+    in-out property<string> policy;
+    spacing: 8px;
+    Text {
+        text: root.label;
+        color: #87939A;
+        width: 112px;
+        vertical-alignment: center;
+        font-size: 11px;
+    }
+    TextInput {
+        text <=> root.value;
+        color: #F1F4F5;
+        font-size: 12px;
+        horizontal-stretch: 1;
+    }
+    ComboBox {
+        model: root.options;
+        current-value <=> root.policy;
+        width: 120px;
+    }
+}
+
 export component MainWindow inherits Window {
     title: "MetaClean";
     width: root.is-desktop ? 1180px : 412px;
@@ -95,10 +121,29 @@ export component MainWindow inherits Window {
     in-out property<string> identity-copyright: "";
     in-out property<string> identity-description: "";
     in-out property<string> identity-capture-time: "";
+    in-out property<string> identity-image-unique-id: "";
+    in-out property<string> identity-owner-name: "";
+    in-out property<string> identity-camera-serial: "";
+    in-out property<string> identity-lens-make: "";
+    in-out property<string> identity-lens-model: "";
+    in-out property<string> identity-lens-serial: "";
+    in property<[string]> identity-policy-options: ["Replace", "Remove", "Pseudonymize", "Preserve"];
+    in-out property<string> make-policy: "Replace";
+    in-out property<string> model-policy: "Replace";
+    in-out property<string> software-policy: "Replace";
+    in-out property<string> creator-policy: "Replace";
+    in-out property<string> copyright-policy: "Replace";
+    in-out property<string> description-policy: "Replace";
+    in-out property<string> capture-time-policy: "Replace";
+    in-out property<string> image-unique-id-policy: "Remove";
+    in-out property<string> owner-name-policy: "Remove";
+    in-out property<string> camera-serial-policy: "Remove";
+    in-out property<string> lens-make-policy: "Remove";
+    in-out property<string> lens-model-policy: "Remove";
+    in-out property<string> lens-serial-policy: "Remove";
     in-out property<string> identity-profile-name: "My camera profile";
     in-out property<[string]> profile-names: ["Custom"];
     in-out property<string> selected-profile-name: "Custom";
-    in-out property<bool> preserve-existing-identity: false;
 
     in-out property<string> status-message: "Grant gallery access to index photos and videos";
     in-out property<string> active-tab: "Photos";
@@ -426,59 +471,85 @@ export component MainWindow inherits Window {
                         spacing: 8px;
                         Text { text: "METADATA IDENTITY PROFILE"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
                         Text { text: "Edit the camera and creator fields for this export. These values are user-supplied metadata, not verified capture provenance."; color: #B3BDC3; font-size: 11px; wrap: word-wrap; }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: "Camera make"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
-                            TextInput { text <=> root.camera-make; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        IdentityFieldEditor {
+                            label: "Camera make";
+                            value <=> root.camera-make;
+                            policy <=> root.make-policy;
+                            options: root.identity-policy-options;
                         }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: "Camera model"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
-                            TextInput { text <=> root.camera-model; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        IdentityFieldEditor {
+                            label: "Camera model";
+                            value <=> root.camera-model;
+                            policy <=> root.model-policy;
+                            options: root.identity-policy-options;
                         }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: "Software"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
-                            TextInput { text <=> root.identity-software; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        IdentityFieldEditor {
+                            label: "Software";
+                            value <=> root.identity-software;
+                            policy <=> root.software-policy;
+                            options: root.identity-policy-options;
                         }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: "Creator / author"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
-                            TextInput { text <=> root.identity-creator; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        IdentityFieldEditor {
+                            label: "Creator / author";
+                            value <=> root.identity-creator;
+                            policy <=> root.creator-policy;
+                            options: root.identity-policy-options;
                         }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: "Copyright"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
-                            TextInput { text <=> root.identity-copyright; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        IdentityFieldEditor {
+                            label: "Copyright";
+                            value <=> root.identity-copyright;
+                            policy <=> root.copyright-policy;
+                            options: root.identity-policy-options;
                         }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: "Description"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
-                            TextInput { text <=> root.identity-description; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        IdentityFieldEditor {
+                            label: "Description";
+                            value <=> root.identity-description;
+                            policy <=> root.description-policy;
+                            options: root.identity-policy-options;
                         }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: "Capture time"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
-                            TextInput { text <=> root.identity-capture-time; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        IdentityFieldEditor {
+                            label: "Capture time";
+                            value <=> root.identity-capture-time;
+                            policy <=> root.capture-time-policy;
+                            options: root.identity-policy-options;
                         }
-                        Rectangle {
-                            height: 38px;
-                            background: root.preserve-existing-identity ? #17231D : #151A1F;
-                            border-color: #303940;
-                            border-width: 1px;
-                            border-radius: 8px;
-                            TouchArea {
-                                clicked => { root.preserve-existing-identity = !root.preserve-existing-identity; }
-                                Text {
-                                    text: root.preserve-existing-identity ? "Preserve unedited identity fields" : "Remove unedited identity fields";
-                                    color: root.preserve-existing-identity ? #8BC9A7 : #B3BDC3;
-                                    font-size: 11px;
-                                    font-weight: 600;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
+                        IdentityFieldEditor {
+                            label: "Image unique ID";
+                            value <=> root.identity-image-unique-id;
+                            policy <=> root.image-unique-id-policy;
+                            options: root.identity-policy-options;
                         }
+                        IdentityFieldEditor {
+                            label: "Owner name";
+                            value <=> root.identity-owner-name;
+                            policy <=> root.owner-name-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Camera serial";
+                            value <=> root.identity-camera-serial;
+                            policy <=> root.camera-serial-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Lens make";
+                            value <=> root.identity-lens-make;
+                            policy <=> root.lens-make-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Lens model";
+                            value <=> root.identity-lens-model;
+                            policy <=> root.lens-model-policy;
+                            options: root.identity-policy-options;
+                        }
+                        IdentityFieldEditor {
+                            label: "Lens serial";
+                            value <=> root.identity-lens-serial;
+                            policy <=> root.lens-serial-policy;
+                            options: root.identity-policy-options;
+                        }
+                        Text { text: "Choose a policy separately for each field. Replace writes your value; Pseudonymize creates a stable local alias."; color: #87939A; font-size: 10px; wrap: word-wrap; }
                         HorizontalLayout {
                             spacing: 8px;
                             Text { text: "Profile name"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
