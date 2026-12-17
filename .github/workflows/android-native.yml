@@ -34,7 +34,12 @@ jobs:
             sudo mv "$source" "$source.disabled"
           done
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libfontconfig1-dev
+          sudo apt-get install --no-install-recommends -y \
+            libfontconfig1-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev \
+            libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev \
+            libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -43,8 +48,8 @@ jobs:
         run: |
           cargo fmt --all
           cargo fmt --all -- --check
-          cargo test
-          cargo clippy --all-targets -- -D warnings
+          cargo test --features desktop
+          cargo clippy --all-targets --features desktop -- -D warnings
 
   android-apk:
     name: Cross-compile and package Android APK
@@ -61,7 +66,12 @@ jobs:
             sudo mv "$source" "$source.disabled"
           done
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libfontconfig1-dev
+          sudo apt-get install --no-install-recommends -y \
+            libfontconfig1-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev \
+            libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev \
+            libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -154,11 +164,91 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  desktop-build:
+    name: Build native desktop app (\${{ matrix.target }})
+    runs-on: \${{ matrix.os }}
+    needs: host-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            package: linux
+            architecture: x86_64
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            package: linux
+            architecture: aarch64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            package: windows
+            architecture: x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: \${{ matrix.target }}
+      - name: Install Linux windowing dependencies
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          mapfile -t microsoft_sources < <(grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d /etc/apt/sources.list 2>/dev/null || true)
+          for source in "\${microsoft_sources[@]}"; do sudo mv "$source" "$source.disabled"; done
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \\
+            libfontconfig1-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev \\
+            libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \\
+            libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev \\
+            libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev \\
+            libwayland-dev
+      - name: Build native desktop executable
+        working-directory: android-rust
+        run: cargo build --release --features desktop --bin metaclean --target \${{ matrix.target }}
+      - name: Assemble Linux portable package
+        if: matrix.package == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          NAME="MetaClean-linux-\${{ matrix.architecture }}"
+          mkdir -p "dist/$NAME/packaging"
+          cp "android-rust/target/\${{ matrix.target }}/release/metaclean" "dist/$NAME/metaclean"
+          cp packaging/INSTALL-LINUX.md packaging/install-linux.sh packaging/uninstall-linux.sh "dist/$NAME/"
+          cp packaging/metaclean.desktop packaging/metaclean.svg "dist/$NAME/packaging/"
+          cp LICENSE NOTICE "dist/$NAME/"
+          chmod 755 "dist/$NAME/metaclean"
+          tar -C dist -cJf "$NAME.tar.xz" "$NAME"
+          sha256sum "$NAME.tar.xz" > "$NAME.tar.xz.sha256"
+      - name: Assemble Windows portable package
+        if: matrix.package == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Name = "MetaClean-windows-\${{ matrix.architecture }}"
+          New-Item -ItemType Directory -Force -Path "dist/$Name" | Out-Null
+          Copy-Item "android-rust/target/\${{ matrix.target }}/release/metaclean.exe" "dist/$Name/MetaClean.exe"
+          Copy-Item "packaging/INSTALL-WINDOWS.md", "packaging/install-windows.ps1", "packaging/uninstall-windows.ps1", "LICENSE", "NOTICE" "dist/$Name/"
+          Compress-Archive -Path "dist/$Name/*" -DestinationPath "$Name.zip" -CompressionLevel Optimal
+          $Hash = (Get-FileHash -Algorithm SHA256 "$Name.zip").Hash.ToLowerInvariant()
+          "$Hash *$Name.zip" | Set-Content -NoNewline -Encoding ascii "$Name.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metaclean-desktop-\${{ github.run_number }}-\${{ matrix.target }}
+          path: |
+            MetaClean-linux-x86_64.tar.xz
+            MetaClean-linux-x86_64.tar.xz.sha256
+            MetaClean-linux-aarch64.tar.xz
+            MetaClean-linux-aarch64.tar.xz.sha256
+            MetaClean-windows-x86_64.zip
+            MetaClean-windows-x86_64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   publish-release:
-    name: Publish signed APK to GitHub Releases
+    name: Publish signed Android and desktop releases
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
-    needs: android-apk
+    needs: [android-apk, desktop-build]
     permissions:
       contents: write
     steps:
@@ -166,12 +256,23 @@ jobs:
         with:
           name: metaclean-android-release-${{ github.run_number }}
           path: release-assets
-      - name: Publish Android release assets
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: metaclean-desktop-${{ github.run_number }}-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish verified Android and desktop assets
         uses: softprops/action-gh-release@v2
         with:
-          name: MetaClean Android ${{ github.ref_name }}
+          name: MetaClean ${{ github.ref_name }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
             release-assets/MetaClean-Android.apk
             release-assets/MetaClean-Android.apk.sha256
+            release-assets/MetaClean-linux-x86_64.tar.xz
+            release-assets/MetaClean-linux-x86_64.tar.xz.sha256
+            release-assets/MetaClean-linux-aarch64.tar.xz
+            release-assets/MetaClean-linux-aarch64.tar.xz.sha256
+            release-assets/MetaClean-windows-x86_64.zip
+            release-assets/MetaClean-windows-x86_64.zip.sha256
