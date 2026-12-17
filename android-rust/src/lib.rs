@@ -51,6 +51,8 @@ fn android_main(app: slint::android::AndroidApp) {
 
     let items: Arc<Mutex<Vec<MediaItem>>> = Arc::new(Mutex::new(Vec::new()));
     let saved_profile: Arc<Mutex<Option<identity::IdentityProfile>>> = Arc::new(Mutex::new(None));
+    #[cfg(feature = "lan")]
+    let lan_host: Arc<Mutex<Option<lan::HostHandle>>> = Arc::new(Mutex::new(None));
     refresh_android_profile_names(&window);
     window.set_source_action_label("Grant gallery access".into());
     window.set_lan_summary("Private LAN hosting is not enabled in this Android build yet. Use the desktop host for local-network processing.".into());
@@ -58,6 +60,8 @@ fn android_main(app: slint::android::AndroidApp) {
     window.on_action({
         let items = Arc::clone(&items);
         let saved_profile = Arc::clone(&saved_profile);
+        #[cfg(feature = "lan")]
+        let lan_host = Arc::clone(&lan_host);
         move |action| match action.as_str() {
             "grant-media-access" => {
                 if let Some(window) = weak_window.upgrade() {
@@ -292,9 +296,81 @@ fn android_main(app: slint::android::AndroidApp) {
                     window.set_can_delete_selected(false);
                 }
             }
-            "Activity" | "LAN" | "Settings" => {
+            "Activity" => {
+                let scanned = items.lock().map(|items| items.clone()).unwrap_or_default();
+                let weak = weak_window.clone();
                 if let Some(window) = weak_window.upgrade() {
-                    window.set_status_message(format!("{action} tools are being built for the native release.".into()));
+                    window.set_status_message("Calculating exact duplicates with streaming SHA-256…".into());
+                }
+                std::thread::spawn(move || {
+                    let groups = scanned.iter().filter_map(|item| {
+                        let file = android_bridge::open_media_file(&bridge_app, &item.content_uri).ok()?;
+                        let digest = hash::sha256_reader(file).ok()?;
+                        Some(duplicates::HashedMedia {
+                            media_store_id: item.media_store_id.clone(),
+                            display_name: item.display_name.clone(),
+                            size_bytes: digest.bytes_read,
+                            sha256: hash::hex_digest(&digest.sha256),
+                        })
+                    });
+                    let grouped = duplicates::exact_groups(groups);
+                    let reclaimable = grouped.iter().map(|group| group.reclaimable_bytes).sum::<u64>();
+                    let summary = if grouped.is_empty() {
+                        format!("{} accessible files hashed. No exact duplicate groups found.", scanned.len())
+                    } else {
+                        format!(
+                            "{} exact duplicate groups · {} potentially reclaimable. No files were deleted. Review each group before removing anything.",
+                            grouped.len(), format_bytes(reclaimable)
+                        )
+                    };
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(window) = weak.upgrade() {
+                            window.set_inspection_summary(summary.into());
+                            window.set_status_message("Exact duplicate scan complete · originals untouched.".into());
+                        }
+                    });
+                });
+            }
+            "LAN" => {
+                #[cfg(feature = "lan")]
+                {
+                    let current = lan_host.lock().ok().and_then(|mut host| host.take());
+                    if let Some(current) = current {
+                        current.stop();
+                        if let Some(window) = weak_window.upgrade() {
+                            window.set_lan_summary("LAN hosting stopped. The temporary link has been revoked.".into());
+                            window.set_status_message("Private LAN host stopped.".into());
+                        }
+                    } else {
+                        match lan::start_host() {
+                            Ok(started) => {
+                                let urls = started.urls().join("\\n");
+                                if let Ok(mut host) = lan_host.lock() {
+                                    *host = Some(started);
+                                }
+                                if let Some(window) = weak_window.upgrade() {
+                                    window.set_lan_summary(format!(
+                                        "Private host is running. Share only with trusted devices on this network.\\n{}",
+                                        urls
+                                    ).into());
+                                    window.set_status_message("Private LAN host started · token protected · temporary uploads.".into());
+                                }
+                            }
+                            Err(error) => if let Some(window) = weak_window.upgrade() {
+                                window.set_lan_summary(format!("LAN host could not start: {error}").into());
+                                window.set_status_message("LAN host did not start.".into());
+                            },
+                        }
+                    }
+                }
+            }
+            "Settings" => {
+                if let Some(window) = weak_window.upgrade() {
+                    window.set_inspection_summary(format!(
+                        "This device's gallery access is permission-scoped.\nIdentity profiles are stored in app-private files.\nPer-file rewrite limit: {}.",
+                        format_bytes(processing::max_rewrite_bytes())
+                    ).into());
+                    window.set_status_message("Settings and identity profiles are stored locally.".into());
                 }
             }
             _ => {}
@@ -303,6 +379,12 @@ fn android_main(app: slint::android::AndroidApp) {
 
     if let Err(error) = window.run() {
         log_android_startup_error(&format!("MetaClean UI stopped: {error}"));
+    }
+    #[cfg(feature = "lan")]
+    if let Ok(mut host) = lan_host.lock() {
+        if let Some(host) = host.take() {
+            host.stop();
+        }
     }
 }
 
