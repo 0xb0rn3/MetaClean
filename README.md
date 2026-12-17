@@ -8,20 +8,23 @@ MetaClean is moving to one shared Rust codebase with a common Slint interface an
 
 | Edition | Package | Interface and processing |
 |---|---|---|
-| **Android** | Signed APK | Slint UI, Android MediaStore bridge and shared Rust metadata engine |
+| **Android** | Native APK build verified; signed release pending | Slint UI, Android MediaStore bridge and shared Rust metadata engine |
 | **Linux x86-64** | `.tar.xz` portable package | Native Rust desktop app, local file index, parallel duplicate scan and private LAN host |
 | **Linux ARM64** | `.tar.xz` portable package | Same application and shared Rust engine, compiled for AArch64 |
 | **Windows x86-64** | `.zip` containing `MetaClean.exe` | Native Rust desktop app with a per-user PowerShell installer |
 
 The Android app and desktop app share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go.
 
-**Release downloads:** [GitHub Releases](https://github.com/0xb0rn3/MetaClean/releases). The `latest/download` links below become usable after the first successful tagged desktop/Android release:
-- [Android APK](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-Android.apk)
-- [Linux x86-64](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-linux-x86_64.tar.xz)
-- [Linux ARM64](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-linux-aarch64.tar.xz)
-- [Windows x86-64](https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-windows-x86_64.zip)
+**Current preview release:** [MetaClean v0.1.0-preview.1](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.1) (pre-release).
 
-Each release package is published with a SHA-256 checksum. Do not treat temporary Actions artifacts or source archives as an installable release.
+Published desktop packages:
+- [Linux x86-64 archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-x86_64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-x86_64.tar.xz.sha256)
+- [Linux ARM64 archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz.sha256)
+- [Windows x86-64 ZIP containing MetaClean.exe](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-windows-x86_64.zip) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-windows-x86_64.zip.sha256)
+
+**Android:** the native APK build passed package verification, but this preview does not include a signed APK. The workflow skipped APK signing and upload, so do not install or distribute its unsigned build. Check [GitHub Releases](https://github.com/0xb0rn3/MetaClean/releases) for the next signed Android package.
+
+These are preview binaries, not a claim of universal Linux distro compatibility. The Linux archives target mainstream glibc distributions and require the system's X11 or Wayland runtime. Do not treat temporary Actions artifacts or source archives as installable releases.
 
 ## Native desktop app
 

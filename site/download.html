@@ -3,66 +3,56 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light"><meta name="theme-color" content="#050708">
-  <meta name="description" content="Verified MetaClean Android APK, Linux desktop and Windows executable release downloads.">
+  <meta name="description" content="MetaClean native Rust preview downloads for Linux and Windows, with published SHA-256 checksums. Android APK signing is pending.">
   <link rel="canonical" href="https://metaclean-29n.pages.dev/download.html">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <meta property="og:title" content="MetaClean · Platform downloads">
-  <meta property="og:description" content="Android, Linux and Windows native packages will appear after build and checksum verification.">
+  <meta property="og:description" content="Download the verified Linux and Windows native preview packages.">
   <meta property="og:image" content="https://metaclean-29n.pages.dev/og-image.svg">
   <meta name="twitter:card" content="summary_large_image"><link rel="stylesheet" href="site.css"><script src="site.js" defer></script>
-  <title>MetaClean · Platform download status</title>
+  <title>MetaClean · Platform downloads</title>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M</span><span class="brand-name">MetaClean</span></a>
     <nav class="main-nav" aria-label="Main navigation"><a href="./#detection">Detection</a><a href="./#workflow">Workflow</a><a href="download.html" aria-current="page">Downloads</a><a href="./#desktop">Desktop</a><a href="https://github.com/0xb0rn3/MetaClean" rel="noreferrer">Source ↗</a></nav>
-    <div class="header-tools"><span class="build-state"><span class="state-dot" aria-hidden="true"></span> Native rebuild</span><button class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false" data-theme-toggle><span aria-hidden="true">◐</span></button></div>
+    <div class="header-tools"><span class="build-state"><span class="state-dot" aria-hidden="true"></span> Native preview</span><button class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false" data-theme-toggle><span aria-hidden="true">◐</span></button></div>
   </header>
   <main id="main" class="page-shell">
-    <p class="eyebrow"><span>NATIVE APPS</span><span class="eyebrow-rule"></span><span>RELEASE CHANNEL</span></p>
+    <p class="eyebrow"><span>NATIVE APPS</span><span class="eyebrow-rule"></span><span>PRE-RELEASE V0.1.0-PREVIEW.1</span></p>
     <h1>Platform downloads</h1>
-    <p class="page-intro">Android, Linux and Windows editions are being built from one shared Rust engine and Slint interface. Official download links will be activated only when the native binaries pass CI, their packages are checked and SHA-256 checksums are published.</p>
-    <div class="page-meta"><span>Android: com.oxborn3.metaclean</span><span>UI: Rust / Slint</span><span>Desktop: Linux / Windows</span></div>
-    <section class="page-panel" aria-labelledby="release-state">
-      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> No public APK yet</span>
-      <h2 id="release-state">Android APK · first native release in development</h2>
-      <p>There is no verified public APK or release checksum to download yet. The release workflow will sign the APK with the persistent Android signing key, verify the package identity and publish a SHA-256 checksum.</p>
-    </section>
+    <p class="page-intro">The first native desktop preview is published. Android, Linux and Windows use the shared Rust engine and Slint interface, with platform-specific filesystem and permission adapters.</p>
+    <div class="page-meta"><span>Rust / Slint</span><span>Desktop: Linux / Windows</span><span>Local-first processing</span></div>
+
     <section class="page-panel" id="desktop-downloads" aria-labelledby="desktop-release-state">
-      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Desktop builds in CI</span>
-      <h2 id="desktop-release-state">Native Linux and Windows packages</h2>
-      <p>Desktop executables are compiled from the same Rust crate and Slint UI as Android. The intended release assets are:</p>
+      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Desktop preview published</span>
+      <h2 id="desktop-release-state">Linux and Windows · v0.1.0-preview.1</h2>
+      <p>All three desktop targets passed the release workflow and are attached to the official GitHub pre-release. Each package has a separate SHA-256 checksum.</p>
       <ul>
-        <li><strong>Linux x86-64:</strong> portable GNU/Linux archive with a per-user install and uninstall script.</li>
-        <li><strong>Linux ARM64:</strong> native AArch64 portable archive.</li>
-        <li><strong>Windows x86-64:</strong> ZIP containing <code>MetaClean.exe</code> and per-user PowerShell installer/uninstaller.</li>
+        <li><strong>Linux x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-x86_64.tar.xz">Download portable archive</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-x86_64.tar.xz.sha256">SHA-256</a></li>
+        <li><strong>Linux ARM64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz">Download portable archive</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz.sha256">SHA-256</a></li>
+        <li><strong>Windows x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-windows-x86_64.zip">Download ZIP containing MetaClean.exe</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-windows-x86_64.zip.sha256">SHA-256</a></li>
       </ul>
-      <p>These links are not active until the desktop build matrix passes and the artifacts are published with SHA-256 checksums. The Linux GUI uses the system's X11 or Wayland runtime libraries.</p>
+      <p>Linux archives target mainstream glibc distributions and require a graphical X11 or Wayland session plus the system runtime libraries. They are not universal static binaries. The current release does not yet include .deb, .rpm or AppImage packages. Windows is distributed as a portable ZIP with per-user PowerShell install and uninstall scripts.</p>
     </section>
-    <h2>Release package destinations</h2>
-    <section class="page-panel" aria-label="Reserved official release downloads">
-      <p>These are the official asset names reserved by the release workflow. They return a not-found response until the first signed and verified release is published.</p>
-      <ul>
-        <li><strong>Android:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-Android.apk">MetaClean-Android.apk</a></li>
-        <li><strong>Linux x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-linux-x86_64.tar.xz">MetaClean-linux-x86_64.tar.xz</a></li>
-        <li><strong>Linux ARM64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-linux-aarch64.tar.xz">MetaClean-linux-aarch64.tar.xz</a></li>
-        <li><strong>Windows x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-windows-x86_64.zip">MetaClean-windows-x86_64.zip</a></li>
-      </ul>
-      <p>Every package is paired with a <code>.sha256</code> checksum file. <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases">Open the official GitHub Releases page</a> to see published versions and assets.</p>
+
+    <section class="page-panel" aria-labelledby="android-release-state">
+      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Signed package pending</span>
+      <h2 id="android-release-state">Android APK</h2>
+      <p>The Android Rust build, ABI libraries and unsigned APK package verification passed CI. However, the signing and release-upload steps were skipped in this tag run, so there is no installable APK attached. MetaClean deliberately does not distribute an unsigned APK as a public release. A signed APK will be linked here after signing is detected and verified.</p>
     </section>
-    <h2>What must pass before release</h2>
-    <ul>
-      <li>Shared Rust tests, desktop builds for Linux x86-64/ARM64 and Windows x86-64, plus Android ABI cross-compilation.</li>
-      <li>MediaStore permission and partial-library access checks.</li>
-      <li>Format-specific metadata removal followed by output reinspection.</li>
-      <li>Safe replacement, recovery and original-name preservation tests.</li>
-      <li>Private LAN pairing, upload limits, temporary-workspace cleanup and remote-original safety on desktop.</li>
-      <li>Signed APK verification and SHA-256 checksums for every desktop archive.</li>
-    </ul>
-    <h2>Follow the source</h2>
-    <p>Development is public in the <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean">MetaClean repository</a>. The release page will be updated when a verified build is available.</p>
+
+    <h2>Identity profiles and format limits</h2>
+    <p>The native editor supports per-field Preserve, Remove, Replace and Pseudonymize policies for camera make/model, software, creator, copyright, description, capture time, owner name, camera and lens serials, lens make/model and image-unique ID. Custom camera identity writing is currently limited to JPEG, PNG and WebP still images. MP4/MOV identity editing and HEIF/HEIC/AVIF rewriting remain restricted.</p>
+    <p>Recognized social-app metadata signatures, including Facebook/Meta FBMD markers, are reported as embedded metadata evidence. Their presence is not proof of a platform-side upload or account record.</p>
+
+    <h2>Install instructions</h2>
+    <p>For Linux, extract the matching architecture archive and run <code>sh install-linux.sh</code>. For Windows, extract the ZIP and run <code>powershell -ExecutionPolicy Bypass -File .\\install-windows.ps1</code>, or launch <code>MetaClean.exe</code> directly. See the <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean#native-desktop-app">repository README</a> for details and compatibility notes.</p>
+
+    <h2>Release and source</h2>
+    <p><a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.1">Open MetaClean v0.1.0-preview.1 on GitHub</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean">Source repository</a>.</p>
   </main>
-  <footer class="site-footer"><div class="shell footer-top"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M</span><span class="brand-name">MetaClean</span></a><p>Media metadata, made visible.</p><nav aria-label="Footer navigation"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="cookies.html">Cookies</a><a href="./">Home</a><a href="https://github.com/0xb0rn3/MetaClean">GitHub ↗</a></nav></div><div class="shell footer-bottom"><span>© 2026 MetaClean project</span><span>No native packages are published yet.</span></div></footer>
+  <footer class="site-footer"><div class="shell footer-top"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M</span><span class="brand-name">MetaClean</span></a><p>Media metadata, made visible.</p><nav aria-label="Footer navigation"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="cookies.html">Cookies</a><a href="./">Home</a><a href="https://github.com/0xb0rn3/MetaClean">GitHub ↗</a></nav></div><div class="shell footer-bottom"><span>© 2026 MetaClean project</span><span>Desktop preview available · Android signing pending</span></div></footer>
 </body>
 </html>
