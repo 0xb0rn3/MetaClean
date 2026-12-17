@@ -34,7 +34,7 @@ slint = { version = "1.19.1", default-features = false, features = ["std", "comp
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"
 slint = { version = "1.19.1", default-features = false, features = ["backend-android-activity-06"] }
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart"], optional = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart", "json", "query"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "signal"], optional = true }
 async-stream = { version = "0.3", optional = true }
 bytes = { version = "1", optional = true }
@@ -47,7 +47,7 @@ slint = { version = "1.19.1", default-features = false, features = ["backend-win
 walkdir = { version = "2.5", optional = true }
 rayon = { version = "1.10", optional = true }
 rfd = { version = "0.15.4", default-features = false, features = ["xdg-portal", "async-std"], optional = true }
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart"], optional = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart", "json", "query"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "signal"], optional = true }
 async-stream = { version = "0.3", optional = true }
 bytes = { version = "1", optional = true }
@@ -60,7 +60,7 @@ slint = { version = "1.19.1", default-features = false, features = ["backend-win
 walkdir = { version = "2.5", optional = true }
 rayon = { version = "1.10", optional = true }
 rfd = { version = "0.15.4", default-features = false, optional = true }
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart"], optional = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart", "json", "query"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "signal"], optional = true }
 async-stream = { version = "0.3", optional = true }
 bytes = { version = "1", optional = true }
