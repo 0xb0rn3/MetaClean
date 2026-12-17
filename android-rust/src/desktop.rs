@@ -475,6 +475,36 @@ fn spawn_scan(
     });
 }
 
+fn start_folder_monitor(
+    folder: PathBuf,
+    weak_window: slint::Weak<MainWindow>,
+    interval: Duration,
+    remove_content_credentials: bool,
+) -> Result<crate::monitor::MonitorHandle, String> {
+    crate::monitor::MonitorHandle::start(folder, interval, move |path| {
+        let extension = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav" | "docx" | "xlsx" | "pptx") {
+            return;
+        }
+        let destination = clean_copy_destination(&path);
+        let result = clean_to_copy(&path, &destination, remove_content_credentials);
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak_window.upgrade() {
+                match result {
+                    Ok(summary) => {
+                        window.set_monitor_summary(format!("Monitoring is on · latest verified output: {}", summary.output_path.display()).into());
+                        window.set_status_message(format!("New or modified file processed · {} metadata segments removed.", summary.removed_segments).into());
+                    }
+                    Err(error) => {
+                        window.set_monitor_summary(format!("Monitoring is on · last file needs review: {error}").into());
+                        window.set_status_message("Automatic clean was skipped; source file was not changed.".into());
+                    }
+                }
+            }
+        });
+    })
+}
+
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = MainWindow::new()?;
     window.set_is_desktop(true);
