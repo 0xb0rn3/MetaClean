@@ -85,11 +85,11 @@ jobs:
           set -euo pipefail
           SDKMANAGER="$(command -v sdkmanager)"
           echo "Using Android SDK at: $ANDROID_HOME"
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses <<< "$(printf 'y\\n%.0s' {1..100})"
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \\
-            "platform-tools" \\
-            "platforms;android-36" \\
-            "build-tools;36.0.0" \\
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses <<< "$(printf 'y\n%.0s' {1..100})"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
             "ndk;30.0.16248370"
           echo "Installed Android platform files:"
           find "$ANDROID_HOME/platforms" -maxdepth 3 -name android.jar -print
