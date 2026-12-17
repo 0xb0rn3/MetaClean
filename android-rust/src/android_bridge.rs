@@ -20,6 +20,7 @@ use crate::identity::IdentityProfile;
 const PERMISSION_GRANTED: i32 = 0;
 const REQUEST_MEDIA_PERMISSION_CODE: i32 = 4403;
 const REQUEST_DELETE_MEDIA_CODE: i32 = 4404;
+const REQUEST_NOTIFICATION_PERMISSION_CODE: i32 = 4405;
 const MAX_GALLERY_ITEMS: usize = 50_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +89,127 @@ pub fn request_gallery_permissions(app: AndroidApp) {
 
         if let Err(error) = result {
             eprintln!("MetaClean could not open the Android media permission prompt: {error}");
+        }
+    }));
+}
+
+/// Request Android 13+ notification permission after the user explicitly enables
+/// completion notifications in MetaClean settings.
+pub fn request_notification_permission(app: AndroidApp) {
+    let task_app = app.clone();
+    app.run_on_java_main_thread(Box::new(move || {
+        let result = with_activity(&task_app, |env, activity| {
+            let sdk = sdk_version(env)?;
+            if sdk < 33 || has_permission(env, activity, "android.permission.POST_NOTIFICATIONS")? {
+                return Ok(());
+            }
+            let array = env.new_object_array(1, jni::jni_str!("java/lang/String"), JObject::null())?;
+            let permission = env.new_string("android.permission.POST_NOTIFICATIONS")?;
+            env.set_object_array_element(&array, 0, &permission)?;
+            env.call_method(
+                activity,
+                jni::jni_str!("requestPermissions"),
+                jni::jni_sig!("([Ljava/lang/String;I)V"),
+                &[
+                    JValue::Object(&array),
+                    JValue::Int(REQUEST_NOTIFICATION_PERMISSION_CODE),
+                ],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = result {
+            eprintln!("MetaClean could not open Android notification permission prompt: {error}");
+        }
+    }));
+}
+
+/// Queue a native Android notification on the Java main thread. Android 13+
+/// notifications are sent only after POST_NOTIFICATIONS has been granted.
+pub fn post_notification(app: &AndroidApp, title: String, body: String) {
+    let task_app = app.clone();
+    app.run_on_java_main_thread(Box::new(move || {
+        let result = with_activity(&task_app, |env, activity| {
+            let sdk = sdk_version(env)?;
+            if sdk >= 33 && !has_permission(env, activity, "android.permission.POST_NOTIFICATIONS")? {
+                return Ok(false);
+            }
+
+            let service_name = env.new_string("notification")?;
+            let manager = env.call_method(
+                activity,
+                jni::jni_str!("getSystemService"),
+                jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                &[JValue::Object(&service_name)],
+            )?.l()?;
+            let channel_id = env.new_string("metaclean-operations")?;
+            if sdk >= 26 {
+                let channel_name = env.new_string("MetaClean operations")?;
+                let channel = env.new_object(
+                    jni::jni_str!("android/app/NotificationChannel"),
+                    jni::jni_sig!("(Ljava/lang/String;Ljava/lang/CharSequence;I)V"),
+                    &[
+                        JValue::Object(&channel_id),
+                        JValue::Object(&channel_name),
+                        JValue::Int(3),
+                    ],
+                )?;
+                env.call_method(
+                    &manager,
+                    jni::jni_str!("createNotificationChannel"),
+                    jni::jni_sig!("(Landroid/app/NotificationChannel;)V"),
+                    &[JValue::Object(&channel)],
+                )?;
+            }
+            let builder = env.new_object(
+                jni::jni_str!("android/app/Notification$Builder"),
+                jni::jni_sig!("(Landroid/content/Context;Ljava/lang/String;)V"),
+                &[JValue::Object(activity), JValue::Object(&channel_id)],
+            )?;
+            let title_string = env.new_string(&title)?;
+            let body_string = env.new_string(&body)?;
+            env.call_method(
+                &builder,
+                jni::jni_str!("setContentTitle"),
+                jni::jni_sig!("(Ljava/lang/CharSequence;)Landroid/app/Notification$Builder;"),
+                &[JValue::Object(&title_string)],
+            )?;
+            env.call_method(
+                &builder,
+                jni::jni_str!("setContentText"),
+                jni::jni_sig!("(Ljava/lang/CharSequence;)Landroid/app/Notification$Builder;"),
+                &[JValue::Object(&body_string)],
+            )?;
+            env.call_method(
+                &builder,
+                jni::jni_str!("setSmallIcon"),
+                jni::jni_sig!("(I)Landroid/app/Notification$Builder;"),
+                &[JValue::Int(17301659)], // android.R.drawable.ic_dialog_info
+            )?;
+            env.call_method(
+                &builder,
+                jni::jni_str!("setAutoCancel"),
+                jni::jni_sig!("(Z)Landroid/app/Notification$Builder;"),
+                &[JValue::Bool(1)],
+            )?;
+            let notification = env.call_method(
+                &builder,
+                jni::jni_str!("build"),
+                jni::jni_sig!("()Landroid/app/Notification;"),
+                &[],
+            )?.l()?;
+            let tag = env.new_string("metaclean")?;
+            env.call_method(
+                &manager,
+                jni::jni_str!("notify"),
+                jni::jni_sig!("(Ljava/lang/String;ILandroid/app/Notification;)V"),
+                &[JValue::Object(&tag), JValue::Int(1), JValue::Object(&notification)],
+            )?;
+            Ok(true)
+        });
+        match result {
+            Ok(true) => {}
+            Ok(false) => eprintln!("MetaClean notification skipped because notification permission is not granted."),
+            Err(error) => eprintln!("MetaClean Android notification failed: {error}"),
         }
     }));
 }
