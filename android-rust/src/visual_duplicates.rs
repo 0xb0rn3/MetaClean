@@ -119,22 +119,28 @@ pub fn group_candidates(mut candidates: Vec<VisualCandidate>, threshold: u32) ->
 
 pub fn scan_paths(paths: &[PathBuf], limit: usize, threshold: u32) -> VisualScan {
     let mut result = VisualScan::default();
-    for path in paths.iter().take(limit.min(5_000)) {
+    let mut candidates = Vec::new();
+    for path in paths.iter().take(limit.clamp(1, 5_000)) {
         match fingerprint_path(path) {
             Ok(fingerprint) => {
-                let metadata = match std::fs::metadata(path) { Ok(meta) => meta, Err(_) => { result.skipped += 1; continue; } };
+                let metadata = match std::fs::metadata(path) {
+                    Ok(meta) => meta,
+                    Err(_) => { result.skipped += 1; continue; }
+                };
                 let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                result.groups.shrink_to_fit();
-                // Paths are stable identifiers in desktop libraries; Android uses
-                // MediaStore IDs in its adapter instead.
+                candidates.push(VisualCandidate {
+                    id: path.to_string_lossy().into_owned(),
+                    name,
+                    path: path.clone(),
+                    size_bytes: metadata.len(),
+                    fingerprint,
+                });
                 result.scanned += 1;
-                result.groups.shrink_to_fit();
-                let _ = (fingerprint, metadata, name);
             }
             Err(_) => result.skipped += 1,
         }
     }
-    // The path-only overload is retained for callers that only need scan stats.
+    result.groups = group_candidates(candidates, threshold);
     result
 }
 
