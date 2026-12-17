@@ -568,26 +568,97 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     });
                 }
                 "replace-confirmed" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let id = window.get_selected_media_id().to_string();
+                    let Some(item) = selected_item(&items, &id) else { return; };
+                    let profile = loaded_profile.lock().ok().and_then(|saved| saved.clone())
+                        .unwrap_or_else(|| profile_from_controls(&window));
+                    start_profile_replace(item, profile, weak_window.clone());
+                }
+                "identity-custom" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let id = window.get_selected_media_id().to_string();
+                    let Some(item) = selected_item(&items, &id) else { return; };
+                    let profile = profile_from_controls(&window);
+                    if let Ok(mut saved) = loaded_profile.lock() {
+                        *saved = Some(profile.clone());
+                    }
+                    start_profile_copy(item, profile, weak_window.clone());
+                }
+                "identity-generic" => {
                     let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
                     let Some(item) = selected_item(&items, &id) else { return; };
-                    if let Some(window) = weak_window.upgrade() {
-                        window.set_status_message("Rechecking source, staging output and making a recovery backup…".into());
+                    let profile = IdentityProfile::generic_camera();
+                    if let Ok(mut saved) = loaded_profile.lock() {
+                        *saved = Some(profile.clone());
                     }
-                    let weak_replace = weak_window.clone();
-                    std::thread::spawn(move || {
-                        let result = clean_and_replace(&item.path, false);
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(window) = weak_replace.upgrade() {
-                                match result {
-                                    Ok(summary) => window.set_status_message(format!(
-                                        "Verified replacement complete · backup: {}",
-                                        summary.backup_path.map(|path| path.display().to_string()).unwrap_or_else(|| "not required; source already clean".into())
-                                    ).into()),
-                                    Err(error) => window.set_status_message(format!("Original was not replaced: {error}").into()),
-                                }
+                    start_profile_copy(item, profile, weak_window.clone());
+                }
+                "identity-pseudonym" => {
+                    let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
+                    let Some(item) = selected_item(&items, &id) else { return; };
+                    let profile = IdentityProfile::pseudonymized(local_installation_salt());
+                    if let Ok(mut saved) = loaded_profile.lock() {
+                        *saved = Some(profile.clone());
+                    }
+                    start_profile_copy(item, profile, weak_window.clone());
+                }
+                "identity-remove" => {
+                    let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
+                    let Some(item) = selected_item(&items, &id) else { return; };
+                    let profile = IdentityProfile::privacy_clean();
+                    if let Ok(mut saved) = loaded_profile.lock() {
+                        *saved = Some(profile.clone());
+                    }
+                    start_profile_copy(item, profile, weak_window.clone());
+                }
+                "identity-save" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let profile = profile_from_controls(&window);
+                    match crate::identity::save_profile(&profile) {
+                        Ok(path) => {
+                            refresh_profile_names(&window);
+                            let selected = path.file_stem().and_then(|value| value.to_str()).unwrap_or("Custom").replace('-', " ");
+                            window.set_selected_profile_name(selected.into());
+                            window.set_status_message(format!("Saved reusable metadata profile '{}'.", profile.name).into());
+                        }
+                        Err(error) => window.set_status_message(format!("Profile could not be saved: {error}").into()),
+                    }
+                }
+                "identity-refresh-profiles" => {
+                    if let Some(window) = weak_window.upgrade() {
+                        refresh_profile_names(&window);
+                        window.set_status_message("Saved metadata profiles refreshed.".into());
+                    }
+                }
+                "identity-load-saved" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let name = window.get_selected_profile_name().to_string();
+                    match crate::identity::load_profile(&name) {
+                        Ok(profile) => {
+                            populate_profile_controls(&window, &profile);
+                            if let Ok(mut saved) = loaded_profile.lock() {
+                                *saved = Some(profile.clone());
                             }
-                        });
-                    });
+                            window.set_status_message(format!("Loaded profile '{}'. Use Apply saved profile to preserve all its field policies.", profile.name).into());
+                        }
+                        Err(error) => window.set_status_message(format!("Could not load saved profile: {error}").into()),
+                    }
+                }
+                "identity-apply-saved" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let id = window.get_selected_media_id().to_string();
+                    let Some(item) = selected_item(&items, &id) else { return; };
+                    let profile = loaded_profile.lock().ok().and_then(|saved| saved.clone())
+                        .or_else(|| crate::identity::load_profile(&window.get_selected_profile_name().to_string()).ok());
+                    let Some(profile) = profile else {
+                        window.set_status_message("Load a saved profile first.".into());
+                        return;
+                    };
+                    if let Ok(mut saved) = loaded_profile.lock() {
+                        *saved = Some(profile.clone());
+                    }
+                    start_profile_copy(item, profile, weak_window.clone());
                 }
                 "duplicates" | "Activity" => {
                     let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
