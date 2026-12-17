@@ -167,9 +167,9 @@ export component MainWindow inherits Window {
                 alignment: center;
                 spacing: 8px;
                 Text { text: "⌕"; color: #B3BDC3; font-size: 21px; }
+                Text { text: "Search"; color: #87939A; font-size: 12px; }
                 TextInput {
                     text <=> root.search-query;
-                    placeholder-text: "Search photos and videos";
                     color: #F1F4F5;
                     font-size: 14px;
                 }
@@ -183,8 +183,7 @@ export component MainWindow inherits Window {
                 spacing: 12px;
                 Text { text: "SAFE BY DEFAULT"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
                 Text {
-                    text: "Nothing changes
-without verification.";
+                    text: "Nothing changes\nwithout verification.";
                     color: #F1F4F5;
                     font-size: 23px;
                     font-weight: 700;
