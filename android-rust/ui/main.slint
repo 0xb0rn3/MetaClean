@@ -88,6 +88,14 @@ export component MainWindow inherits Window {
     in-out property<string> source-action-label: "Grant gallery access";
     in-out property<string> lan-summary: "LAN hosting is off.";
     in-out property<bool> has-selection: false;
+    in-out property<string> camera-make: "";
+    in-out property<string> camera-model: "";
+    in-out property<string> identity-software: "";
+    in-out property<string> identity-creator: "";
+    in-out property<string> identity-copyright: "";
+    in-out property<string> identity-description: "";
+    in-out property<string> identity-capture-time: "";
+    in-out property<bool> preserve-existing-identity: false;
 
     in-out property<string> status-message: "Grant gallery access to index photos and videos";
     in-out property<string> active-tab: "Photos";
@@ -403,6 +411,120 @@ export component MainWindow inherits Window {
                                 Text { text: "Start / stop private LAN host"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
+                    }
+                }
+                if root.is-desktop && root.has-selection : Rectangle {
+                    background: #0C0F12;
+                    border-color: #303940;
+                    border-width: 1px;
+                    border-radius: 9px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Text { text: "METADATA IDENTITY PROFILE"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: "Edit the camera and creator fields for this export. These values are user-supplied metadata, not verified capture provenance."; color: #B3BDC3; font-size: 11px; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Camera make"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            TextInput { text <=> root.camera-make; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Camera model"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            TextInput { text <=> root.camera-model; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Software"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            TextInput { text <=> root.identity-software; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Creator / author"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            TextInput { text <=> root.identity-creator; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Copyright"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            TextInput { text <=> root.identity-copyright; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Description"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            TextInput { text <=> root.identity-description; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "Capture time"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            TextInput { text <=> root.identity-capture-time; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                        }
+                        Rectangle {
+                            height: 38px;
+                            background: root.preserve-existing-identity ? #17231D : #151A1F;
+                            border-color: #303940;
+                            border-width: 1px;
+                            border-radius: 8px;
+                            TouchArea {
+                                clicked => { root.preserve-existing-identity = !root.preserve-existing-identity; }
+                                Text {
+                                    text: root.preserve-existing-identity ? "Preserve unedited identity fields" : "Remove unedited identity fields";
+                                    color: root.preserve-existing-identity ? #8BC9A7 : #B3BDC3;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 42px;
+                                background: #8BC9A7;
+                                border-radius: 8px;
+                                TouchArea {
+                                    clicked => { root.action("identity-custom"); }
+                                    Text { text: "Create profile copy"; color: #101B16; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 42px;
+                                background: #151A1F;
+                                border-color: #303940;
+                                border-width: 1px;
+                                border-radius: 8px;
+                                TouchArea {
+                                    clicked => { root.action("identity-generic"); }
+                                    Text { text: "Generic camera"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 42px;
+                                background: #151A1F;
+                                border-color: #303940;
+                                border-width: 1px;
+                                border-radius: 8px;
+                                TouchArea {
+                                    clicked => { root.action("identity-pseudonym"); }
+                                    Text { text: "Pseudonym"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 38px;
+                            border-radius: 8px;
+                            border-color: #303940;
+                            border-width: 1px;
+                            background: transparent;
+                            TouchArea {
+                                clicked => { root.action("identity-remove"); }
+                                Text { text: "Remove camera and creator identity"; color: #D3A0A4; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        Text { text: "Supported custom identity fields: JPEG, PNG and WebP. MP4/MOV identity editing is not yet enabled."; color: #87939A; font-size: 10px; wrap: word-wrap; }
                     }
                 }
                 if root.is-desktop && root.has-selection : Rectangle {
