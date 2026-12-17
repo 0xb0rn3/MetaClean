@@ -321,10 +321,8 @@ fn scan_bmff_boxes(data: &[u8], depth: usize, report: &mut MetadataReport) -> Re
             b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"dinf" | b"edts" | b"mvex" | b"moof" | b"traf" | b"mfra" => {
                 scan_bmff_boxes(payload, depth + 1, report)?;
             }
-            b"uuid" => {
-                if payload.len() >= 16 && (contains_jumbf(payload) || find_ascii(payload, b"c2pa")) {
-                    report.c2pa("ISO-BMFF UUID box");
-                }
+            b"uuid" if payload.len() >= 16 && (contains_jumbf(payload) || find_ascii(payload, b"c2pa")) => {
+                report.c2pa("ISO-BMFF UUID box");
             }
             _ => {}
         }
