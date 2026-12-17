@@ -561,10 +561,12 @@ fn classify_social_platforms(key: &str, value: &str) -> Vec<&'static str> {
 
 fn extract_named_values(text: &str) -> Vec<(String, String)> {
     const KEYS: &[&str] = &[
-        "Software", "CreatorTool", "Creator", "prompt", "negative_prompt",
-        "workflow", "model", "model_name", "model_hash", "checkpoint",
-        "parameters", "sampler", "cfg_scale", "steps", "seed", "scheduler",
-        "DigitalSourceType", "c2pa", "ContentCredentials",
+        "Software", "CreatorTool", "Creator", "Encoder", "EncoderName",
+        "Application", "ApplicationName", "HandlerName", "App", "AppName",
+        "Producer", "prompt", "negative_prompt", "workflow", "model",
+        "model_name", "model_hash", "checkpoint", "parameters", "sampler",
+        "cfg_scale", "steps", "seed", "scheduler", "DigitalSourceType",
+        "c2pa", "ContentCredentials",
     ];
     let lower = text.to_ascii_lowercase();
     let mut values = Vec::new();
