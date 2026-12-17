@@ -36,8 +36,9 @@ pub fn strip(input: &[u8], remove_content_credentials: bool) -> Result<(Vec<u8>,
         if len < 2 { return Err(ContainerError::Invalid); }
         let end = pos.checked_add(len as usize).ok_or(ContainerError::LimitExceeded)?;
         if end > input.len() { return Err(ContainerError::Invalid); }
+        let is_jumbf_app11 = marker == 0xEB && input[pos..end].windows(4).any(|w| w == b"jumb");
         let drop_segment = marker == 0xE1 || marker == 0xED || marker == 0xFE
-            || (remove_content_credentials && marker == 0xEB);
+            || (remove_content_credentials && is_jumbf_app11);
         if drop_segment { removed += 1; }
         else { output.extend_from_slice(&input[pos - 2..end]); }
         pos = end;
