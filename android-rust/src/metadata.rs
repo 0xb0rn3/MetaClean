@@ -354,18 +354,28 @@ fn inspect_tiff(data: &[u8], report: &mut MetadataReport) {
         let Some(raw) = data.get(entry..entry + 12) else { return; };
         let tag = read_u16(raw).unwrap_or(0);
         let field_type = read_u16(&raw[2..]).unwrap_or(0);
-        let count = read_u32(&raw[4..]).unwrap_or(0) as usize;
-        if tag == 0x0131 && field_type == 2 && count > 0 && count <= 8192 {
-            let value_offset = if count <= 4 { entry + 8 } else { read_u32(&raw[8..]).unwrap_or(u32::MAX) as usize };
-            if let Some(value) = data.get(value_offset..value_offset.saturating_add(count)) {
-                report.text("EXIF software", "Software", &String::from_utf8_lossy(value));
-            }
+        let value_count = read_u32(&raw[4..]).unwrap_or(0) as usize;
+        if field_type != 2 || value_count == 0 || value_count > 8192 {
+            continue;
         }
-        if tag == 0x010E && field_type == 2 && count > 0 && count <= 8192 {
-            let value_offset = if count <= 4 { entry + 8 } else { read_u32(&raw[8..]).unwrap_or(u32::MAX) as usize };
-            if let Some(value) = data.get(value_offset..value_offset.saturating_add(count)) {
-                report.text("EXIF description", "ImageDescription", &String::from_utf8_lossy(value));
-            }
+        let value_offset = if value_count <= 4 {
+            entry + 8
+        } else {
+            read_u32(&raw[8..]).unwrap_or(u32::MAX) as usize
+        };
+        let Some(value) = data.get(value_offset..value_offset.saturating_add(value_count)) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(value);
+        match tag {
+            0x010E => report.text("EXIF description", "ImageDescription", &text),
+            0x010F => report.text("EXIF camera identity", "Make", &text),
+            0x0110 => report.text("EXIF camera identity", "Model", &text),
+            0x0131 => report.text("EXIF software", "Software", &text),
+            0x0132 => report.text("EXIF capture time", "DateTime", &text),
+            0x013B => report.text("EXIF creator", "Artist", &text),
+            0x8298 => report.text("EXIF copyright", "Copyright", &text),
+            _ => {}
         }
     }
 }
