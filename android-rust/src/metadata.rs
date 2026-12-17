@@ -446,10 +446,12 @@ fn inspect_tiff(data: &[u8], report: &mut MetadataReport) {
     if root_ifd_offset < 8 || root_ifd_offset >= data.len() {
         return;
     }
-    if let Some(exif_ifd_offset) = inspect_tiff_ifd(data, root_ifd_offset, little, report) {
-        if exif_ifd_offset >= 8 && exif_ifd_offset < data.len() && exif_ifd_offset != root_ifd_offset {
-            let _ = inspect_tiff_ifd(data, exif_ifd_offset, little, report);
-        }
+    if let Some(exif_ifd_offset) = inspect_tiff_ifd(data, root_ifd_offset, little, report)
+        && exif_ifd_offset >= 8
+        && exif_ifd_offset < data.len()
+        && exif_ifd_offset != root_ifd_offset
+    {
+        let _ = inspect_tiff_ifd(data, exif_ifd_offset, little, report);
     }
 }
 
