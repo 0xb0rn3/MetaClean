@@ -211,6 +211,55 @@ pub fn clean_to_copy(
     })
 }
 
+/// Create a copy using a saved metadata identity profile. Only supported still
+/// image containers can currently receive custom EXIF identity tags.
+pub fn clean_to_copy_with_profile(
+    source: &Path,
+    destination: &Path,
+    profile: &crate::identity::IdentityProfile,
+    remove_content_credentials: bool,
+) -> Result<CleanSummary, ProcessingError> {
+    if destination.exists() {
+        return Err(ProcessingError::DestinationExists);
+    }
+    let (before_hash, source_bytes) = source_digest(source)?;
+    let (_source_file, mapped, mapped_bytes) = mapped_source(source)?;
+    if mapped_bytes != source_bytes {
+        return Err(ProcessingError::SourceChanged);
+    }
+
+    let original_report = crate::metadata::inspect(&mapped)
+        .map_err(|error| ProcessingError::Inspect(format!("{error:?}")))?;
+    let output = crate::identity::rewrite_image(
+        &mapped,
+        profile,
+        remove_content_credentials,
+        &before_hash,
+    ).map_err(|error| ProcessingError::Clean(error.to_string()))?;
+
+    let (after_hash, after_bytes) = source_digest(source)?;
+    if before_hash != after_hash || source_bytes != after_bytes {
+        return Err(ProcessingError::SourceChanged);
+    }
+    let output_digest = sha256_reader(io::Cursor::new(&output))?;
+    let output_hash = hex_digest(&output_digest.sha256);
+    write_new_file(destination, &output)?;
+
+    let output_report = crate::metadata::inspect(&output)
+        .map_err(|error| ProcessingError::Inspect(format!("{error:?}")))?;
+    Ok(CleanSummary {
+        source_sha256: before_hash,
+        output_sha256: output_hash,
+        source_bytes,
+        output_bytes: output.len() as u64,
+        removed_segments: original_report.findings.len().saturating_sub(output_report.findings.len()),
+        content_credentials_removed: remove_content_credentials,
+        changed: output.as_slice() != &mapped[..],
+        output_path: destination.to_path_buf(),
+        backup_path: None,
+    })
+}
+
 /// Verified in-place replacement with a retained recovery copy.
 /// On Windows the original is moved to the backup before the staged file is
 /// moved into place; a failed second rename rolls the original back.
@@ -292,6 +341,50 @@ fn replace_with_backup(source: &Path, stage: &Path, backup: &Path) -> Result<(),
             Err(ProcessingError::Io(error))
         }
     }
+}
+
+/// Verified in-place replacement using an explicit metadata identity profile.
+/// A recovery copy is retained before the new bytes are published.
+pub fn clean_and_replace_with_profile(
+    source: &Path,
+    profile: &crate::identity::IdentityProfile,
+    remove_content_credentials: bool,
+) -> Result<CleanSummary, ProcessingError> {
+    let stage = unique_neighbor(source, "verified");
+    let mut summary = clean_to_copy_with_profile(
+        source,
+        &stage,
+        profile,
+        remove_content_credentials,
+    )?;
+    if !summary.changed {
+        fs::remove_file(&stage)?;
+        summary.output_path = source.to_path_buf();
+        return Ok(summary);
+    }
+
+    let (current_hash, current_bytes) = source_digest(source)?;
+    if current_hash != summary.source_sha256 || current_bytes != summary.source_bytes {
+        let _ = fs::remove_file(&stage);
+        return Err(ProcessingError::SourceChanged);
+    }
+
+    let file_name = source.file_name().and_then(|name| name.to_str()).unwrap_or("media");
+    let standard_backup = source.with_file_name(format!("{file_name}.metaclean.bak"));
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let backup = if !standard_backup.exists() {
+        standard_backup
+    } else {
+        source.with_file_name(format!("{file_name}.metaclean-{stamp}.bak"))
+    };
+
+    if let Err(error) = replace_with_backup(source, &stage, &backup) {
+        let _ = fs::remove_file(&stage);
+        return Err(error);
+    }
+    summary.output_path = source.to_path_buf();
+    summary.backup_path = Some(backup);
+    Ok(summary)
 }
 
 #[cfg(test)]
