@@ -1,0 +1,358 @@
+use std::path::Path;
+
+use jni::{
+    Env, JavaVM,
+    objects::{JObject, JString, JValue},
+    refs::Global,
+    sys::jobject,
+};
+use slint::android::android_activity::AndroidApp;
+
+use crate::media::{MediaItem, MediaKind, MediaState};
+
+const PERMISSION_GRANTED: i32 = 0;
+const REQUEST_MEDIA_PERMISSION_CODE: i32 = 4403;
+const MAX_GALLERY_ITEMS: usize = 50_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GalleryAccess {
+    pub images: bool,
+    pub videos: bool,
+    pub selected_media: bool,
+}
+
+impl GalleryAccess {
+    pub fn can_read_any(&self) -> bool {
+        self.images || self.videos || self.selected_media
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.images && self.videos
+    }
+}
+
+/// Request only the media permissions that apply to the current Android release.
+/// Android 14+ can grant selected-media access without granting the full library.
+pub fn request_gallery_permissions(app: AndroidApp) {
+    let task_app = app.clone();
+    app.run_on_java_main_thread(Box::new(move || {
+        let result = with_activity(&task_app, |env, activity| {
+            let sdk = sdk_version(env)?;
+            let permissions: &[&str] = if sdk >= 34 {
+                &[
+                    "android.permission.READ_MEDIA_IMAGES",
+                    "android.permission.READ_MEDIA_VIDEO",
+                    "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+                ]
+            } else if sdk >= 33 {
+                &[
+                    "android.permission.READ_MEDIA_IMAGES",
+                    "android.permission.READ_MEDIA_VIDEO",
+                ]
+            } else {
+                &["android.permission.READ_EXTERNAL_STORAGE"]
+            };
+
+            let array = env.new_object_array(
+                permissions.len() as i32,
+                "java/lang/String",
+                JObject::null(),
+            )?;
+
+            for (index, permission) in permissions.iter().enumerate() {
+                let value = env.new_string(permission)?;
+                env.set_object_array_element(&array, index as i32, &value)?;
+            }
+
+            env.call_method(
+                activity,
+                "requestPermissions",
+                "([Ljava/lang/String;I)V",
+                &[
+                    JValue::Object(&array),
+                    JValue::Int(REQUEST_MEDIA_PERMISSION_CODE),
+                ],
+            )?;
+            Ok(())
+        });
+
+        if let Err(error) = result {
+            eprintln!("MetaClean could not open the Android media permission prompt: {error}");
+        }
+    }));
+}
+
+/// Report full and selected-media access separately. Android's MediaStore query
+/// will return only rows visible under the current permission grant.
+pub fn gallery_access(app: &AndroidApp) -> Result<GalleryAccess, String> {
+    with_activity(app, |env, activity| {
+        let sdk = sdk_version(env)?;
+        gallery_access_from_env(env, activity, sdk)
+    }).map_err(|e| e.to_string())
+}
+
+/// Query scoped MediaStore image/video collections. The scanner never crawls the
+/// raw filesystem and never requests MANAGE_EXTERNAL_STORAGE.
+pub fn scan_gallery(app: &AndroidApp) -> Result<Vec<MediaItem>, String> {
+    with_activity(app, |env, activity| {
+        let sdk = sdk_version(env)?;
+        let access = gallery_access_from_env(env, activity, sdk)?;
+        if !access.can_read_any() {
+            return Err(jni::errors::Error::NullPtr);
+        }
+
+        let resolver = env.call_method(
+            activity,
+            "getContentResolver",
+            "()Landroid/content/ContentResolver;",
+            &[],
+        )?.l()?;
+
+        let mut items = Vec::new();
+
+        if access.images || access.selected_media {
+            items.extend(query_collection(
+                env,
+                &resolver,
+                "content://media/external/images/media",
+                MediaKind::Photo,
+                sdk,
+            )?);
+        }
+
+        if (access.videos || access.selected_media) && items.len() < MAX_GALLERY_ITEMS {
+            let remaining = MAX_GALLERY_ITEMS - items.len();
+            items.extend(query_collection(
+                env,
+                &resolver,
+                "content://media/external/video/media",
+                MediaKind::Video,
+                sdk,
+            )?.into_iter().take(remaining));
+        }
+
+        Ok(items)
+    }).map_err(|e| e.to_string())
+}
+
+fn query_collection<'local>(
+    env: &mut Env<'local>,
+    resolver: &JObject<'_>,
+    uri_text: &str,
+    kind: MediaKind,
+    sdk: i32,
+) -> jni::errors::Result<Vec<MediaItem>> {
+    let mut columns = vec!["_id", "_display_name", "mime_type", "_size", "date_modified"];
+    if sdk >= 29 {
+        columns.push("relative_path");
+    }
+    if sdk >= 30 {
+        columns.push("generation_added");
+        columns.push("generation_modified");
+    }
+
+    let uri_string = env.new_string(uri_text)?;
+    let uri = env.call_static_method(
+        "android/net/Uri",
+        "parse",
+        "(Ljava/lang/String;)Landroid/net/Uri;",
+        &[JValue::Object(&uri_string)],
+    )?.l()?;
+
+    let projection = env.new_object_array(
+        columns.len() as i32,
+        "java/lang/String",
+        JObject::null(),
+    )?;
+    for (index, column) in columns.iter().enumerate() {
+        let value = env.new_string(column)?;
+        env.set_object_array_element(&projection, index as i32, &value)?;
+    }
+
+    let selection = JObject::null();
+    let selection_args = JObject::null();
+    let sort_order = env.new_string("date_modified DESC")?;
+    let cursor = env.call_method(
+        resolver,
+        "query",
+        "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+        &[
+            JValue::Object(&uri),
+            JValue::Object(&projection),
+            JValue::Object(&selection),
+            JValue::Object(&selection_args),
+            JValue::Object(&sort_order),
+        ],
+    )?.l()?;
+
+    if cursor.is_null() {
+        return Ok(Vec::new());
+    }
+
+    let mut rows = Vec::new();
+    loop {
+        let has_next = env.call_method(&cursor, "moveToNext", "()Z", &[])?.z()?;
+        if !has_next || rows.len() >= MAX_GALLERY_ITEMS {
+            break;
+        }
+
+        let row = env.with_local_frame(24, |row_env| {
+            let id = cursor_long(row_env, &cursor, 0)?;
+            let name = cursor_string(row_env, &cursor, 1)?
+                .unwrap_or_else(|| format!("Media {id}"));
+            let mime = cursor_string(row_env, &cursor, 2)?;
+            let size = cursor_long(row_env, &cursor, 3)?.max(0) as u64;
+            let modified = cursor_long(row_env, &cursor, 4)?;
+            let relative_path = if sdk >= 29 {
+                cursor_string(row_env, &cursor, 5)?
+            } else {
+                None
+            };
+            let generation_added = if sdk >= 30 {
+                Some(cursor_long(row_env, &cursor, 6)?)
+            } else {
+                None
+            };
+            let generation_modified = if sdk >= 30 {
+                Some(cursor_long(row_env, &cursor, 7)?)
+            } else {
+                None
+            };
+
+            let extension = Path::new(&name)
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .map(|ext| ext.to_ascii_lowercase());
+
+            let resolved_kind = match (kind, mime.as_deref()) {
+                (MediaKind::Photo, Some("image/gif" | "image/apng")) => MediaKind::AnimatedImage,
+                (MediaKind::Photo, _) if extension.as_deref().is_some_and(is_raw_photo) => MediaKind::RawPhoto,
+                _ => kind,
+            };
+            let table = if kind == MediaKind::Video { "video" } else { "images" };
+            Ok(MediaItem {
+                media_store_id: id.to_string(),
+                content_uri: format!("content://media/external/{table}/media/{id}"),
+                display_name: name,
+                mime_type: mime,
+                extension,
+                relative_path,
+                size_bytes: size,
+                modified_epoch_seconds: modified,
+                generation_added,
+                generation_modified,
+                kind: resolved_kind,
+                state: MediaState::New,
+            })
+        })?;
+
+        rows.push(row);
+    }
+
+    env.call_method(&cursor, "close", "()V", &[])?;
+    Ok(rows)
+}
+
+fn cursor_long(env: &mut Env<'_>, cursor: &JObject<'_>, index: i32) -> jni::errors::Result<i64> {
+    Ok(env.call_method(cursor, "getLong", "(I)J", &[JValue::Int(index)])?.j()?)
+}
+
+fn cursor_string(
+    env: &mut Env<'_>,
+    cursor: &JObject<'_>,
+    index: i32,
+) -> jni::errors::Result<Option<String>> {
+    if index < 0 {
+        return Ok(None);
+    }
+    let value = env.call_method(
+        cursor,
+        "getString",
+        "(I)Ljava/lang/String;",
+        &[JValue::Int(index)],
+    )?.l()?;
+
+    if value.is_null() {
+        return Ok(None);
+    }
+    let value = JString::from(value);
+    let chars = env.get_string(&value)?;
+    Ok(Some(chars.to_string_lossy().into_owned()))
+}
+
+fn gallery_access_from_env(
+    env: &mut Env<'_>,
+    activity: &JObject<'_>,
+    sdk: i32,
+) -> jni::errors::Result<GalleryAccess> {
+    if sdk <= 32 {
+        let legacy = has_permission(env, activity, "android.permission.READ_EXTERNAL_STORAGE")?;
+        return Ok(GalleryAccess { images: legacy, videos: legacy, selected_media: false });
+    }
+
+    let images = has_permission(env, activity, "android.permission.READ_MEDIA_IMAGES")?;
+    let videos = has_permission(env, activity, "android.permission.READ_MEDIA_VIDEO")?;
+    let selected_media = sdk >= 34
+        && has_permission(env, activity, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")?;
+    Ok(GalleryAccess { images, videos, selected_media })
+}
+
+fn has_permission(
+    env: &mut Env<'_>,
+    activity: &JObject<'_>,
+    permission_name: &str,
+) -> jni::errors::Result<bool> {
+    let permission = env.new_string(permission_name)?;
+    let result = env.call_method(
+        activity,
+        "checkSelfPermission",
+        "(Ljava/lang/String;)I",
+        &[JValue::Object(&permission)],
+    )?.i()?;
+    Ok(result == PERMISSION_GRANTED)
+}
+
+fn sdk_version(env: &mut Env<'_>) -> jni::errors::Result<i32> {
+    Ok(env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()?)
+}
+
+fn with_activity<T>(
+    app: &AndroidApp,
+    callback: impl FnOnce(&mut Env<'_>, &JObject<'static>) -> jni::errors::Result<T>,
+) -> jni::errors::Result<T> {
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    let raw_activity: jobject = app.activity_as_ptr().cast();
+    vm.attach_current_thread(|env| {
+        // SAFETY: android-activity documents this as an unowned global Activity
+        // reference valid for the AndroidApp lifetime. This borrowed cast does
+        // not delete that reference when dropped.
+        let activity = unsafe { env.as_cast_raw::<Global<JObject<'static>>>(&raw_activity)? };
+        callback(env, activity.as_ref())
+    })
+}
+
+fn is_raw_photo(extension: &str) -> bool {
+    matches!(
+        extension,
+        "dng" | "cr2" | "cr3" | "nef" | "arw" | "raf" | "rw2" | "orf" | "pef"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_photo_extensions_are_classified_without_reading_file_content() {
+        assert!(is_raw_photo("dng"));
+        assert!(is_raw_photo("nef"));
+        assert!(!is_raw_photo("jpg"));
+    }
+
+    #[test]
+    fn selected_media_grant_allows_a_limited_gallery_query() {
+        let access = GalleryAccess { images: false, videos: false, selected_media: true };
+        assert!(access.can_read_any());
+        assert!(!access.is_full());
+    }
+}
