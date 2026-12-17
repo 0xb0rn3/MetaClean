@@ -71,12 +71,10 @@ struct HostState {
     token: String,
 }
 
-#[derive(Debug, Serialize)]
 struct UploadResult {
     files: usize,
     cleaned: usize,
     unchanged: usize,
-    archive_bytes: u64,
 }
 
 struct IncomingFile {
@@ -90,7 +88,7 @@ fn token_matches(candidate: &str, expected: &str) -> bool {
     if left.len() != right.len() {
         return false;
     }
-    left.iter().zip(right).fold(0u8, |difference, (a, b)| difference | (a ^ b)) == 0
+    left.iter().zip(right).fold(0u8, |difference, (a, b)| difference | (*a ^ *b)) == 0
 }
 
 fn private_client(address: IpAddr) -> bool {
@@ -409,7 +407,6 @@ fn create_archive(
         files: incoming.len(),
         cleaned,
         unchanged,
-        archive_bytes: archive_file.metadata().map_err(|error| error.to_string())?.len(),
     })
 }
 
