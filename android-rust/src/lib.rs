@@ -12,6 +12,11 @@ pub mod receipt;
 #[cfg(target_os = "android")]
 use std::sync::{Arc, Mutex};
 
+// Enables Slint standard-widget SVG/PNG/JPEG decoders for embedded resources.
+#[cfg(target_os = "android")]
+#[allow(dead_code)]
+type SlintEmbeddedImageDecoder = i_slint_core::graphics::Image;
+
 #[cfg(target_os = "android")]
 use crate::media::{MediaItem, MediaKind, MediaState};
 
