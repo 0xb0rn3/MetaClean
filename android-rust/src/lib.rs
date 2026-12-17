@@ -165,6 +165,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     window.set_inspection_summary("This item is no longer in the current gallery index. Scan again.".into());
                     return;
                 };
+                window.set_can_delete_selected(android_bridge::supports_delete_requests(&bridge_app));
                 let extension = selected_item.extension.as_deref().unwrap_or("").to_ascii_lowercase();
                 window.set_can_clean_selected(matches!(
                     extension.as_str(),
@@ -360,9 +361,23 @@ fn android_main(app: slint::android::AndroidApp) {
                 export_android_identity_copy(bridge_app.clone(), item, profile, weak_window.clone());
             }
             "delete-confirmed" => {
-                if let Some(window) = weak_window.upgrade() {
-                    window.set_status_message("Deletion is locked until a cleaned output is verified and recorded.".into());
+                let Some(window) = weak_window.upgrade() else { return; };
+                if !android_bridge::supports_delete_requests(&bridge_app) {
                     window.set_can_delete_selected(false);
+                    window.set_status_message("Android cannot provide scoped delete approval on this version. Original remains untouched.".into());
+                    return;
+                }
+                let selected_id = window.get_selected_media_id().to_string();
+                let Some(item) = items.lock().ok()
+                    .and_then(|saved| saved.iter().find(|entry| entry.media_store_id == selected_id).cloned()) else {
+                    window.set_can_delete_selected(false);
+                    window.set_status_message("Selected gallery item is no longer available. Scan again.".into());
+                    return;
+                };
+                window.set_can_delete_selected(false);
+                match android_bridge::request_delete_media(&bridge_app, &item.content_uri) {
+                    Ok(()) => window.set_status_message("Android's system delete confirmation is open. The item is deleted only if you approve it; scan again afterward to refresh the gallery.".into()),
+                    Err(error) => window.set_status_message(format!("Delete confirmation could not be opened: {error}. Original remains untouched.").into()),
                 }
             }
             "Activity" => {
