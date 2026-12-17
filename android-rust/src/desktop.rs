@@ -497,8 +497,9 @@ fn start_folder_monitor(
                 );
             }
         }
+        let weak_for_update = weak_window.clone();
         let _ = slint::invoke_from_event_loop(move || {
-            if let Some(window) = weak_window.upgrade() {
+            if let Some(window) = weak_for_update.upgrade() {
                 match result {
                     Ok(summary) => {
                         window.set_monitor_summary(format!("Monitoring is on · latest verified output: {}", summary.output_path.display()).into());
