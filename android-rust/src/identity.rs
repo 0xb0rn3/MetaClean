@@ -5,11 +5,22 @@
 //! "Replace" and "Pseudonymize" produce explicitly user-supplied metadata.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::containers::{self, ContainerError};
+
+static PROFILE_STORE_DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
+
+/// Set a platform-owned private directory before the identity store is first used.
+/// Android supplies its app-internal files directory; desktop builds use XDG/AppData.
+pub fn set_profile_store_directory(path: PathBuf) -> Result<(), String> {
+    std::fs::create_dir_all(&path).map_err(|error| error.to_string())?;
+    PROFILE_STORE_DIRECTORY.set(path).map_err(|_| "profile storage directory was already initialized".to_string())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -518,17 +529,49 @@ pub enum ProfileStoreError {
     AlreadyExists,
 }
 
-pub fn profile_store_directory() -> Result<std::path::PathBuf, ProfileStoreError> {
+pub fn profile_store_directory() -> Result<PathBuf, ProfileStoreError> {
+    if let Some(directory) = PROFILE_STORE_DIRECTORY.get() {
+        std::fs::create_dir_all(directory)?;
+        return Ok(directory.clone());
+    }
     let base = if cfg!(windows) {
-        std::env::var_os("APPDATA").map(std::path::PathBuf::from)
+        std::env::var_os("APPDATA").map(PathBuf::from)
     } else {
-        std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config")))
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
     };
     let base = base.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "user configuration directory is unavailable"))?;
     let directory = base.join("MetaClean").join("profiles");
     std::fs::create_dir_all(&directory)?;
     Ok(directory)
+}
+
+pub fn installation_salt() -> String {
+    use std::io::Write;
+    let Ok(profiles) = profile_store_directory() else {
+        return format!("fallback-{}", std::process::id());
+    };
+    let Some(directory) = profiles.parent() else {
+        return format!("fallback-{}", std::process::id());
+    };
+    let path = directory.join("identity.salt");
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let existing = existing.trim();
+        if !existing.is_empty() {
+            return existing.to_string();
+        }
+    }
+    let salt = format!(
+        "{}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(),
+        std::thread::current().name().unwrap_or("worker")
+    );
+    if let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        let _ = file.write_all(salt.as_bytes());
+        let _ = file.sync_all();
+    }
+    std::fs::read_to_string(&path).map(|value| value.trim().to_string()).unwrap_or(salt)
 }
 
 fn profile_slug(name: &str) -> Result<String, ProfileStoreError> {
