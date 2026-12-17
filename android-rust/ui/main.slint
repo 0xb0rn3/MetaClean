@@ -16,7 +16,7 @@ export component HoldToConfirm inherits Rectangle {
         x: 0px;
         y: 0px;
         height: parent.height;
-        width: parent.width * (root.hold-progress-ms / root.hold-duration-ms);
+        width: parent.width * (root.hold-progress-ms * 1.0 / root.hold-duration-ms);
         background: #67353B;
         opacity: 0.78;
     }
