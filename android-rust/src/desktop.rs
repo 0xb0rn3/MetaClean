@@ -480,6 +480,7 @@ fn start_folder_monitor(
     weak_window: slint::Weak<MainWindow>,
     interval: Duration,
     remove_content_credentials: bool,
+    notifications_enabled: bool,
 ) -> Result<crate::monitor::MonitorHandle, String> {
     crate::monitor::MonitorHandle::start(folder, interval, move |path| {
         let extension = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -488,6 +489,14 @@ fn start_folder_monitor(
         }
         let destination = clean_copy_destination(&path);
         let result = clean_to_copy(&path, &destination, remove_content_credentials);
+        if notifications_enabled {
+            if let Ok(summary) = result.as_ref() {
+                let _ = crate::notifications::send(
+                    "MetaClean · verified copy created",
+                    &format!("{} · {} metadata segments removed", summary.output_path.display(), summary.removed_segments),
+                );
+            }
+        }
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak_window.upgrade() {
                 match result {
@@ -722,10 +731,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Some(window) = weak_window.upgrade() {
                         window.set_status_message("Preparing a verified cleaned copy…".into());
                     }
+                    let notifications_enabled = settings.lock().map(|value| value.notifications_enabled).unwrap_or(true);
                     let weak_clean = weak_window.clone();
                     std::thread::spawn(move || {
                         let destination = clean_copy_destination(&item.path);
                         let result = clean_to_copy(&item.path, &destination, remove_content_credentials);
+                        if notifications_enabled {
+                            if let Ok(summary) = result.as_ref() {
+                                let _ = crate::notifications::send(
+                                    "MetaClean · verified copy created",
+                                    &format!("{} · {} metadata segments removed", summary.output_path.display(), summary.removed_segments),
+                                );
+                            }
+                        }
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_clean.upgrade() {
                                 match result {
@@ -942,6 +960,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             weak_window.clone(),
                             Duration::from_secs(snapshot.monitor_interval_seconds),
                             snapshot.remove_content_credentials,
+                            snapshot.notifications_enabled,
                         ) {
                             Ok(handle) => {
                                 if let Ok(mut slot) = monitor.lock() { *slot = Some(handle); }
@@ -994,9 +1013,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 "Settings" => {
                     if let Some(window) = weak_window.upgrade() {
                         window.set_inspection_summary(format!(
-                            "Parallel worker limit: {}\nRewrite limit per file: {}\nOverride with METACLEAN_WORKERS and METACLEAN_MAX_REWRITE_BYTES.\nPrivacy: files remain on this computer unless you explicitly start the private LAN host.",
+                            "Parallel worker limit: {}\nRewrite limit per file: {}\nDesktop notifications: {}\nFolder monitoring: {}\nC2PA removal: {}\nPrivacy: files remain on this computer unless you explicitly start the private LAN host.",
                             worker_count(),
-                            format_bytes(crate::processing::max_rewrite_bytes())
+                            format_bytes(crate::processing::max_rewrite_bytes()),
+                            if settings.lock().map(|value| value.notifications_enabled).unwrap_or(true) { "on" } else { "off" },
+                            if settings.lock().map(|value| value.monitor_enabled).unwrap_or(false) { "on" } else { "off" },
+                            if settings.lock().map(|value| value.remove_content_credentials).unwrap_or(false) { "on" } else { "off" }
                         ).into());
                         window.set_status_message("Settings are local. Advanced limits use environment variables.".into());
                     }
@@ -1016,6 +1038,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     weak.clone(),
                     Duration::from_secs(initial_snapshot.monitor_interval_seconds),
                     initial_snapshot.remove_content_credentials,
+                    initial_snapshot.notifications_enabled,
                 ) {
                     Ok(handle) => {
                         if let Ok(mut slot) = monitor.lock() { *slot = Some(handle); }
