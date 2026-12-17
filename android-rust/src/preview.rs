@@ -3,7 +3,7 @@
 
 use std::io::BufReader;
 
-use image::{ImageReader, imageops::FilterType};
+use image::ImageReader;
 
 const MAX_SOURCE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_IMAGE_PIXELS: u64 = 48_000_000;
