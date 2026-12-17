@@ -165,8 +165,8 @@ jobs:
           retention-days: 14
 
   desktop-build:
-    name: Build native desktop app (\${{ matrix.target }})
-    runs-on: \${{ matrix.os }}
+    name: Build native desktop app (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
     needs: host-tests
     strategy:
       fail-fast: false
@@ -188,7 +188,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: \${{ matrix.target }}
+          targets: ${{ matrix.target }}
       - name: Install Linux windowing dependencies
         if: runner.os == 'Linux'
         run: |
@@ -204,15 +204,15 @@ jobs:
             libwayland-dev
       - name: Build native desktop executable
         working-directory: android-rust
-        run: cargo build --release --features desktop --bin metaclean --target \${{ matrix.target }}
+        run: cargo build --release --features desktop --bin metaclean --target ${{ matrix.target }}
       - name: Assemble Linux portable package
         if: matrix.package == 'linux'
         shell: bash
         run: |
           set -euo pipefail
-          NAME="MetaClean-linux-\${{ matrix.architecture }}"
+          NAME="MetaClean-linux-${{ matrix.architecture }}"
           mkdir -p "dist/$NAME/packaging"
-          cp "android-rust/target/\${{ matrix.target }}/release/metaclean" "dist/$NAME/metaclean"
+          cp "android-rust/target/${{ matrix.target }}/release/metaclean" "dist/$NAME/metaclean"
           cp packaging/INSTALL-LINUX.md packaging/install-linux.sh packaging/uninstall-linux.sh "dist/$NAME/"
           cp packaging/metaclean.desktop packaging/metaclean.svg "dist/$NAME/packaging/"
           cp LICENSE NOTICE "dist/$NAME/"
@@ -224,23 +224,31 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $Name = "MetaClean-windows-\${{ matrix.architecture }}"
+          $Name = "MetaClean-windows-${{ matrix.architecture }}"
           New-Item -ItemType Directory -Force -Path "dist/$Name" | Out-Null
-          Copy-Item "android-rust/target/\${{ matrix.target }}/release/metaclean.exe" "dist/$Name/MetaClean.exe"
-          Copy-Item "packaging/INSTALL-WINDOWS.md", "packaging/install-windows.ps1", "packaging/uninstall-windows.ps1", "LICENSE", "NOTICE" "dist/$Name/"
+          Copy-Item "android-rust/target/${{ matrix.target }}/release/metaclean.exe" "dist/$Name/MetaClean.exe"
+          Copy-Item -Path @("packaging/INSTALL-WINDOWS.md", "packaging/install-windows.ps1", "packaging/uninstall-windows.ps1", "LICENSE", "NOTICE") -Destination "dist/$Name/"
           Compress-Archive -Path "dist/$Name/*" -DestinationPath "$Name.zip" -CompressionLevel Optimal
           $Hash = (Get-FileHash -Algorithm SHA256 "$Name.zip").Hash.ToLowerInvariant()
           "$Hash *$Name.zip" | Set-Content -NoNewline -Encoding ascii "$Name.zip.sha256"
-      - uses: actions/upload-artifact@v4
+      - name: Upload Linux package
+        if: matrix.package == 'linux'
+        uses: actions/upload-artifact@v4
         with:
-          name: metaclean-desktop-\${{ github.run_number }}-\${{ matrix.target }}
+          name: metaclean-desktop-${{ github.run_number }}-${{ matrix.target }}
           path: |
-            MetaClean-linux-x86_64.tar.xz
-            MetaClean-linux-x86_64.tar.xz.sha256
-            MetaClean-linux-aarch64.tar.xz
-            MetaClean-linux-aarch64.tar.xz.sha256
-            MetaClean-windows-x86_64.zip
-            MetaClean-windows-x86_64.zip.sha256
+            MetaClean-linux-${{ matrix.architecture }}.tar.xz
+            MetaClean-linux-${{ matrix.architecture }}.tar.xz.sha256
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Windows package
+        if: matrix.package == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: metaclean-desktop-${{ github.run_number }}-${{ matrix.target }}
+          path: |
+            MetaClean-windows-${{ matrix.architecture }}.zip
+            MetaClean-windows-${{ matrix.architecture }}.zip.sha256
           if-no-files-found: error
           retention-days: 14
 
