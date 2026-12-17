@@ -133,8 +133,18 @@ impl IdentityProfile {
         let mut profile = Self::privacy_clean();
         profile.name = "Pseudonymous device identity".into();
         profile.salt = salt.into();
-        profile.fields.insert(IdentityField::Make, FieldPolicy::Pseudonymize);
-        profile.fields.insert(IdentityField::Model, FieldPolicy::Pseudonymize);
+        for field in [
+            IdentityField::Make,
+            IdentityField::Model,
+            IdentityField::ImageUniqueId,
+            IdentityField::OwnerName,
+            IdentityField::CameraSerialNumber,
+            IdentityField::LensMake,
+            IdentityField::LensModel,
+            IdentityField::LensSerialNumber,
+        ] {
+            profile.fields.insert(field, FieldPolicy::Pseudonymize);
+        }
         profile.fields.insert(IdentityField::Software, FieldPolicy::Replace("MetaClean Privacy Export".into()));
         profile
     }
