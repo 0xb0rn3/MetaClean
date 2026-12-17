@@ -49,9 +49,9 @@ pub fn strip(input: &[u8]) -> Result<(Vec<u8>, usize), ContainerError> {
         drop(entry);
 
         let replacement = match name.as_str() {
-            "docProps/core.xml" => { seen_core = true; removed += 1; Some(CORE) }
-            "docProps/app.xml" => { seen_app = true; removed += 1; Some(APP) }
-            "docProps/custom.xml" => { seen_custom = true; removed += 1; Some(CUSTOM) }
+            "docProps/core.xml" => { removed += 1; Some(CORE) }
+            "docProps/app.xml" => { removed += 1; Some(APP) }
+            "docProps/custom.xml" => { removed += 1; Some(CUSTOM) }
             _ => None,
         };
         if is_dir {
