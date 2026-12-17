@@ -69,6 +69,7 @@ impl Drop for HostHandle {
 #[derive(Clone)]
 struct HostState {
     token: String,
+    temp_directory: Option<PathBuf>,
 }
 
 struct UploadResult {
@@ -135,6 +136,15 @@ fn local_ipv4_addresses() -> Vec<IpAddr> {
 /// Start an ephemeral port host. Calling this function is the user's explicit
 /// opt-in; dropping the returned handle revokes the bearer link and stops it.
 pub fn start_host() -> Result<HostHandle, LanError> {
+    start_host_with_temp_directory(None)
+}
+
+/// Start the same host using a caller-provided private temporary directory.
+/// Android passes its app-private cache/data directory here.
+pub fn start_host_with_temp_directory(temp_directory: Option<PathBuf>) -> Result<HostHandle, LanError> {
+    if let Some(directory) = &temp_directory {
+        std::fs::create_dir_all(directory)?;
+    }
     let addresses = local_ipv4_addresses();
     if addresses.is_empty() {
         return Err(LanError::NoPrivateAddress);
@@ -148,7 +158,7 @@ pub fn start_host() -> Result<HostHandle, LanError> {
         .map(|address| format!("http://{address}:{port}/?token={token}"))
         .collect::<Vec<_>>();
 
-    let state = HostState { token };
+    let state = HostState { token, temp_directory };
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
     let worker = thread::Builder::new()
         .name("metaclean-lan-host".into())
@@ -282,7 +292,11 @@ async fn upload(
         }
     }
 
-    let workspace = match tempfile::tempdir() {
+    let workspace = match state.temp_directory.as_ref() {
+        Some(directory) => tempfile::Builder::new().prefix("metaclean-lan-").tempdir_in(directory),
+        None => tempfile::tempdir(),
+    };
+    let workspace = match workspace {
         Ok(workspace) => workspace,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
