@@ -420,7 +420,9 @@ fn png_insert(input: &[u8], exif: &[u8]) -> Result<Vec<u8>, IdentityError> {
     Ok(output)
 }
 
-fn read_webp_chunks(input: &[u8]) -> Result<Vec<([u8; 4], Vec<u8>)>, IdentityError> {
+type WebpChunk = ([u8; 4], Vec<u8>);
+
+fn read_webp_chunks(input: &[u8]) -> Result<Vec<WebpChunk>, IdentityError> {
     if input.len() < 12 || &input[..4] != b"RIFF" || &input[8..12] != b"WEBP" {
         return Err(IdentityError::Invalid);
     }
@@ -690,10 +692,10 @@ pub fn list_saved_profiles() -> Result<Vec<String>, ProfileStoreError> {
             continue;
         }
         let path = entry.path();
-        if path.extension().is_some_and(|extension| extension == "json") {
-            if let Some(name) = path.file_stem().and_then(|value| value.to_str()) {
-                names.push(name.replace('-', " "));
-            }
+        if path.extension().is_some_and(|extension| extension == "json")
+            && let Some(name) = path.file_stem().and_then(|value| value.to_str())
+        {
+            names.push(name.replace('-', " "));
         }
     }
     names.sort_by_key(|name| name.to_ascii_lowercase());
