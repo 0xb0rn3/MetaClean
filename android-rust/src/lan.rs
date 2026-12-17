@@ -353,7 +353,8 @@ async fn upload(
 
     let zip_path = workspace_path.join("MetaClean-cleaned.zip");
     let worker_path = workspace_path.clone();
-    let result = tokio::task::spawn_blocking(move || create_archive(&worker_path, &incoming, &zip_path)).await;
+    let worker_zip_path = zip_path.clone();
+    let result = tokio::task::spawn_blocking(move || create_archive(&worker_path, &incoming, &worker_zip_path)).await;
     let summary = match result {
         Ok(Ok(summary)) => summary,
         Ok(Err(message)) => return (StatusCode::UNPROCESSABLE_ENTITY, message).into_response(),
