@@ -5,6 +5,7 @@ pub mod media;
 pub mod hash;
 pub mod duplicates;
 pub mod receipt;
+pub mod metadata;
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
