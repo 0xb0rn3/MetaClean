@@ -554,19 +554,28 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     window.set_can_delete_selected(true);
                     window.set_status_message(format!("Inspecting {}…", item.name).into());
                     window.set_inspection_summary("Reading the selected file and calculating its SHA-256 digest…".into());
+                    window.set_selected_preview(slint::Image::default());
                     let weak_inspect = weak_window.clone();
                     std::thread::spawn(move || {
-                        let result = (|| -> Result<(MetadataReport, String, u64), String> {
+                        let result = (|| -> Result<(MetadataReport, String, u64, Option<crate::preview::Thumbnail>), String> {
                             let file = File::open(&item.path).map_err(|error| error.to_string())?;
+                            let preview_file = file.try_clone().map_err(|error| error.to_string())?;
+                            let preview = crate::preview::from_file(preview_file).ok();
                             let hash_file = file.try_clone().map_err(|error| error.to_string())?;
                             let digest = sha256_reader(hash_file).map_err(|error| error.to_string())?;
                             let report = metadata::inspect_file(&file).map_err(|error| error.to_string())?;
-                            Ok((report, hex_digest(&digest.sha256), digest.bytes_read))
+                            Ok((report, hex_digest(&digest.sha256), digest.bytes_read, preview))
                         })();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_inspect.upgrade() {
                                 match result {
-                                    Ok((report, hash, bytes)) => {
+                                    Ok((report, hash, bytes, preview)) => {
+                                        if let Some(thumbnail) = preview {
+                                            let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                                                &thumbnail.rgba, thumbnail.width, thumbnail.height
+                                            );
+                                            window.set_selected_preview(slint::Image::from_rgba8(pixels));
+                                        }
                                         let count = report.findings.len();
                                         window.set_inspection_summary(report_summary(&report, &hash, bytes).into());
                                         window.set_status_message(format!("Inspection complete · {count} metadata findings").into());
