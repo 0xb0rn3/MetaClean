@@ -561,12 +561,7 @@ pub fn installation_salt() -> String {
             return existing.to_string();
         }
     }
-    let salt = format!(
-        "{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(),
-        std::thread::current().name().unwrap_or("worker")
-    );
+    let salt = uuid::Uuid::new_v4().to_string();
     if let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
         let _ = file.write_all(salt.as_bytes());
         let _ = file.sync_all();
