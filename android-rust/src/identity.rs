@@ -265,44 +265,102 @@ fn select_values(
 }
 
 /// Build a little-endian TIFF IFD containing only user-selected identity tags.
+fn write_ascii_entry(
+    output: &mut Vec<u8>,
+    tag: u16,
+    value: &[u8],
+    payload_offset: &mut usize,
+    payloads: &mut Vec<Vec<u8>>,
+) -> Result<(), IdentityError> {
+    if value.len() > u32::MAX as usize {
+        return Err(IdentityError::TooLarge);
+    }
+    output.extend_from_slice(&tag.to_le_bytes());
+    output.extend_from_slice(&2u16.to_le_bytes()); // TIFF ASCII
+    output.extend_from_slice(&(value.len() as u32).to_le_bytes());
+    if value.len() <= 4 {
+        let mut inline = [0u8; 4];
+        inline[..value.len()].copy_from_slice(value);
+        output.extend_from_slice(&inline);
+    } else {
+        let offset = u32::try_from(*payload_offset).map_err(|_| IdentityError::TooLarge)?;
+        output.extend_from_slice(&offset.to_le_bytes());
+        *payload_offset = payload_offset.checked_add(value.len()).ok_or(IdentityError::TooLarge)?;
+        payloads.push(value.to_vec());
+    }
+    Ok(())
+}
+
+/// Emit a conventional TIFF IFD0 and (when needed) a linked EXIF IFD.
+/// Camera body/lens serials, owner name and ImageUniqueID are placed in the
+/// EXIF IFD as specified by EXIF rather than flattened into IFD0.
 fn encode_tiff(values: &BTreeMap<u16, Vec<u8>>) -> Result<Vec<u8>, IdentityError> {
     if values.is_empty() {
         return Ok(Vec::new());
     }
-    let count = u16::try_from(values.len()).map_err(|_| IdentityError::TooLarge)?;
-    let ifd_len = 2usize
-        .checked_add(values.len().checked_mul(12).ok_or(IdentityError::TooLarge)?)
-        .and_then(|length| length.checked_add(4))
+
+    let root_tags = [0x010E, 0x010F, 0x0110, 0x0131, 0x0132, 0x013B, 0x8298];
+    let exif_tags = [0xA420, 0xA430, 0xA431, 0xA433, 0xA434, 0xA435];
+    let root: Vec<(&u16, &Vec<u8>)> = values.iter()
+        .filter(|(tag, _)| root_tags.contains(tag))
+        .collect();
+    let exif: Vec<(&u16, &Vec<u8>)> = values.iter()
+        .filter(|(tag, _)| exif_tags.contains(tag))
+        .collect();
+    if root.is_empty() && exif.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let root_entry_count = root.len() + usize::from(!exif.is_empty());
+    let root_ifd_size = 2usize
+        .checked_add(root_entry_count.checked_mul(12).ok_or(IdentityError::TooLarge)?)
+        .and_then(|size| size.checked_add(4))
         .ok_or(IdentityError::TooLarge)?;
-    let mut data_offset = 8usize.checked_add(ifd_len).ok_or(IdentityError::TooLarge)?;
-    let mut output = Vec::with_capacity(data_offset + values.values().map(Vec::len).sum::<usize>());
+    let root_ifd_offset = 8usize;
+    let exif_ifd_offset = root_ifd_offset.checked_add(root_ifd_size).ok_or(IdentityError::TooLarge)?;
+    let exif_ifd_size = if exif.is_empty() {
+        0
+    } else {
+        2usize
+            .checked_add(exif.len().checked_mul(12).ok_or(IdentityError::TooLarge)?)
+            .and_then(|size| size.checked_add(4))
+            .ok_or(IdentityError::TooLarge)?
+    };
+    let mut payload_offset = exif_ifd_offset.checked_add(exif_ifd_size).ok_or(IdentityError::TooLarge)?;
+    let payload_capacity = values.values().map(Vec::len).sum::<usize>();
+    let mut output = Vec::with_capacity(payload_offset.saturating_add(payload_capacity));
+    let mut payloads = Vec::new();
+
+    // TIFF header: little endian, magic 42, IFD0 at byte 8.
     output.extend_from_slice(b"II");
     output.extend_from_slice(&42u16.to_le_bytes());
-    output.extend_from_slice(&8u32.to_le_bytes());
-    output.extend_from_slice(&count.to_le_bytes());
+    output.extend_from_slice(&(root_ifd_offset as u32).to_le_bytes());
 
-    let mut payloads = Vec::new();
-    for (tag, value) in values {
-        if value.len() > u32::MAX as usize {
-            return Err(IdentityError::TooLarge);
-        }
-        output.extend_from_slice(&tag.to_le_bytes());
-        output.extend_from_slice(&2u16.to_le_bytes()); // TIFF ASCII
-        output.extend_from_slice(&(value.len() as u32).to_le_bytes());
-        if value.len() <= 4 {
-            let mut inline = [0u8; 4];
-            inline[..value.len()].copy_from_slice(value);
-            output.extend_from_slice(&inline);
-        } else {
-            let offset = u32::try_from(data_offset).map_err(|_| IdentityError::TooLarge)?;
-            output.extend_from_slice(&offset.to_le_bytes());
-            payloads.push(value.as_slice());
-            data_offset = data_offset.checked_add(value.len()).ok_or(IdentityError::TooLarge)?;
-        }
+    output.extend_from_slice(&u16::try_from(root_entry_count)
+        .map_err(|_| IdentityError::TooLarge)?.to_le_bytes());
+    for (tag, value) in &root {
+        write_ascii_entry(&mut output, **tag, value, &mut payload_offset, &mut payloads)?;
     }
-    output.extend_from_slice(&0u32.to_le_bytes());
+    if !exif.is_empty() {
+        let pointer = u32::try_from(exif_ifd_offset).map_err(|_| IdentityError::TooLarge)?;
+        output.extend_from_slice(&0x8769u16.to_le_bytes()); // ExifIFDPointer
+        output.extend_from_slice(&4u16.to_le_bytes()); // LONG
+        output.extend_from_slice(&1u32.to_le_bytes());
+        output.extend_from_slice(&pointer.to_le_bytes());
+    }
+    output.extend_from_slice(&0u32.to_le_bytes()); // next IFD0
+
+    if !exif.is_empty() {
+        output.extend_from_slice(&u16::try_from(exif.len())
+            .map_err(|_| IdentityError::TooLarge)?.to_le_bytes());
+        for (tag, value) in &exif {
+            write_ascii_entry(&mut output, **tag, value, &mut payload_offset, &mut payloads)?;
+        }
+        output.extend_from_slice(&0u32.to_le_bytes()); // next EXIF IFD
+    }
+
     for payload in payloads {
-        output.extend_from_slice(payload);
+        output.extend_from_slice(&payload);
     }
     Ok(output)
 }
