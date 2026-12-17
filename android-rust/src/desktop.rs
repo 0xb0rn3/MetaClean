@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use rayon::prelude::*;
 use rayon::ThreadPoolBuilder;
@@ -486,6 +486,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let items: Arc<Mutex<Vec<DesktopItem>>> = Arc::new(Mutex::new(Vec::new()));
     let root: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
     let host: Arc<Mutex<Option<HostHandle>>> = Arc::new(Mutex::new(None));
+    let monitor: Arc<Mutex<Option<crate::monitor::MonitorHandle>>> = Arc::new(Mutex::new(None));
     let loaded_profile: Arc<Mutex<Option<IdentityProfile>>> = Arc::new(Mutex::new(None));
     refresh_profile_names(&window);
     let weak = window.as_weak();
@@ -494,6 +495,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let items = Arc::clone(&items);
         let root = Arc::clone(&root);
         let host = Arc::clone(&host);
+        let monitor = Arc::clone(&monitor);
         let loaded_profile = Arc::clone(&loaded_profile);
         let weak_window = weak.clone();
         move |action| {
@@ -745,6 +747,93 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         });
                     });
                 }
+                "visual-duplicates" => {
+                    let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
+                    let paths: Vec<PathBuf> = saved.iter()
+                        .filter(|item| item.kind == DesktopKind::Photo)
+                        .map(|item| item.path.clone())
+                        .collect();
+                    if let Some(window) = weak_window.upgrade() {
+                        window.set_status_message(format!("Analysing up to {} photos for visual similarity…", paths.len().min(5_000)).into());
+                    }
+                    let weak_visual = weak_window.clone();
+                    std::thread::spawn(move || {
+                        let report = crate::visual_duplicates::scan_paths(&paths, 5_000, 8);
+                        let mut lines = vec![
+                            format!("Visual review · {} images analysed · {} skipped", report.scanned, report.skipped),
+                            "Similarity is a candidate signal, not proof of duplication. No files are changed or deleted.".into(),
+                        ];
+                        for (index, group) in report.groups.iter().take(30).enumerate() {
+                            let names = group.members.iter().take(4).map(|member| member.name.as_str()).collect::<Vec<_>>().join(" · ");
+                            lines.push(format!("{}. {} visually similar candidates · max distance {} · {}", index + 1, group.members.len(), group.max_distance, names));
+                        }
+                        if report.groups.is_empty() {
+                            lines.push("No visually similar groups were found at the selected threshold.".into());
+                        }
+                        let summary = lines.join("\\n");
+                        let group_count = report.groups.len();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak_visual.upgrade() {
+                                window.set_inspection_summary(summary.into());
+                                window.set_status_message(format!("Visual review finished · {group_count} candidate groups · originals untouched.").into());
+                            }
+                        });
+                    });
+                }
+                "monitor-toggle" => {
+                    let active = monitor.lock().ok().is_some_and(|slot| slot.is_some());
+                    if active {
+                        if let Ok(mut slot) = monitor.lock() { slot.take(); }
+                        if let Some(window) = weak_window.upgrade() {
+                            window.set_monitor_summary("Automatic folder monitoring is off.".into());
+                            window.set_status_message("Folder monitoring stopped.".into());
+                        }
+                    } else {
+                        let selected_root = root.lock().ok().and_then(|value| value.clone());
+                        let Some(folder) = selected_root else {
+                            if let Some(window) = weak_window.upgrade() {
+                                window.set_status_message("Choose a library folder before enabling automatic monitoring.".into());
+                            }
+                            return;
+                        };
+                        let weak_monitor = weak_window.clone();
+                        let callback = move |path: PathBuf| {
+                            let extension = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+                            if !matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v") {
+                                return;
+                            }
+                            let destination = clean_copy_destination(&path);
+                            let result = clean_to_copy(&path, &destination, false);
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(window) = weak_monitor.upgrade() {
+                                    match result {
+                                        Ok(summary) => {
+                                            window.set_monitor_summary(format!("Monitoring is on · latest verified output: {}", summary.output_path.display()).into());
+                                            window.set_status_message(format!("New or modified file processed · {} metadata segments removed.", summary.removed_segments).into());
+                                        }
+                                        Err(error) => {
+                                            window.set_monitor_summary(format!("Monitoring is on · last file needs review: {error}").into());
+                                            window.set_status_message("Automatic clean was skipped; source file was not changed.".into());
+                                        }
+                                    }
+                                }
+                            });
+                        };
+                        match crate::monitor::MonitorHandle::start(folder.clone(), Duration::from_secs(5), callback) {
+                            Ok(handle) => {
+                                if let Ok(mut slot) = monitor.lock() { *slot = Some(handle); }
+                                if let Some(window) = weak_window.upgrade() {
+                                    window.set_monitor_summary(format!("Monitoring {} every 5 seconds. Existing files are not processed.", folder.display()).into());
+                                    window.set_status_message("Automatic folder monitoring enabled. New files are written to separate verified copies.".into());
+                                }
+                            }
+                            Err(error) => if let Some(window) = weak_window.upgrade() {
+                                window.set_monitor_summary("Automatic folder monitoring could not start.".into());
+                                window.set_status_message(error.into());
+                            },
+                        }
+                    }
+                }
                 "LAN" => {
                     let existing = host.lock().ok().and_then(|mut host| host.take());
                     if let Some(existing) = existing {
@@ -792,6 +881,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         && let Some(host) = host_slot.take()
     {
         host.stop();
+    }
+    if let Ok(mut monitor_slot) = monitor.lock() {
+        monitor_slot.take();
     }
     Ok(())
 }
