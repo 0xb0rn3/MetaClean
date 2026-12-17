@@ -1,6 +1,6 @@
 [package]
 name = "metaclean"
-version = "0.2.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0"
@@ -33,7 +33,21 @@ slint = { version = "1.19.1", default-features = false, features = ["std", "comp
 jni = "0.22.4"
 slint = { version = "1.19.1", default-features = false, features = ["backend-android-activity-06"] }
 
-[target.'cfg(not(target_os = "android"))'.dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["backend-winit"] }
+walkdir = { version = "2.5", optional = true }
+rayon = { version = "1.10", optional = true }
+rfd = { version = "0.15.4", default-features = false, features = ["xdg-portal", "async-std"], optional = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "signal"], optional = true }
+async-stream = { version = "0.3", optional = true }
+bytes = { version = "1", optional = true }
+uuid = { version = "1", features = ["v4"], optional = true }
+if-addrs = { version = "0.13", optional = true }
+tempfile = { version = "3", optional = true }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
 slint = { version = "1.19.1", default-features = false, features = ["backend-winit"] }
 walkdir = { version = "2.5", optional = true }
 rayon = { version = "1.10", optional = true }
@@ -46,9 +60,6 @@ uuid = { version = "1", features = ["v4"], optional = true }
 if-addrs = { version = "0.13", optional = true }
 tempfile = { version = "3", optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-rfd = { version = "0.15.4", default-features = false, features = ["xdg-portal", "async-std"], optional = true }
 
 [build-dependencies]
 slint-build = { version = "1.19.1", features = ["renderer-software"] }
