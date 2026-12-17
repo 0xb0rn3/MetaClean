@@ -132,7 +132,13 @@ fn write_new_file(destination: &Path, bytes: &[u8]) -> Result<(), ProcessingErro
         output.sync_all()?;
         drop(output);
 
-        fs::rename(&stage, destination)?;
+        // A hard-link publication is atomic and refuses to replace an existing
+        // destination on both Linux and Windows. The staged file is in the same
+        // directory, so it is guaranteed to be on the same filesystem.
+        fs::hard_link(&stage, destination)?;
+        fs::remove_file(&stage)?;
+        let published = File::open(destination)?;
+        published.sync_all()?;
         sync_parent(parent);
         Ok(())
     })();
@@ -228,11 +234,11 @@ pub fn clean_and_replace(
 
     let file_name = source.file_name().and_then(|name| name.to_str()).unwrap_or("media");
     let standard_backup = source.with_file_name(format!("{file_name}.metaclean.bak"));
-    let backup = if standard_backup.exists() {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-        source.with_file_name(format!("{file_name}.metaclean-{stamp}.bak"))
-    } else {
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let backup = if !standard_backup.exists() {
         standard_backup
+    } else {
+        source.with_file_name(format!("{file_name}.metaclean-{stamp}.bak"))
     };
 
     let replace_result = replace_with_backup(source, &stage, &backup);
@@ -247,12 +253,19 @@ pub fn clean_and_replace(
 
 #[cfg(not(windows))]
 fn replace_with_backup(source: &Path, stage: &Path, backup: &Path) -> Result<(), ProcessingError> {
-    fs::copy(source, backup)?;
-    let backup_file = File::open(backup)?;
+    // create_new prevents overwriting a prior recovery backup.
+    let mut backup_file = OpenOptions::new().write(true).create_new(true).open(backup)?;
+    let mut original = File::open(source)?;
+    io::copy(&mut original, &mut backup_file)?;
     backup_file.sync_all()?;
+    drop(backup_file);
+
     if let Err(error) = fs::rename(stage, source) {
-        let _ = fs::remove_file(backup);
-        return Err(ProcessingError::Io(error));
+        // Keep the recovery copy even on failure; never delete the last safe copy.
+        return Err(ProcessingError::Clean(format!(
+            "replacement failed ({error}); original is retained at {}",
+            backup.display()
+        )));
     }
     if let Some(parent) = source.parent() {
         sync_parent(parent);
@@ -262,6 +275,9 @@ fn replace_with_backup(source: &Path, stage: &Path, backup: &Path) -> Result<(),
 
 #[cfg(windows)]
 fn replace_with_backup(source: &Path, stage: &Path, backup: &Path) -> Result<(), ProcessingError> {
+    if backup.exists() {
+        return Err(ProcessingError::DestinationExists);
+    }
     fs::rename(source, backup)?;
     match fs::rename(stage, source) {
         Ok(()) => Ok(()),
