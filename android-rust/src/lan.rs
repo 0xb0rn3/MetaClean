@@ -258,7 +258,7 @@ button:disabled{{opacity:.55}}.note{{margin-top:24px;padding:14px 15px;border:1p
 <small>Use this link only with people you trust on the same private Wi-Fi or local network. Stop hosting in MetaClean to revoke the link.</small>
 </section></main>
 <script>
-document.getElementById('upload').addEventListener('submit',function(event){const files=document.getElementById('files');if(!files.files.length)return;if(files.files.length>{max_files}){{event.preventDefault();alert('Choose no more than {max_files} files.');return;}}const button=document.getElementById('submit');button.disabled=true;button.textContent='Uploading and cleaning…';});
+document.getElementById('upload').addEventListener('submit',function(event){{const files=document.getElementById('files');if(!files.files.length)return;if(files.files.length>{max_files}){{event.preventDefault();alert('Choose no more than {max_files} files.');return;}}const button=document.getElementById('submit');button.disabled=true;button.textContent='Uploading and cleaning…';}});
 </script>
 </body></html>"#, token = state.token, max_files = MAX_FILES, max_mb = MAX_UPLOAD_BYTES / (1024 * 1024));
     Html(html).into_response()
