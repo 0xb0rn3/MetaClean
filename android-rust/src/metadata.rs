@@ -331,39 +331,60 @@ fn scan_bmff_boxes(data: &[u8], depth: usize, report: &mut MetadataReport) -> Re
     Ok(())
 }
 
-fn inspect_tiff(data: &[u8], report: &mut MetadataReport) {
-    if data.len() < 8 { return; }
-    let little = &data[..2] == b"II";
-    if !little && &data[..2] != b"MM" { return; }
-    let read_u16 = |bytes: &[u8]| -> Option<u16> {
-        let value: [u8; 2] = bytes.get(..2)?.try_into().ok()?;
-        Some(if little { u16::from_le_bytes(value) } else { u16::from_be_bytes(value) })
-    };
-    let read_u32 = |bytes: &[u8]| -> Option<u32> {
-        let value: [u8; 4] = bytes.get(..4)?.try_into().ok()?;
-        Some(if little { u32::from_le_bytes(value) } else { u32::from_be_bytes(value) })
-    };
-    if read_u16(&data[2..]) != Some(42) { return; }
-    let Some(offset) = read_u32(&data[4..]).map(|v| v as usize) else { return; };
-    if offset.checked_add(2).filter(|v| *v <= data.len()).is_none() { return; }
-    let Some(count) = read_u16(&data[offset..]).map(|v| v as usize) else { return; };
-    if count > 4096 { return; }
+fn tiff_u16(data: &[u8], pos: usize, little: bool) -> Option<u16> {
+    let value: [u8; 2] = data.get(pos..pos.checked_add(2)?)?.try_into().ok()?;
+    Some(if little { u16::from_le_bytes(value) } else { u16::from_be_bytes(value) })
+}
 
-    for i in 0..count {
-        let Some(entry) = offset.checked_add(2 + i * 12) else { return; };
-        let Some(raw) = data.get(entry..entry + 12) else { return; };
-        let tag = read_u16(raw).unwrap_or(0);
-        let field_type = read_u16(&raw[2..]).unwrap_or(0);
-        let value_count = read_u32(&raw[4..]).unwrap_or(0) as usize;
+fn tiff_u32(data: &[u8], pos: usize, little: bool) -> Option<u32> {
+    let value: [u8; 4] = data.get(pos..pos.checked_add(4)?)?.try_into().ok()?;
+    Some(if little { u32::from_le_bytes(value) } else { u32::from_be_bytes(value) })
+}
+
+/// Inspect a TIFF IFD and return its EXIF-sub-IFD pointer, if present.
+fn inspect_tiff_ifd(
+    data: &[u8],
+    offset: usize,
+    little: bool,
+    report: &mut MetadataReport,
+) -> Option<usize> {
+    let count = tiff_u16(data, offset, little)? as usize;
+    if count > 4096 {
+        return None;
+    }
+    let entries_start = offset.checked_add(2)?;
+    let entries_bytes = count.checked_mul(12)?;
+    let entries_end = entries_start.checked_add(entries_bytes)?;
+    let directory_end = entries_end.checked_add(4)?;
+    if directory_end > data.len() {
+        return None;
+    }
+
+    let mut exif_ifd_offset = None;
+    for index in 0..count {
+        let entry = entries_start.checked_add(index.checked_mul(12)?)?;
+        let tag = tiff_u16(data, entry, little)?;
+        let field_type = tiff_u16(data, entry + 2, little)?;
+        let value_count = tiff_u32(data, entry + 4, little)? as usize;
+
+        if tag == 0x8769 && field_type == 4 && value_count == 1 {
+            exif_ifd_offset = tiff_u32(data, entry + 8, little).map(|value| value as usize);
+            continue;
+        }
         if field_type != 2 || value_count == 0 || value_count > 8192 {
             continue;
         }
         let value_offset = if value_count <= 4 {
             entry + 8
         } else {
-            read_u32(&raw[8..]).unwrap_or(u32::MAX) as usize
+            let Some(value_offset) = tiff_u32(data, entry + 8, little).map(|value| value as usize) else {
+                continue;
+            };
+            value_offset
         };
-        let Some(value) = data.get(value_offset..value_offset.saturating_add(value_count)) else {
+        let Some(value) = value_offset.checked_add(value_count)
+            .and_then(|end| data.get(value_offset..end))
+        else {
             continue;
         };
         let text = String::from_utf8_lossy(value);
@@ -382,6 +403,31 @@ fn inspect_tiff(data: &[u8], report: &mut MetadataReport) {
             0xA434 => report.text("EXIF lens identity", "LensModel", &text),
             0xA435 => report.text("EXIF lens identity", "LensSerialNumber", &text),
             _ => {}
+        }
+    }
+    exif_ifd_offset
+}
+
+fn inspect_tiff(data: &[u8], report: &mut MetadataReport) {
+    if data.len() < 8 {
+        return;
+    }
+    let little = &data[..2] == b"II";
+    if !little && &data[..2] != b"MM" {
+        return;
+    }
+    if tiff_u16(data, 2, little) != Some(42) {
+        return;
+    }
+    let Some(root_ifd_offset) = tiff_u32(data, 4, little).map(|value| value as usize) else {
+        return;
+    };
+    if root_ifd_offset < 8 || root_ifd_offset >= data.len() {
+        return;
+    }
+    if let Some(exif_ifd_offset) = inspect_tiff_ifd(data, root_ifd_offset, little, report) {
+        if exif_ifd_offset >= 8 && exif_ifd_offset < data.len() && exif_ifd_offset != root_ifd_offset {
+            let _ = inspect_tiff_ifd(data, exif_ifd_offset, little, report);
         }
     }
 }
