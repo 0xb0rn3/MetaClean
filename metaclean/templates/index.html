@@ -97,14 +97,6 @@ dialog{width:100%;max-width:680px;max-height:92dvh;margin:auto 0 0;padding:0;ove
     <details class="opts">
       <summary>Cleaning options</summary>
       <div class="optgrid">
-        <label class="f">Engine
-          <select id="optEngine">
-            <option value="auto">Auto (recommended)</option>
-            <option value="mat2">mat2 only</option>
-            <option value="exiftool">exiftool only</option>
-            <option value="both">Both (deepest)</option>
-          </select>
-        </label>
         <label class="f">Output
           <select id="optMode">
             <option value="replace">Clean and replace original (recommended)</option>
@@ -116,7 +108,6 @@ dialog{width:100%;max-width:680px;max-height:92dvh;margin:auto 0 0;padding:0;ove
         <label class="chk"><input type="checkbox" id="optMonitor"> Automatically clean new downloads (while MetaClean is running)</label>
         <label class="chk"><input type="checkbox" id="optDeleteOriginal"> Delete source after a verified separate copy (copy mode only)</label>
       </div>
-      <p class="hint" id="engineHint"></p>
       <p class="hint">Replace mode stages the output, verifies it, creates a recovery backup, then atomically replaces the original at the same path. If verification fails or the source changes during processing, the original is left untouched. The backup ends in <code>.metaclean.bak</code>.</p>
       <p class="hint">For JPEGs containing valid Meta FBMD identifiers, the dedicated scrubber clears only those identifier bytes while preserving image data and unrelated IPTC records.</p>
       <p class="hint">Separate-copy mode is non-destructive by default. The optional delete-original switch is disabled unless you explicitly enable it, and only deletes after a clean verification succeeds. Ordinary deletion is not secure erasure.</p>
@@ -213,15 +204,9 @@ dialog{width:100%;max-width:680px;max-height:92dvh;margin:auto 0 0;padding:0;ove
   const CATS = { ai: 'AI / provenance', location: 'Location', identity: 'Identity', software: 'Software', device: 'Device', social: 'Meta / social identifiers', other: 'Other' };
   const FLAG = ['ai', 'location', 'identity', 'software', 'social'];
   const FINAL = ['done', 'failed', 'cancelled'];
-  const HINTS = {
-    auto: 'Choose the best available cleaner for each supported format on this operating system.',
-    mat2: 'mat2 only. It cannot handle HEIC and may re-encode some images.',
-    exiftool: 'ExifTool only. Works on registered image, media and PDF formats.',
-    both: 'Use ExifTool plus another available cleaner where the format supports it.'
-  };
-
   const savedPrefs = (() => { try { return JSON.parse(localStorage.getItem('mc-prefs') || '{}'); } catch (_) { return {}; } })();
-  const prefs = Object.assign({ engine: 'auto', mode: 'replace', notify: true, hidden: false, deleteOriginal: false, visualDupes: false }, savedPrefs);
+  const prefs = Object.assign({ mode: 'replace', notify: true, hidden: false, deleteOriginal: false, visualDupes: false }, savedPrefs);
+  delete prefs.engine;
   if (!savedPrefs.schemaVersion || savedPrefs.schemaVersion < 2) { prefs.mode = 'replace'; prefs.schemaVersion = 2; }
   const savePrefs = () => { try { localStorage.setItem('mc-prefs', JSON.stringify(prefs)); } catch (_) { /* storage unavailable */ } };
   if (!savedPrefs.schemaVersion || savedPrefs.schemaVersion < 2) savePrefs();
@@ -329,14 +314,6 @@ dialog{width:100%;max-width:680px;max-height:92dvh;margin:auto 0 0;padding:0;ove
       $('#root').textContent = status.root + ' · ' +
         (native.available ? 'index engine ready' : 'index engine unavailable') +
         ' · ' + (perf.clean_workers || 1) + ' cleaning workers';
-      if (status.platform && status.platform.termux) {
-        $('#optEngine option[value="mat2"]').hidden = true;
-        if (prefs.engine === 'mat2') { prefs.engine = 'auto'; savePrefs(); $('#optEngine').value = 'auto'; }
-        $('#engineHint').textContent = 'MAT2 is disabled on Termux. MetaClean uses ExifTool, FFmpeg and its built-in document fallback instead.';
-      } else {
-        $('#optEngine option[value="mat2"]').hidden = false;
-        $('#engineHint').textContent = HINTS[prefs.engine] || '';
-      }
       renderHost(status.host);
     } catch (e) { handleErr(e); }
   }
@@ -485,7 +462,7 @@ dialog{width:100%;max-width:680px;max-height:92dvh;margin:auto 0 0;padding:0;ove
       if (!r.ok) return;
     }
     try {
-      await api('/api/clean', { paths: rels, mode: prefs.mode, engine: prefs.engine, notify: prefs.notify, delete_original: prefs.deleteOriginal && prefs.mode === 'copy' });
+      await api('/api/clean', { paths: rels, mode: prefs.mode, engine: 'auto', notify: prefs.notify, delete_original: prefs.deleteOriginal && prefs.mode === 'copy' });
       toast('Cleaning ' + rels.length.toLocaleString() + ' file' + (rels.length === 1 ? '' : 's') + ' in the background');
       clearSel();
       pollJobs();
@@ -834,7 +811,6 @@ dialog{width:100%;max-width:680px;max-height:92dvh;margin:auto 0 0;padding:0;ove
   }
 
   function bind() {
-    $('#optEngine').value = prefs.engine;
     $('#optMode').value = prefs.mode;
     $('#optNotify').checked = !!prefs.notify;
     $('#optHidden').checked = !!prefs.hidden;
@@ -842,9 +818,6 @@ dialog{width:100%;max-width:680px;max-height:92dvh;margin:auto 0 0;padding:0;ove
     $('#optDeleteOriginal').checked = !!prefs.deleteOriginal;
     $('#optVisualDupes').checked = !!prefs.visualDupes;
     $('#optDeleteOriginal').disabled = prefs.mode === 'replace';
-    const hint = () => { $('#engineHint').textContent = HINTS[prefs.engine] || ''; };
-    hint();
-    $('#optEngine').addEventListener('change', (e) => { prefs.engine = e.target.value; savePrefs(); hint(); });
     $('#optMode').addEventListener('change', (e) => {
       prefs.mode = e.target.value;
       if (prefs.mode === 'replace') { prefs.deleteOriginal = false; $('#optDeleteOriginal').checked = false; }
