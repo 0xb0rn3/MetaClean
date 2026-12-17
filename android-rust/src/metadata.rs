@@ -501,7 +501,7 @@ fn classify_social_platforms(key: &str, value: &str) -> Vec<&'static str> {
     }
 
     for (platform, package_ids) in SOCIAL_PACKAGE_IDS {
-        if package_ids.iter().any(|package_id| value_lower.contains(package_id)) {
+        if package_ids.iter().any(|package_id| value_lower.contains(*package_id)) {
             matches.push(*platform);
         }
     }
@@ -535,10 +535,13 @@ fn classify_social_platforms(key: &str, value: &str) -> Vec<&'static str> {
             ("mastodon", "Mastodon"),
         ];
         for (name, platform) in candidates {
+            let spaced = format!("{name} ");
+            let slashed = format!("{name}/");
+            let underscored = format!("{name}_");
             if value_lower == *name
-                || value_lower.starts_with(&format!("{name} "))
-                || value_lower.starts_with(&format!("{name}/"))
-                || value_lower.starts_with(&format!("{name}_"))
+                || value_lower.starts_with(spaced.as_str())
+                || value_lower.starts_with(slashed.as_str())
+                || value_lower.starts_with(underscored.as_str())
             {
                 matches.push(*platform);
             }
