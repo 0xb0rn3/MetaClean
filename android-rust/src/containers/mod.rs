@@ -40,7 +40,7 @@ pub fn clean_metadata(input: &[u8], remove_content_credentials: bool) -> Result<
         let (output, removed) = webp::strip(input, remove_content_credentials)?;
         return finish(output, ContainerKind::WebP, removed);
     }
-    if mp4::is_iso_bmff(input) {
+    if mp4::is_supported_video(input) {
         let (output, removed) = mp4::strip(input, remove_content_credentials)?;
         return finish(output, ContainerKind::IsoBmff, removed);
     }
