@@ -1,0 +1,474 @@
+//! User-controlled metadata identity profiles.
+//!
+//! These profiles edit descriptive EXIF identity fields in supported still
+//! image containers. They do not claim to prove the actual capture device.
+//! "Replace" and "Pseudonymize" produce explicitly user-supplied metadata.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::containers::{self, ContainerError};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentityField {
+    Make,
+    Model,
+    Software,
+    Creator,
+    Copyright,
+    Description,
+    CaptureTime,
+}
+
+impl IdentityField {
+    pub fn exif_tag(self) -> u16 {
+        match self {
+            Self::Description => 0x010E,
+            Self::Make => 0x010F,
+            Self::Model => 0x0110,
+            Self::Software => 0x0131,
+            Self::CaptureTime => 0x0132,
+            Self::Creator => 0x013B,
+            Self::Copyright => 0x8298,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Make => "Make",
+            Self::Model => "Model",
+            Self::Software => "Software",
+            Self::Creator => "Artist",
+            Self::Copyright => "Copyright",
+            Self::Description => "ImageDescription",
+            Self::CaptureTime => "DateTime",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", content = "value", rename_all = "snake_case")]
+pub enum FieldPolicy {
+    /// Reinsert the value read from the source file, if the parser can read it.
+    Preserve,
+    /// Do not include this field in the export.
+    Remove,
+    /// Write a value entered by the user.
+    Replace(String),
+    /// Generate a stable, per-file pseudonym using the saved profile salt.
+    Pseudonymize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IdentityProfile {
+    pub name: String,
+    pub salt: String,
+    pub fields: BTreeMap<IdentityField, FieldPolicy>,
+}
+
+impl IdentityProfile {
+    pub fn privacy_clean() -> Self {
+        let fields = all_fields().into_iter()
+            .map(|field| (field, FieldPolicy::Remove))
+            .collect();
+        Self { name: "Remove camera identity".into(), salt: "metaclean-default".into(), fields }
+    }
+
+    pub fn generic_camera() -> Self {
+        let mut profile = Self::privacy_clean();
+        profile.name = "Generic camera identity".into();
+        profile.fields.insert(IdentityField::Make, FieldPolicy::Replace("Generic Camera".into()));
+        profile.fields.insert(IdentityField::Model, FieldPolicy::Replace("Digital Still Camera".into()));
+        profile.fields.insert(IdentityField::Software, FieldPolicy::Replace("MetaClean Privacy Export".into()));
+        profile
+    }
+
+    pub fn custom_camera(
+        make: impl Into<String>,
+        model: impl Into<String>,
+        software: impl Into<String>,
+        creator: impl Into<String>,
+        copyright: impl Into<String>,
+    ) -> Self {
+        let mut profile = Self::privacy_clean();
+        profile.name = "Custom camera identity".into();
+        for (field, value) in [
+            (IdentityField::Make, make.into()),
+            (IdentityField::Model, model.into()),
+            (IdentityField::Software, software.into()),
+            (IdentityField::Creator, creator.into()),
+            (IdentityField::Copyright, copyright.into()),
+        ] {
+            profile.fields.insert(field, if value.trim().is_empty() {
+                FieldPolicy::Remove
+            } else {
+                FieldPolicy::Replace(value)
+            });
+        }
+        profile
+    }
+
+    pub fn pseudonymized(salt: impl Into<String>) -> Self {
+        let mut profile = Self::privacy_clean();
+        profile.name = "Pseudonymous device identity".into();
+        profile.salt = salt.into();
+        profile.fields.insert(IdentityField::Make, FieldPolicy::Pseudonymize);
+        profile.fields.insert(IdentityField::Model, FieldPolicy::Pseudonymize);
+        profile.fields.insert(IdentityField::Software, FieldPolicy::Replace("MetaClean Privacy Export".into()));
+        profile
+    }
+
+    pub fn set_policy(&mut self, field: IdentityField, policy: FieldPolicy) {
+        self.fields.insert(field, policy);
+    }
+}
+
+impl Default for IdentityProfile {
+    fn default() -> Self {
+        Self::privacy_clean()
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum IdentityError {
+    #[error(transparent)]
+    Container(#[from] ContainerError),
+    #[error("unsupported identity rewrite for this media container")]
+    UnsupportedContainer,
+    #[error("identity metadata is too large for the selected container")]
+    TooLarge,
+    #[error("invalid metadata container while applying identity profile")]
+    Invalid,
+}
+
+fn all_fields() -> [IdentityField; 7] {
+    [
+        IdentityField::Make,
+        IdentityField::Model,
+        IdentityField::Software,
+        IdentityField::Creator,
+        IdentityField::Copyright,
+        IdentityField::Description,
+        IdentityField::CaptureTime,
+    ]
+}
+
+fn ascii_value(value: &str) -> Vec<u8> {
+    let value = value.chars()
+        .filter(|character| !character.is_control())
+        .take(1024)
+        .map(|character| if character.is_ascii() { character } else { '?' })
+        .collect::<String>();
+    let mut bytes = value.into_bytes();
+    bytes.push(0);
+    bytes
+}
+
+fn pseudonym(field: IdentityField, salt: &str, source_sha256: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(salt.as_bytes());
+    digest.update([0]);
+    digest.update(source_sha256.as_bytes());
+    digest.update([0]);
+    digest.update(field.key().as_bytes());
+    let hash = digest.finalize();
+    let code = hash[..5].iter().map(|byte| format!("{byte:02X}")).collect::<String>();
+    match field {
+        IdentityField::Make => "Private Camera".into(),
+        IdentityField::Model => format!("MC-{code}"),
+        IdentityField::Software => "MetaClean Privacy Export".into(),
+        IdentityField::Creator => format!("Private-{code}"),
+        IdentityField::Copyright => "All rights reserved".into(),
+        IdentityField::Description => "Privacy-processed media".into(),
+        IdentityField::CaptureTime => String::new(),
+    }
+}
+
+fn select_values(
+    original: &crate::metadata::MetadataReport,
+    profile: &IdentityProfile,
+    source_sha256: &str,
+) -> BTreeMap<u16, Vec<u8>> {
+    let mut values = BTreeMap::new();
+    for field in all_fields() {
+        let Some(policy) = profile.fields.get(&field) else { continue };
+        let value = match policy {
+            FieldPolicy::Remove => None,
+            FieldPolicy::Replace(value) => Some(value.clone()),
+            FieldPolicy::Pseudonymize => Some(pseudonym(field, &profile.salt, source_sha256)),
+            FieldPolicy::Preserve => original.findings.iter()
+                .find(|finding| finding.key.eq_ignore_ascii_case(field.key()))
+                .map(|finding| finding.value.clone()),
+        };
+        if let Some(value) = value {
+            let value = value.trim();
+            if !value.is_empty() {
+                values.insert(field.exif_tag(), ascii_value(value));
+            }
+        }
+    }
+    values
+}
+
+/// Build a little-endian TIFF IFD containing only user-selected identity tags.
+fn encode_tiff(values: &BTreeMap<u16, Vec<u8>>) -> Result<Vec<u8>, IdentityError> {
+    if values.is_empty() {
+        return Ok(Vec::new());
+    }
+    let count = u16::try_from(values.len()).map_err(|_| IdentityError::TooLarge)?;
+    let ifd_len = 2usize
+        .checked_add(values.len().checked_mul(12).ok_or(IdentityError::TooLarge)?)
+        .and_then(|length| length.checked_add(4))
+        .ok_or(IdentityError::TooLarge)?;
+    let mut data_offset = 8usize.checked_add(ifd_len).ok_or(IdentityError::TooLarge)?;
+    let mut output = Vec::with_capacity(data_offset + values.values().map(Vec::len).sum::<usize>());
+    output.extend_from_slice(b"II");
+    output.extend_from_slice(&42u16.to_le_bytes());
+    output.extend_from_slice(&8u32.to_le_bytes());
+    output.extend_from_slice(&count.to_le_bytes());
+
+    let mut payloads = Vec::new();
+    for (tag, value) in values {
+        if value.len() > u32::MAX as usize {
+            return Err(IdentityError::TooLarge);
+        }
+        output.extend_from_slice(&tag.to_le_bytes());
+        output.extend_from_slice(&2u16.to_le_bytes()); // TIFF ASCII
+        output.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        if value.len() <= 4 {
+            let mut inline = [0u8; 4];
+            inline[..value.len()].copy_from_slice(value);
+            output.extend_from_slice(&inline);
+        } else {
+            let offset = u32::try_from(data_offset).map_err(|_| IdentityError::TooLarge)?;
+            output.extend_from_slice(&offset.to_le_bytes());
+            payloads.push(value.as_slice());
+            data_offset = data_offset.checked_add(value.len()).ok_or(IdentityError::TooLarge)?;
+        }
+    }
+    output.extend_from_slice(&0u32.to_le_bytes());
+    for payload in payloads {
+        output.extend_from_slice(payload);
+    }
+    Ok(output)
+}
+
+fn jpeg_insert(input: &[u8], exif: &[u8]) -> Result<Vec<u8>, IdentityError> {
+    if input.len() < 4 || &input[..2] != b"\xFF\xD8" {
+        return Err(IdentityError::Invalid);
+    }
+    let payload_len = 6usize.checked_add(exif.len()).ok_or(IdentityError::TooLarge)?;
+    let segment_len = payload_len.checked_add(2).ok_or(IdentityError::TooLarge)?;
+    let segment_len = u16::try_from(segment_len).map_err(|_| IdentityError::TooLarge)?;
+    let mut output = Vec::with_capacity(input.len() + payload_len + 4);
+    output.extend_from_slice(&input[..2]);
+    output.extend_from_slice(&[0xFF, 0xE1]);
+    output.extend_from_slice(&segment_len.to_be_bytes());
+    output.extend_from_slice(b"Exif\0\0");
+    output.extend_from_slice(exif);
+    output.extend_from_slice(&input[2..]);
+    Ok(output)
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in bytes {
+        crc ^= *byte as u32;
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+fn png_insert(input: &[u8], exif: &[u8]) -> Result<Vec<u8>, IdentityError> {
+    const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1A\n";
+    if input.len() < 20 || !input.starts_with(SIGNATURE) {
+        return Err(IdentityError::Invalid);
+    }
+    let length = u32::try_from(exif.len()).map_err(|_| IdentityError::TooLarge)?;
+    let mut body = Vec::with_capacity(4 + exif.len());
+    body.extend_from_slice(b"eXIf");
+    body.extend_from_slice(exif);
+
+    let mut chunk = Vec::with_capacity(12 + exif.len());
+    chunk.extend_from_slice(&length.to_be_bytes());
+    chunk.extend_from_slice(&body);
+    chunk.extend_from_slice(&crc32(&body).to_be_bytes());
+
+    let ihdr_len = u32::from_be_bytes(input[8..12].try_into().map_err(|_| IdentityError::Invalid)?) as usize;
+    if &input[12..16] != b"IHDR" || ihdr_len != 13 || input.len() < 33 {
+        return Err(IdentityError::Invalid);
+    }
+    let insert_at = 8 + 12 + ihdr_len;
+    let mut output = Vec::with_capacity(input.len() + chunk.len());
+    output.extend_from_slice(&input[..insert_at]);
+    output.extend_from_slice(&chunk);
+    output.extend_from_slice(&input[insert_at..]);
+    Ok(output)
+}
+
+fn read_webp_chunks(input: &[u8]) -> Result<Vec<([u8; 4], Vec<u8>)>, IdentityError> {
+    if input.len() < 12 || &input[..4] != b"RIFF" || &input[8..12] != b"WEBP" {
+        return Err(IdentityError::Invalid);
+    }
+    let declared = u32::from_le_bytes(input[4..8].try_into().map_err(|_| IdentityError::Invalid)?) as usize;
+    if declared.checked_add(8) != Some(input.len()) {
+        return Err(IdentityError::Invalid);
+    }
+    let mut chunks = Vec::new();
+    let mut position = 12usize;
+    while position < input.len() {
+        if input.len() - position < 8 { return Err(IdentityError::Invalid); }
+        let kind: [u8; 4] = input[position..position + 4].try_into().map_err(|_| IdentityError::Invalid)?;
+        let size = u32::from_le_bytes(input[position + 4..position + 8].try_into().map_err(|_| IdentityError::Invalid)?) as usize;
+        let start = position + 8;
+        let end = start.checked_add(size).ok_or(IdentityError::TooLarge)?;
+        let padded = end.checked_add(size & 1).ok_or(IdentityError::TooLarge)?;
+        if padded > input.len() { return Err(IdentityError::Invalid); }
+        chunks.push((kind, input[start..end].to_vec()));
+        position = padded;
+    }
+    Ok(chunks)
+}
+
+fn write_webp_chunk(output: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) -> Result<(), IdentityError> {
+    let size = u32::try_from(data.len()).map_err(|_| IdentityError::TooLarge)?;
+    output.extend_from_slice(kind);
+    output.extend_from_slice(&size.to_le_bytes());
+    output.extend_from_slice(data);
+    if data.len() & 1 != 0 { output.push(0); }
+    Ok(())
+}
+
+fn webp_dimensions(chunks: &[([u8; 4], Vec<u8>)]) -> Result<(u32, u32), IdentityError> {
+    for (kind, data) in chunks {
+        if kind == b"VP8X" && data.len() >= 10 {
+            let width = 1 + u32::from_le_bytes([data[4], data[5], data[6], 0]);
+            let height = 1 + u32::from_le_bytes([data[7], data[8], data[9], 0]);
+            return Ok((width, height));
+        }
+        if kind == b"VP8 " && data.len() >= 10 && data[3..6] == [0x9D, 0x01, 0x2A] {
+            let width = u16::from_le_bytes([data[6], data[7]]) & 0x3FFF;
+            let height = u16::from_le_bytes([data[8], data[9]]) & 0x3FFF;
+            return Ok((width as u32, height as u32));
+        }
+        if kind == b"VP8L" && data.len() >= 5 && data[0] == 0x2F {
+            let width = 1 + (data[1] as u32 | ((data[2] as u32 & 0x3F) << 8));
+            let height = 1 + ((data[2] as u32 >> 6) | ((data[3] as u32) << 2) | ((data[4] as u32 & 0x0F) << 10));
+            return Ok((width, height));
+        }
+    }
+    Err(IdentityError::UnsupportedContainer)
+}
+
+fn webp_insert(input: &[u8], exif: &[u8]) -> Result<Vec<u8>, IdentityError> {
+    let mut chunks = read_webp_chunks(input)?;
+    if chunks.iter().any(|(kind, _)| kind == b"EXIF") {
+        chunks.retain(|(kind, _)| kind != b"EXIF");
+    }
+    let (width, height) = webp_dimensions(&chunks)?;
+    if width == 0 || height == 0 || width > 16_777_216 || height > 16_777_216 {
+        return Err(IdentityError::Invalid);
+    }
+
+    let mut flags = 0x08u8; // EXIF metadata is present.
+    if let Some((_, vp8x)) = chunks.iter_mut().find(|(kind, _)| kind == b"VP8X") {
+        if vp8x.len() < 10 { return Err(IdentityError::Invalid); }
+        vp8x[0] |= flags;
+    } else {
+        if chunks.iter().any(|(kind, _)| kind == b"ANIM") { flags |= 0x02; }
+        let mut vp8x = vec![0u8; 10];
+        vp8x[0] = flags;
+        let width_m1 = width - 1;
+        let height_m1 = height - 1;
+        vp8x[4] = width_m1 as u8;
+        vp8x[5] = (width_m1 >> 8) as u8;
+        vp8x[6] = (width_m1 >> 16) as u8;
+        vp8x[7] = height_m1 as u8;
+        vp8x[8] = (height_m1 >> 8) as u8;
+        vp8x[9] = (height_m1 >> 16) as u8;
+        chunks.insert(0, (*b"VP8X", vp8x));
+    }
+    chunks.retain(|(kind, _)| kind != b"EXIF");
+    chunks.push((*b"EXIF", [b"Exif\0\0".as_slice(), exif].concat()));
+
+    let mut output = b"RIFF\0\0\0\0WEBP".to_vec();
+    for (kind, data) in &chunks {
+        write_webp_chunk(&mut output, kind, data)?;
+    }
+    let riff_length = u32::try_from(output.len().checked_sub(8).ok_or(IdentityError::Invalid)?)
+        .map_err(|_| IdentityError::TooLarge)?;
+    output[4..8].copy_from_slice(&riff_length.to_le_bytes());
+    Ok(output)
+}
+
+/// Apply a profile to a supported still image. Recognized old identity and
+/// descriptive metadata is removed first; selected fields are reinserted.
+/// Non-identity sensitive fields (including GPS, comments and XMP) are removed
+/// by the format-specific cleaner. Content Credentials are preserved unless
+/// a separate explicit opt-in is passed.
+pub fn rewrite_image(
+    input: &[u8],
+    profile: &IdentityProfile,
+    remove_content_credentials: bool,
+    source_sha256: &str,
+) -> Result<Vec<u8>, IdentityError> {
+    let original = crate::metadata::inspect(input)
+        .map_err(|_| IdentityError::Invalid)?;
+    let values = select_values(&original, profile, source_sha256);
+    let cleaned = match containers::clean_metadata(input, remove_content_credentials) {
+        Ok((bytes, _)) => bytes,
+        Err(ContainerError::NothingToClean) => input.to_vec(),
+        Err(error) => return Err(IdentityError::Container(error)),
+    };
+    if values.is_empty() {
+        return Ok(cleaned);
+    }
+
+    let tiff = encode_tiff(&values)?;
+    if input.starts_with(&[0xFF, 0xD8]) {
+        jpeg_insert(&cleaned, &tiff)
+    } else if input.starts_with(b"\x89PNG\r\n\x1A\n") {
+        png_insert(&cleaned, &tiff)
+    } else if input.starts_with(b"RIFF") && input.get(8..12) == Some(&b"WEBP"[..]) {
+        webp_insert(&cleaned, &tiff)
+    } else {
+        Err(IdentityError::UnsupportedContainer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profiles_offer_replace_remove_and_stable_pseudonyms() {
+        let profile = IdentityProfile::custom_camera(
+            "Example Camera Co.",
+            "Studio 9000",
+            "MetaClean Privacy Export",
+            "",
+            "",
+        );
+        assert!(matches!(profile.fields.get(&IdentityField::Make), Some(FieldPolicy::Replace(value)) if value == "Example Camera Co."));
+        let alias = pseudonym(IdentityField::Model, "same-salt", "ab12");
+        assert_eq!(alias, pseudonym(IdentityField::Model, "same-salt", "ab12"));
+        assert_ne!(alias, pseudonym(IdentityField::Model, "different-salt", "ab12"));
+    }
+
+    #[test]
+    fn encodes_exif_identity_tags_with_valid_offsets() {
+        let mut values = BTreeMap::new();
+        values.insert(IdentityField::Make.exif_tag(), ascii_value("Example Camera"));
+        values.insert(IdentityField::Model.exif_tag(), ascii_value("Studio 9000"));
+        let bytes = encode_tiff(&values).unwrap();
+        assert_eq!(&bytes[..2], b"II");
+        assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 2);
+        assert!(bytes.windows(14).any(|window| window == b"Example Camera"));
+        assert!(bytes.windows(11).any(|window| window == b"Studio 9000"));
+    }
+}
