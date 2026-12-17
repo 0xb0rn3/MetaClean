@@ -1,0 +1,101 @@
+name: MetaClean pull request validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "metaclean/**"
+      - "install.sh"
+      - "install-linux.sh"
+      - "install.ps1"
+      - "update.ps1"
+      - "README.md"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: metaclean-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Install Python test dependencies
+        run: python -m pip install -r metaclean/requirements.txt
+
+      - name: Validate application, native engine and installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile metaclean/app.py
+          if [ -n "$(gofmt -l metaclean/native/fastscan.go metaclean/native/fastscan_test.go)" ]; then
+            echo "Go files must be gofmt-formatted:"
+            gofmt -l metaclean/native/fastscan.go metaclean/native/fastscan_test.go
+            exit 1
+          fi
+          (cd metaclean/native && GO111MODULE=off go test -race -count=1)
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/metaclean-fast metaclean/native/fastscan.go
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/metaclean-fast.exe metaclean/native/fastscan.go
+          bash -n metaclean/setup.sh
+          bash -n metaclean/run.sh
+          bash -n metaclean/update.sh
+          bash -n install.sh
+          bash -n install-linux.sh
+          python - <<'PY'
+          from pathlib import Path
+          import ast
+
+          app_source = Path("metaclean/app.py").read_text()
+          ast.parse(app_source)
+          assert 'MONITOR_CONFIG = os.path.join(DATA_DIR, "monitor.json")' in app_source
+          assert 'MONITOR_LOCK = threading.RLock()' in app_source
+          native = app_source[app_source.index("def native_file_hash"):app_source.index("def run_duplicate_scan_job")]
+          assert "hashlib" not in native
+          assert "cross_origin_upload" in app_source
+          assert "Sec-Fetch-Site" in app_source
+
+          termux = Path("metaclean/setup.sh").read_text()
+          termux_updater = Path("metaclean/update.sh").read_text()
+          assert "codeload.github.com/0xb0rn3/MetaClean" in termux_updater
+          assert "raw.githubusercontent.com" not in termux_updater
+          assert "metaclean-update" in termux
+          assert 'cp "$INSTALL_DIR/update.sh" "$PREFIX/bin/metaclean-update"' in termux
+          assert "for package in python python-pip ffmpeg exiftool golang qpdf termux-tools;" in termux
+          assert 'python -m pip install --no-cache-dir -r requirements.txt' in termux
+          assert "CGO_ENABLED=0 go build" in termux
+
+          linux = Path("install-linux.sh").read_text()
+          assert "CGO_ENABLED=0 go build" in linux
+          assert "ffprobe" in linux and "curl tar" in linux
+          assert "codeload.github.com/0xb0rn3/MetaClean" in linux
+
+          windows = Path("install.ps1").read_text()
+          assert "GoLang.Go" in windows and "ffprobe" in windows
+          assert "import flask, werkzeug, waitress" in windows
+          assert '$env:CGO_ENABLED = "0"' in windows and "go build" in windows
+          PY
+          if command -v pwsh >/dev/null 2>&1; then
+            pwsh -NoLogo -NoProfile -Command '$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "install.ps1"), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }'
+          fi
+
+      - name: Run Python regression suite with required Go engine
+        working-directory: metaclean
+        env:
+          MCLEAN_NATIVE_BIN: /tmp/metaclean-fast
+        run: python -m unittest discover -s tests -v
