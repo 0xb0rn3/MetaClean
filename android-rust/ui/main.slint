@@ -1,12 +1,13 @@
 export component HoldToConfirm inherits Rectangle {
     in property<string> label: "Delete selected media";
+    in property<bool> enabled: false;
     in property<int> hold-duration-ms: 900;
     in-out property<int> hold-progress-ms: 0;
     in-out property<bool> hold-complete: false;
     callback confirmed();
 
     height: 60px;
-    background: #171114;
+    background: root.enabled ? #171114 : #151719;
     border-color: touch.pressed ? #B15A61 : #5A3539;
     border-width: 1px;
     border-radius: 10px;
@@ -18,7 +19,7 @@ export component HoldToConfirm inherits Rectangle {
         height: parent.height;
         width: parent.width * (root.hold-progress-ms * 1.0 / root.hold-duration-ms);
         background: #67353B;
-        opacity: 0.78;
+        opacity: root.enabled ? 0.78 : 0;
     }
 
     VerticalLayout {
@@ -26,20 +27,21 @@ export component HoldToConfirm inherits Rectangle {
         spacing: 3px;
         Text {
             text: root.hold-complete ? "Hold confirmed" : root.label;
-            color: #F1F4F5;
+            color: root.enabled ? #F1F4F5 : #8B9690;
             font-size: 14px;
             font-weight: 650;
             horizontal-alignment: center;
         }
         Text {
             text: root.hold-complete ? "Awaiting the selected media action" : "Press and hold for 0.9 seconds · release to cancel";
-            color: #D0B9BC;
+            color: root.enabled ? #D0B9BC : #7C8B83;
             font-size: 11px;
             horizontal-alignment: center;
         }
     }
 
     touch := TouchArea {
+        enabled: root.enabled;
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) {
                 root.hold-progress-ms = 0;
@@ -77,6 +79,11 @@ export component MainWindow inherits Window {
     in-out property<string> photo-count: "—";
     in-out property<string> video-count: "—";
     in-out property<string> clean-count: "0";
+    in-out property<string> gallery-summary: "Grant photo and video access to scan this device.";
+    in-out property<[MediaRow]> media-items: [];
+    in-out property<string> selected-media-id: "";
+    in-out property<string> selected-media-name: "";
+    in-out property<bool> can-delete-selected: false;
 
     callback action(string);
 
@@ -243,34 +250,93 @@ export component MainWindow inherits Window {
             }
         }
 
-        Rectangle {
-            background: #050608;
+        ScrollView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: as-needed;
             VerticalLayout {
-                padding: 20px;
-                spacing: 12px;
+                padding: 18px;
+                spacing: 10px;
+                Text { text: "MEDIA ON THIS DEVICE"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
+                Text { text: root.gallery-summary; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
+                if root.media-items.length == 0 : Rectangle {
+                    height: 108px;
+                    background: #0C0F12;
+                    border-color: #303940;
+                    border-width: 1px;
+                    border-radius: 10px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 5px;
+                        Text { text: "No indexed media yet"; color: #F1F4F5; font-size: 15px; font-weight: 650; }
+                        Text { text: "Grant access, then scan. Android may limit the gallery to items you select."; color: #87939A; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+                for item in root.media-items : Rectangle {
+                    height: 62px;
+                    background: root.selected-media-id == item.media_id ? #202830 : #0C0F12;
+                    border-color: root.selected-media-id == item.media_id ? #65747D : #303940;
+                    border-width: 1px;
+                    border-radius: 9px;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        Rectangle {
+                            width: 30px;
+                            height: 34px;
+                            border-radius: 6px;
+                            background: #171F20;
+                            Text {
+                                text: item.media_kind == "Video" ? "VID" : "IMG";
+                                color: #A8D8BB;
+                                font-size: 9px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        VerticalLayout {
+                            vertical-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: item.display_name; color: #ECF2EF; font-size: 12px; overflow: elide; }
+                            Text { text: item.detail; color: #87939A; font-size: 10px; overflow: elide; }
+                        }
+                        Text { text: item.state; color: #A8D8BB; font-size: 9px; }
+                    }
+                    TouchArea {
+                        clicked => {
+                            root.selected-media-id = item.media_id;
+                            root.selected-media-name = item.display_name;
+                            root.action("select-media");
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: #293530; }
                 Text { text: "SAFE BY DEFAULT"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
                 Text {
-                    text: "Nothing changes\nwithout verification.";
+                    text: "Nothing changes without verification.";
                     color: #F1F4F5;
-                    font-size: 23px;
+                    font-size: 20px;
                     font-weight: 700;
                 }
                 Text {
-                    text: "MetaClean stages a clean copy, checks the media structure and verifies the result before replacement is offered.";
+                    text: "Cleaning will stage a separate output and verify the container before replacement is offered. Selection alone never enables deletion.";
                     color: #B3BDC3;
-                    font-size: 14px;
+                    font-size: 12px;
                     wrap: word-wrap;
                 }
                 Rectangle {
-                    height: 52px;
+                    height: 50px;
                     background: #D6E0E4;
-                    border-radius: 10px;
+                    border-radius: 9px;
                     TouchArea {
                         clicked => { root.action("grant-media-access"); }
                         Text {
                             text: "Grant gallery access";
                             color: #11171B;
-                            font-size: 14px;
+                            font-size: 13px;
                             font-weight: 700;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -278,8 +344,8 @@ export component MainWindow inherits Window {
                     }
                 }
                 Rectangle {
-                    height: 52px;
-                    border-radius: 10px;
+                    height: 50px;
+                    border-radius: 9px;
                     border-color: #303940;
                     border-width: 1px;
                     background: #0C0F12;
@@ -288,28 +354,28 @@ export component MainWindow inherits Window {
                         Text {
                             text: "Scan for new media";
                             color: #F1F4F5;
-                            font-size: 14px;
+                            font-size: 13px;
                             font-weight: 600;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
                     }
                 }
-
-                Text {
-                    text: "DESTRUCTIVE ACTIONS";
-                    color: #87939A;
-                    font-size: 10px;
-                    letter-spacing: 1px;
+                if root.selected-media-id != "" : Text {
+                    text: "Selected: " + root.selected-media-name + " · awaiting inspection";
+                    color: #E9C17C;
+                    font-size: 11px;
+                    wrap: word-wrap;
                 }
+                Text { text: "DESTRUCTIVE ACTIONS"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
                 HoldToConfirm {
-                    label: "Delete selected media";
+                    label: root.can-delete-selected ? "Delete selected original" : "Verify a clean result first";
+                    enabled: root.can-delete-selected;
                     confirmed => { root.action("delete-confirmed"); }
                 }
             }
         }
 
-        Rectangle { background: #050608; vertical-stretch: 1; }
 
         Rectangle {
             height: 78px;
