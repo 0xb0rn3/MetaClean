@@ -178,8 +178,10 @@ fn values_put_int(
 /// Insert a new, private pending MediaStore image item and transfer its writable
 /// descriptor to Rust. Android 10+ owns publication via IS_PENDING; the original
 /// gallery item is never opened for writing.
-fn insert_pending_image(
+fn insert_pending_media(
     app: &AndroidApp,
+    collection_uri: &str,
+    relative_path: &str,
     display_name: &str,
     mime_type: &str,
 ) -> Result<(String, i32), String> {
@@ -194,7 +196,7 @@ fn insert_pending_image(
             jni::jni_str!("getContentResolver"), jni::jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
-        let collection_string = env.new_string("content://media/external/images/media")?;
+        let collection_string = env.new_string(collection_uri)?;
         let collection = env.call_static_method(
             jni::jni_str!("android/net/Uri"), jni::jni_str!("parse"), jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
             &[JValue::Object(&collection_string)],
@@ -202,7 +204,7 @@ fn insert_pending_image(
         let values = env.new_object(jni::jni_str!("android/content/ContentValues"), jni::jni_sig!("()V"), &[])?;
         values_put_string(env, &values, "display_name", display_name)?;
         values_put_string(env, &values, "mime_type", mime_type)?;
-        values_put_string(env, &values, "relative_path", "Pictures/MetaClean")?;
+        values_put_string(env, &values, "relative_path", relative_path)?;
         values_put_int(env, &values, "is_pending", 1)?;
         let uri = env.call_method(
             &resolver,
@@ -247,6 +249,14 @@ fn insert_pending_image(
         }
         Ok((uri_text, raw_fd))
     }).map_err(|error| error.to_string())
+}
+
+fn insert_pending_image(app: &AndroidApp, display_name: &str, mime_type: &str) -> Result<(String, i32), String> {
+    insert_pending_media(app, "content://media/external/images/media", "Pictures/MetaClean", display_name, mime_type)
+}
+
+fn insert_pending_video(app: &AndroidApp, display_name: &str, mime_type: &str) -> Result<(String, i32), String> {
+    insert_pending_media(app, "content://media/external/video/media", "Movies/MetaClean", display_name, mime_type)
 }
 
 fn set_image_pending(app: &AndroidApp, uri_text: &str, pending: bool) -> Result<(), String> {
@@ -390,6 +400,105 @@ pub fn export_identity_copy(
         return Err(format!("Could not publish the verified gallery copy: {error}. The original was not changed."));
     }
     Ok(destination_uri)
+}
+
+/// Create a verified, non-destructive cleaned copy for a scanned MediaStore
+/// image/video. The original URI is opened read-only and is never updated or deleted.
+pub fn export_clean_copy(
+    app: &AndroidApp,
+    content_uri: &str,
+    original_name: &str,
+    remove_content_credentials: bool,
+) -> Result<(String, usize, u64), String> {
+    let is_image = content_uri.starts_with("content://media/external/images/media/");
+    let is_video = content_uri.starts_with("content://media/external/video/media/");
+    if !is_image && !is_video {
+        return Err("Only scanned gallery images and videos can be exported by this cleaner.".into());
+    }
+    let extension = Path::new(original_name).extension().and_then(|value| value.to_str())
+        .unwrap_or("").to_ascii_lowercase();
+    let (mime_type, relative_path) = match (is_image, extension.as_str()) {
+        (true, "jpg" | "jpeg") => ("image/jpeg", "Pictures/MetaClean"),
+        (true, "png") => ("image/png", "Pictures/MetaClean"),
+        (true, "webp") => ("image/webp", "Pictures/MetaClean"),
+        (false, "mp4" | "m4v") => ("video/mp4", "Movies/MetaClean"),
+        (false, "mov") => ("video/quicktime", "Movies/MetaClean"),
+        _ => return Err("This container is indexed but does not yet have a verified Rust writer. The source was not changed.".into()),
+    };
+
+    let source = open_media_file(app, content_uri)?;
+    let source_size = source.metadata().map_err(|error| error.to_string())?.len();
+    let limit = crate::processing::max_rewrite_bytes();
+    if source_size == 0 || source_size > limit || source_size > isize::MAX as u64 {
+        return Err(format!("Media is empty or exceeds the per-file rewrite limit ({} bytes).", limit));
+    }
+    let before = crate::hash::sha256_reader(source.try_clone().map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    // SAFETY: read-only mapping; source remains open for the lifetime of this mapping.
+    let mapped = unsafe { MmapOptions::new().map(&source).map_err(|error| error.to_string())? };
+    let options = crate::clean::CleanOptions {
+        remove_content_credentials,
+        mode: crate::clean::ReplaceMode::SeparateCopy,
+        delete_original_after_copy: false,
+    };
+    let (output, removed) = match crate::clean::stage_bytes(&mapped, &options) {
+        Ok((bytes, result)) => (bytes, result.removed_segments),
+        Err(crate::clean::CleanError::Container(crate::containers::ContainerError::NothingToClean)) => (mapped.to_vec(), 0),
+        Err(error) => return Err(format!("No safe cleaned copy was produced: {error}")),
+    };
+    drop(mapped);
+    let after = crate::hash::sha256_reader(source.try_clone().map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    if before.sha256 != after.sha256 || before.bytes_read != after.bytes_read {
+        return Err("The source changed during inspection. No output was published.".into());
+    }
+    match crate::containers::clean_metadata(&output, remove_content_credentials) {
+        Err(crate::containers::ContainerError::NothingToClean) => {}
+        Ok(_) => return Err("Residual removable metadata remains after the clean pass. No output was published.".into()),
+        Err(crate::containers::ContainerError::Unsupported) => return Err("The staged output is no longer a recognized safe container.".into()),
+        Err(error) => return Err(format!("The staged output did not pass the container verifier: {error}")),
+    }
+    let expected = crate::hash::sha256_reader(std::io::Cursor::new(&output))
+        .map_err(|error| error.to_string())?;
+    let base = exported_name(original_name);
+    let destination_name = format!("cleaned-{}", base);
+    let (destination_uri, raw_fd) = if is_image {
+        insert_pending_media(app, "content://media/external/images/media", relative_path, &destination_name, mime_type)?
+    } else {
+        insert_pending_video(app, &destination_name, mime_type)?
+    };
+    let write_result = (|| -> Result<(), String> {
+        // SAFETY: MediaStore transferred ownership of this pending item's writable descriptor.
+        let mut destination = unsafe { File::from_raw_fd(raw_fd) };
+        destination.write_all(&output).map_err(|error| error.to_string())?;
+        destination.sync_all().map_err(|error| error.to_string())?;
+        Ok(())
+    })();
+    if let Err(error) = write_result {
+        delete_media_item(app, &destination_uri);
+        return Err(format!("Could not write the verified copy: {error}. The original was not changed."));
+    }
+
+    let verification = (|| -> Result<(), String> {
+        let read_back = open_media_file(app, &destination_uri)?;
+        let digest = crate::hash::sha256_reader(read_back.try_clone().map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
+        if digest.sha256 != expected.sha256 || digest.bytes_read != expected.bytes_read {
+            return Err("The gallery copy did not match its staged SHA-256 digest.".into());
+        }
+        crate::metadata::inspect_file(&read_back)
+            .map_err(|error| format!("Could not re-inspect the saved copy: {error}"))?;
+        Ok(())
+    })();
+    if let Err(error) = verification {
+        delete_media_item(app, &destination_uri);
+        return Err(format!("The output failed verification: {error}. The original was not changed."));
+    }
+    if let Err(error) = set_image_pending(app, &destination_uri, false) {
+        delete_media_item(app, &destination_uri);
+        return Err(format!("Could not publish the verified gallery copy: {error}. The original was not changed."));
+    }
+    Ok((destination_uri, removed, output.len() as u64))
 }
 
 /// Query scoped MediaStore image/video collections. The scanner never crawls the
