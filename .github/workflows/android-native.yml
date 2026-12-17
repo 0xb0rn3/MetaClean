@@ -46,6 +46,10 @@ jobs:
     needs: host-tests
     steps:
       - uses: actions/checkout@v4
+      - name: Install host font metadata headers for Slint compilation
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libfontconfig1-dev
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
