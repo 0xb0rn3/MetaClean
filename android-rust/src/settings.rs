@@ -99,10 +99,10 @@ impl AppSettings {
         self.schema_version = SCHEMA_VERSION;
         self.monitor_interval_seconds = self.monitor_interval_seconds.clamp(2, 3600);
         self.visual_duplicate_threshold = self.visual_duplicate_threshold.clamp(1, 16);
-        if let Some(root) = self.library_root.as_mut() {
-            if root.trim().is_empty() { self.library_root = None; }
-            else { *root = root.trim().to_string(); }
-        }
+        self.library_root = self.library_root.take().and_then(|root| {
+            let cleaned = root.trim();
+            if cleaned.is_empty() { None } else { Some(cleaned.to_string()) }
+        });
     }
 }
 
