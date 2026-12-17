@@ -58,11 +58,13 @@ pub fn is_noise_path(path: &Path) -> bool {
     const NOISE_SUFFIXES: &[&str] = &[
         ".tmp",".temp",".part",".partial",".crdownload",".download",".lock",".swp",".log",".bak",
     ];
-    for component in path.components() {
-        let part = component.as_os_str().to_string_lossy().to_ascii_lowercase();
-        if NOISE_DIRS.contains(&part.as_str()) || part == "android/data" || part == "android/obb" {
-            return true;
-        }
+    let parts: Vec<String> = path.components()
+        .map(|component| component.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    if parts.iter().any(|part| NOISE_DIRS.contains(&part.as_str()))
+        || parts.windows(2).any(|pair| pair[0] == "android" && (pair[1] == "data" || pair[1] == "obb"))
+    {
+        return true;
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     NOISE_FILES.contains(&name.as_str()) || NOISE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
