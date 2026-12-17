@@ -85,6 +85,10 @@ jobs:
           assert "ffprobe" in linux and "curl tar" in linux
           assert "codeload.github.com/0xb0rn3/MetaClean" in linux
 
+          windows_updater = Path("update.ps1").read_text()
+          assert "MetaClean/archive/refs/heads/main.zip" in windows_updater
+          assert "raw.githubusercontent.com" not in windows_updater
+
           windows = Path("install.ps1").read_text()
           assert "GoLang.Go" in windows and "ffprobe" in windows
           assert "import flask, werkzeug, waitress" in windows
