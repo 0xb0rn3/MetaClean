@@ -375,6 +375,12 @@ fn inspect_tiff(data: &[u8], report: &mut MetadataReport) {
             0x0132 => report.text("EXIF capture time", "DateTime", &text),
             0x013B => report.text("EXIF creator", "Artist", &text),
             0x8298 => report.text("EXIF copyright", "Copyright", &text),
+            0xA420 => report.text("EXIF image identifier", "ImageUniqueID", &text),
+            0xA430 => report.text("EXIF owner", "OwnerName", &text),
+            0xA431 => report.text("EXIF camera identity", "BodySerialNumber", &text),
+            0xA433 => report.text("EXIF lens identity", "LensMake", &text),
+            0xA434 => report.text("EXIF lens identity", "LensModel", &text),
+            0xA435 => report.text("EXIF lens identity", "LensSerialNumber", &text),
             _ => {}
         }
     }
