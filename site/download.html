@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light"><meta name="theme-color" content="#050708">
+  <meta name="description" content="MetaClean Android APK release status and verified downloads.">
+  <link rel="canonical" href="https://metaclean.pages.dev/download.html"><link rel="stylesheet" href="site.css"><script src="site.js" defer></script>
+  <title>MetaClean · Android download status</title>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M</span><span class="brand-name">MetaClean</span></a>
+    <nav class="main-nav" aria-label="Main navigation"><a href="./#detection">Detection</a><a href="./#workflow">Workflow</a><a href="download.html" aria-current="page">Android</a><a href="https://github.com/0xb0rn3/MetaClean" rel="noreferrer">Source ↗</a></nav>
+    <div class="header-tools"><span class="build-state"><span class="state-dot" aria-hidden="true"></span> Native rebuild</span><button class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false" data-theme-toggle><span aria-hidden="true">◐</span></button></div>
+  </header>
+  <main id="main" class="page-shell">
+    <p class="eyebrow"><span>ANDROID</span><span class="eyebrow-rule"></span><span>RELEASE CHANNEL</span></p>
+    <h1>Download status</h1>
+    <p class="page-intro">MetaClean is being rebuilt as a standalone Rust-native Android application. A public APK will be listed here after a release build is signed and independently checked for its package identity and SHA-256 checksum.</p>
+    <div class="page-meta"><span>Package: com.oxborn3.metaclean</span><span>Native UI: Rust / Slint</span><span>Install target: Android 8+</span></div>
+    <section class="page-panel" aria-labelledby="release-state">
+      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> No public APK yet</span>
+      <h2 id="release-state">The first standalone build is in development.</h2>
+      <p>There is no verified public APK or release checksum to download at this stage. Avoid installing unofficial builds that claim to be the current MetaClean release.</p>
+    </section>
+    <h2>What must pass before release</h2>
+    <ul>
+      <li>Rust core tests and Android ABI cross-compilation.</li>
+      <li>MediaStore permission and partial-library access checks.</li>
+      <li>Format-specific metadata removal followed by output reinspection.</li>
+      <li>Safe replacement, recovery and original-name preservation tests.</li>
+      <li>LAN pairing, upload limits, temporary-workspace cleanup and remote-original safety.</li>
+      <li>Signed APK verification and a published SHA-256 manifest.</li>
+    </ul>
+    <h2>Follow the source</h2>
+    <p>Development is public in the <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean">MetaClean repository</a>. The release page will be updated when a verified build is available.</p>
+  </main>
+  <footer class="site-footer"><div class="shell footer-top"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M</span><span class="brand-name">MetaClean</span></a><p>Media metadata, made visible.</p><nav aria-label="Footer navigation"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="./">Home</a><a href="https://github.com/0xb0rn3/MetaClean">GitHub ↗</a></nav></div><div class="shell footer-bottom"><span>© 2026 MetaClean project</span><span>No APK is published yet.</span></div></footer>
+</body>
+</html>
