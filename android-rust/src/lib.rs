@@ -57,17 +57,30 @@ fn android_main(app: slint::android::AndroidApp) {
         }
     };
 
+    let settings_path = bridge_app.internal_data_path()
+        .map(|path| path.join("MetaClean").join("settings.json"));
+    let settings: Arc<Mutex<settings::AppSettings>> = Arc::new(Mutex::new(
+        settings_path.as_ref()
+            .map(|path| settings::AppSettings::load_or_default(path))
+            .unwrap_or_default()
+    ));
     let items: Arc<Mutex<Vec<MediaItem>>> = Arc::new(Mutex::new(Vec::new()));
     let saved_profile: Arc<Mutex<Option<identity::IdentityProfile>>> = Arc::new(Mutex::new(None));
     #[cfg(feature = "lan")]
     let lan_host: Arc<Mutex<Option<lan::HostHandle>>> = Arc::new(Mutex::new(None));
     refresh_android_profile_names(&window);
     window.set_source_action_label("Grant gallery access".into());
+    if let Ok(saved_settings) = settings.lock() {
+        window.set_remove_content_credentials(saved_settings.remove_content_credentials);
+        window.set_notifications_enabled(saved_settings.notifications_enabled);
+    }
     window.set_lan_summary("Private LAN hosting is not enabled in this Android build yet. Use the desktop host for local-network processing.".into());
     let weak_window = window.as_weak();
     window.on_action({
         let items = Arc::clone(&items);
         let saved_profile = Arc::clone(&saved_profile);
+        let settings = Arc::clone(&settings);
+        let settings_path = settings_path.clone();
         #[cfg(feature = "lan")]
         let lan_host = Arc::clone(&lan_host);
         move |action| match action.as_str() {
@@ -216,6 +229,25 @@ fn android_main(app: slint::android::AndroidApp) {
                     });
                 });
             }
+            "toggle-notifications" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                let enabled = window.get_notifications_enabled();
+                if let Ok(mut saved_settings) = settings.lock() {
+                    saved_settings.notifications_enabled = enabled;
+                    if let Some(path) = settings_path.as_ref() {
+                        if let Err(error) = saved_settings.save(path) {
+                            window.set_status_message(format!("Could not save notification preference: {error}").into());
+                            return;
+                        }
+                    }
+                }
+                if enabled {
+                    android_bridge::request_notification_permission(bridge_app.clone());
+                    window.set_status_message("Android completion notifications enabled. Allow the Android permission prompt to receive them.".into());
+                } else {
+                    window.set_status_message("Android completion notifications disabled.".into());
+                }
+            }
             "toggle-c2pa-removal" => {
                 let Some(window) = weak_window.upgrade() else { return; };
                 let enabled = window.get_remove_content_credentials();
@@ -266,6 +298,17 @@ fn android_main(app: slint::android::AndroidApp) {
                         &item.display_name,
                         remove_c2pa,
                     );
+                    let notifications_enabled = settings.lock()
+                        .map(|value| value.notifications_enabled).unwrap_or(false);
+                    if notifications_enabled {
+                        if let Ok((_, removed, bytes)) = result.as_ref() {
+                            android_bridge::post_notification(
+                                &app,
+                                "MetaClean · verified copy created".into(),
+                                format!("{} bytes · {} metadata segments removed. Original unchanged.", bytes, removed),
+                            );
+                        }
+                    }
                     let refreshed = if result.is_ok() {
                         android_bridge::scan_gallery(&app).ok()
                     } else { None };
