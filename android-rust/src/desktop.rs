@@ -581,7 +581,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     });
                 }
                 "clean-copy" => {
-                    let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    if !window.get_can_clean_selected() {
+                        window.set_status_message("This file type is currently inspection-only; the source was not changed.".into());
+                        return;
+                    }
+                    let id = window.get_selected_media_id().to_string();
+                    let remove_content_credentials = window.get_remove_content_credentials();
                     let Some(item) = selected_item(&items, &id) else { return; };
                     if let Some(window) = weak_window.upgrade() {
                         window.set_status_message("Preparing a verified cleaned copy…".into());
@@ -589,7 +595,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     let weak_clean = weak_window.clone();
                     std::thread::spawn(move || {
                         let destination = clean_copy_destination(&item.path);
-                        let result = clean_to_copy(&item.path, &destination, false);
+                        let result = clean_to_copy(&item.path, &destination, remove_content_credentials);
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_clean.upgrade() {
                                 match result {
