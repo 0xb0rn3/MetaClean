@@ -118,11 +118,57 @@ fn android_main(app: slint::android::AndroidApp) {
                 }
             }
             "select-media" => {
-                if let Some(window) = weak_window.upgrade() {
-                    let selected = window.get_selected_media_name();
-                    window.set_status_message(format!("Selected {selected}. Inspection and cleaning are not enabled for this item yet.".into()));
-                    window.set_can_delete_selected(false);
-                }
+                let Some(window) = weak_window.upgrade() else { return; };
+                let selected_id = window.get_selected_media_id().to_string();
+                let selected_name = window.get_selected_media_name().to_string();
+                window.set_status_message(format!("Inspecting {selected_name}…").into());
+                window.set_inspection_summary("Opening the selected MediaStore item and checking its embedded metadata…".into());
+                window.set_can_delete_selected(false);
+
+                let selected_item = items.lock().ok()
+                    .and_then(|saved| saved.iter().find(|item| item.media_store_id == selected_id).cloned());
+
+                let Some(selected_item) = selected_item else {
+                    window.set_inspection_summary("This item is no longer in the current gallery index. Scan again.".into());
+                    return;
+                };
+
+                let app_for_inspection = bridge_app.clone();
+                let weak_for_inspection = weak_window.clone();
+                std::thread::spawn(move || {
+                    let result = android_bridge::open_media_file(&app_for_inspection, &selected_item.content_uri)
+                        .map_err(|error| format!("Could not open selected media: {error}"))
+                        .and_then(|file| {
+                            let digest_file = file.try_clone()
+                                .map_err(|error| format!("Could not create a read-only hash stream: {error}"))?;
+                            let digest = hash::sha256_reader(digest_file)
+                                .map_err(|error| format!("Could not hash selected media: {error}"))?;
+                            let report = metadata::inspect_file(&file)
+                                .map_err(|error| format!("Metadata inspection unavailable: {error}"))?;
+                            Ok((report, hash::hex_digest(&digest.sha256), digest.bytes_read))
+                        });
+
+                    let weak = weak_for_inspection;
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(window) = weak.upgrade() {
+                            match result {
+                                Ok((report, sha256, bytes)) => {
+                                    let summary = format_inspection_summary(&report, &sha256, bytes);
+                                    let count = report.findings.len();
+                                    let status = format!("Inspection complete · {count} metadata findings");
+                                    window.set_inspection_summary(summary.into());
+                                    window.set_status_message(status.into());
+                                    window.set_can_delete_selected(false);
+                                }
+                                Err(error) => {
+                                    window.set_inspection_summary(error.clone().into());
+                                    window.set_status_message(error.into());
+                                    window.set_can_delete_selected(false);
+                                }
+                            }
+                        }
+                    });
+                });
             }
             "delete-confirmed" => {
                 if let Some(window) = weak_window.upgrade() {
@@ -184,6 +230,34 @@ fn rows_for(items: &[MediaItem], tab: &str) -> Vec<MediaRow> {
             }
         })
         .collect()
+}
+
+#[cfg(target_os = "android")]
+fn format_inspection_summary(report: &metadata::MetadataReport, sha256: &str, bytes: u64) -> String {
+    let mut lines = Vec::new();
+    lines.push(format!("{} · {} bytes", report.format, bytes));
+    lines.push(format!("SHA-256 {}", sha256));
+    if report.findings.is_empty() {
+        lines.push("No recognized metadata fields were found in the inspected structures. This does not prove the file contains no other metadata or pixel-level marks.".to_string());
+        return lines.join("\n");
+    }
+
+    lines.push(format!("{} findings", report.findings.len()));
+    for finding in report.findings.iter().take(8) {
+        let value: String = finding.value.chars().take(160).collect();
+        lines.push(format!("{} · {}: {}", finding.group, finding.key, value));
+        for evidence in finding.ai_evidence.iter().take(3) {
+            lines.push(format!("AI evidence · {} · {:?}", evidence.label, evidence.confidence));
+        }
+    }
+    let ai_count = report.findings.iter().map(|finding| finding.ai_evidence.len()).sum::<usize>();
+    if ai_count > 0 {
+        lines.push(format!("{ai_count} AI-generation evidence markers found in embedded metadata."));
+    }
+    if report.findings.iter().any(|finding| finding.content_credentials) {
+        lines.push("Content Credentials found. Removing provenance is a separate opt-in.".to_string());
+    }
+    lines.join("\n")
 }
 
 #[cfg(target_os = "android")]
