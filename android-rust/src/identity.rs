@@ -425,20 +425,39 @@ pub fn rewrite_image(
         Err(ContainerError::NothingToClean) => input.to_vec(),
         Err(error) => return Err(IdentityError::Container(error)),
     };
-    if values.is_empty() {
-        return Ok(cleaned);
-    }
-
-    let tiff = encode_tiff(&values)?;
-    if input.starts_with(&[0xFF, 0xD8]) {
-        jpeg_insert(&cleaned, &tiff)
-    } else if input.starts_with(b"\x89PNG\r\n\x1A\n") {
-        png_insert(&cleaned, &tiff)
-    } else if input.starts_with(b"RIFF") && input.get(8..12) == Some(&b"WEBP"[..]) {
-        webp_insert(&cleaned, &tiff)
+    let output = if values.is_empty() {
+        cleaned
     } else {
-        Err(IdentityError::UnsupportedContainer)
+        let tiff = encode_tiff(&values)?;
+        if input.starts_with(&[0xFF, 0xD8]) {
+            jpeg_insert(&cleaned, &tiff)?
+        } else if input.starts_with(b"\x89PNG\r\n\x1A\n") {
+            png_insert(&cleaned, &tiff)?
+        } else if input.starts_with(b"RIFF") && input.get(8..12) == Some(&b"WEBP"[..]) {
+            webp_insert(&cleaned, &tiff)?
+        } else {
+            return Err(IdentityError::UnsupportedContainer);
+        }
+    };
+
+    // Re-open the result with the same metadata reader used by the inspection UI.
+    // The output must contain exactly the selected identity fields and values.
+    let verified = crate::metadata::inspect(&output).map_err(|_| IdentityError::Invalid)?;
+    for field in all_fields() {
+        let expected = values.get(&field.exif_tag());
+        let found = verified.findings.iter().find(|finding| finding.key.eq_ignore_ascii_case(field.key()));
+        match (expected, found) {
+            (Some(expected), Some(found)) => {
+                let expected = String::from_utf8_lossy(&expected[..expected.len().saturating_sub(1)]);
+                if found.value.trim() != expected.trim() {
+                    return Err(IdentityError::Invalid);
+                }
+            }
+            (Some(_), None) | (None, Some(_)) => return Err(IdentityError::Invalid),
+            (None, None) => {}
+        }
     }
+    Ok(output)
 }
 
 #[cfg(test)]
