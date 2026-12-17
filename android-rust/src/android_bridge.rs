@@ -192,7 +192,9 @@ fn insert_pending_image(
     display_name: &str,
     mime_type: &str,
 ) -> Result<(String, i32), String> {
-    if app.sdk_version() < 29 {
+    let sdk = with_activity(app, |env, _activity| sdk_version(env))
+        .map_err(|error| error.to_string())?;
+    if sdk < 29 {
         return Err("Identity export currently requires Android 10 or newer. The original file was not changed.".into());
     }
     with_activity(app, |env, activity| {
