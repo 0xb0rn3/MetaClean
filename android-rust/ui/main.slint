@@ -114,6 +114,7 @@ export component MainWindow inherits Window {
     in-out property<string> source-action-label: "Grant gallery access";
     in-out property<string> lan-summary: "LAN hosting is off.";
     in-out property<string> monitor-summary: "Automatic folder monitoring is off.";
+    in-out property<bool> notifications-enabled: true;
     in-out property<bool> has-selection: false;
     in-out property<string> camera-make: "";
     in-out property<string> camera-model: "";
@@ -499,6 +500,32 @@ export component MainWindow inherits Window {
                             TouchArea {
                                 clicked => { root.action("visual-duplicates"); }
                                 Text { text: "Scan for visually similar photos"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    background: #0C0F12;
+                    border-color: #303940;
+                    border-width: 1px;
+                    border-radius: 9px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 7px;
+                        Text { text: "COMPLETION NOTIFICATIONS"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                        Text {
+                            text: root.notifications-enabled ? "Notifications are enabled for finished clean and monitor operations." : "Notifications are disabled. The app remains fully usable.";
+                            color: #B3BDC3; font-size: 11px; wrap: word-wrap;
+                        }
+                        Rectangle {
+                            height: 42px;
+                            background: #151A1F;
+                            border-radius: 8px;
+                            border-color: #303940;
+                            border-width: 1px;
+                            TouchArea {
+                                clicked => { root.notifications-enabled = !root.notifications-enabled; root.action("toggle-notifications"); }
+                                Text { text: root.notifications-enabled ? "Turn notifications off" : "Turn notifications on"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                     }
