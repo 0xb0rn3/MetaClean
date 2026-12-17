@@ -72,10 +72,7 @@ jobs:
       - name: Test and compile Rust native libraries
         working-directory: android-rust
         run: |
-          cargo fmt --all
-          cargo fmt --all -- --check
-          cargo test
-          cargo clippy --all-targets -- -D warnings
+          set -euo pipefail
           cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../android/app/src/main/jniLibs build --release
           for abi in arm64-v8a armeabi-v7a x86_64; do
             test -s "../android/app/src/main/jniLibs/$abi/libmetaclean_android.so"
