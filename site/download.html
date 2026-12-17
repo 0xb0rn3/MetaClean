@@ -40,6 +40,17 @@
       </ul>
       <p>These links are not active until the desktop build matrix passes and the artifacts are published with SHA-256 checksums. The Linux GUI uses the system's X11 or Wayland runtime libraries.</p>
     </section>
+    <h2>Release package destinations</h2>
+    <section class="page-panel" aria-label="Reserved official release downloads">
+      <p>These are the official asset names reserved by the release workflow. They return a not-found response until the first signed and verified release is published.</p>
+      <ul>
+        <li><strong>Android:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-Android.apk">MetaClean-Android.apk</a></li>
+        <li><strong>Linux x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-linux-x86_64.tar.xz">MetaClean-linux-x86_64.tar.xz</a></li>
+        <li><strong>Linux ARM64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-linux-aarch64.tar.xz">MetaClean-linux-aarch64.tar.xz</a></li>
+        <li><strong>Windows x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/latest/download/MetaClean-windows-x86_64.zip">MetaClean-windows-x86_64.zip</a></li>
+      </ul>
+      <p>Every package is paired with a <code>.sha256</code> checksum file. <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases">Open the official GitHub Releases page</a> to see published versions and assets.</p>
+    </section>
     <h2>What must pass before release</h2>
     <ul>
       <li>Shared Rust tests, desktop builds for Linux x86-64/ARM64 and Windows x86-64, plus Android ABI cross-compilation.</li>
