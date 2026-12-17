@@ -527,7 +527,7 @@ fn query_collection<'local>(
                 _ => kind,
             };
             let table = if kind == MediaKind::Video { "video" } else { "images" };
-            Ok(MediaItem {
+            Ok::<MediaItem, jni::errors::Error>(MediaItem {
                 media_store_id: id.to_string(),
                 content_uri: format!("content://media/external/{table}/media/{id}"),
                 display_name: name,
