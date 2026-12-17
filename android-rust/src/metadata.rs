@@ -127,6 +127,7 @@ pub fn inspect(input: &[u8]) -> Result<MetadataReport, InspectError> {
     if input.starts_with(b"%PDF-") { return inspect_pdf(input); }
     if input.starts_with(b"PK\x03\x04") { return inspect_ooxml(input); }
     if input.starts_with(b"ID3") || input.starts_with(b"fLaC") ||
+        (input.len() >= 2 && input[0] == 0xFF && input[1] & 0xE0 == 0xE0) ||
         (input.len() >= 12 && &input[..4] == b"RIFF" && &input[8..12] == b"WAVE") ||
         input.starts_with(b"OggS")
     { return inspect_audio(input); }
@@ -291,7 +292,7 @@ fn parse_id3(input: &[u8], report: &mut MetadataReport) {
 }
 
 fn inspect_audio(input: &[u8]) -> Result<MetadataReport, InspectError> {
-    let format = if input.starts_with(b"ID3") { "MP3 / ID3" }
+    let format = if input.starts_with(b"ID3") || (input.len() >= 2 && input[0] == 0xFF && input[1] & 0xE0 == 0xE0) { "MP3 / ID3" }
         else if input.starts_with(b"fLaC") { "FLAC" }
         else if input.starts_with(b"OggS") { "Ogg audio" }
         else { "WAV audio" };
