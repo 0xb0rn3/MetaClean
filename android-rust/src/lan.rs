@@ -364,7 +364,9 @@ async fn upload(
         Ok(metadata) => metadata.len(),
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
-    let stream = try_stream! {
+    let stream: std::pin::Pin<
+        Box<dyn futures_core::Stream<Item = Result<Bytes, std::io::Error>> + Send>,
+    > = Box::pin(try_stream! {
         // Keep the temporary workspace alive until the response stream closes.
         let _workspace = workspace;
         let mut file = tokio::fs::File::open(&zip_path).await?;
@@ -374,7 +376,7 @@ async fn upload(
             if count == 0 { break; }
             yield Bytes::copy_from_slice(&buffer[..count]);
         }
-    };
+    });
 
     let response = Response::builder()
         .status(StatusCode::OK)
