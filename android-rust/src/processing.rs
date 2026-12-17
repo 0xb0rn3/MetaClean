@@ -102,15 +102,19 @@ fn mapped_source(path: &Path) -> Result<(File, memmap2::Mmap, u64), ProcessingEr
 }
 
 fn verify_cleaned_bytes(bytes: &[u8], remove_content_credentials: bool) -> Result<(), ProcessingError> {
-    let report = crate::metadata::inspect(bytes)
-        .map_err(|error| ProcessingError::Inspect(format!("{error:?}")))?;
-    let residual = report.findings.iter().any(|finding| {
-        !finding.content_credentials || remove_content_credentials
-    });
-    if residual {
-        return Err(ProcessingError::ResidualMetadata);
+    let options = CleanOptions {
+        remove_content_credentials,
+        mode: ReplaceMode::SeparateCopy,
+        delete_original_after_copy: false,
+    };
+    match stage_bytes(bytes, &options) {
+        Err(CleanError::Container(ContainerError::NothingToClean)) => Ok(()),
+        Ok(_) => Err(ProcessingError::ResidualMetadata),
+        Err(CleanError::Container(ContainerError::Unsupported)) => {
+            Err(ProcessingError::Inspect("cleaned output format is no longer recognized".into()))
+        }
+        Err(error) => Err(ProcessingError::Clean(error.to_string())),
     }
-    Ok(())
 }
 
 fn write_new_file(destination: &Path, bytes: &[u8]) -> Result<(), ProcessingError> {
@@ -128,14 +132,6 @@ fn write_new_file(destination: &Path, bytes: &[u8]) -> Result<(), ProcessingErro
         output.sync_all()?;
         drop(output);
 
-        let staged = File::open(&stage)?;
-        let report = crate::metadata::inspect_file(&staged)
-            .map_err(|error| ProcessingError::Inspect(error.to_string()))?;
-        if report.findings.iter().any(|finding| {
-            !finding.content_credentials || finding.content_credentials
-        }) {
-            return Err(ProcessingError::ResidualMetadata);
-        }
         fs::rename(&stage, destination)?;
         sync_parent(parent);
         Ok(())
