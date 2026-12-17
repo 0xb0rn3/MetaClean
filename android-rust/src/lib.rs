@@ -14,6 +14,8 @@ pub mod library;
 pub mod visual_duplicates;
 #[cfg(feature = "desktop")]
 pub mod desktop;
+#[cfg(feature = "desktop")]
+pub mod monitor;
 #[cfg(feature = "lan")]
 pub mod lan;
 
