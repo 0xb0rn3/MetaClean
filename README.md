@@ -20,7 +20,6 @@ The Android app and Linux desktop app share the Rust metadata parsers, container
 Published desktop packages:
 - [Linux x86-64 archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-x86_64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-x86_64.tar.xz.sha256)
 - [Linux ARM64 archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz.sha256)
-- [Windows x86-64 ZIP containing MetaClean.exe](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-windows-x86_64.zip) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-windows-x86_64.zip.sha256)
 
 **Next native preview packaging:** the build workflow now produces .deb and .rpm packages for Linux x86-64 and ARM64 alongside portable archives. These new installer formats will be added to release downloads after the package matrix passes CI; they are not attached to preview.1.
 
