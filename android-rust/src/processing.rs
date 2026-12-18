@@ -1,12 +1,12 @@
 //! Shared file processing primitives used by the desktop and LAN adapters.
 //!
 //! The parser layer is intentionally format-specific. Unknown containers are
-//! never rewritten. Input files are memory-mapped for inspection; rewrites are
-//! bounded by a configurable size ceiling because the current safe container
-//! writers produce a staged output buffer.
+//! never rewritten. JPEG/PNG/WebP and identity-profile writers currently use a
+//! bounded staged buffer; supported MP4/MOV files use a box-aware streaming
+//! rewrite so their media payloads are copied in fixed-size chunks.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,8 +19,8 @@ use crate::hash::{hex_digest, sha256_reader};
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-/// The current metadata writers produce a complete staged output buffer.
-/// Keep the maximum explicit so a massive video cannot exhaust the process.
+/// Maximum input size for formats whose current writers need a staged buffer.
+/// Supported MP4/MOV rewrites bypass this ceiling and stream the media payload.
 pub fn max_rewrite_bytes() -> u64 {
     std::env::var("METACLEAN_MAX_REWRITE_BYTES")
         .ok()
@@ -157,6 +157,127 @@ fn sync_parent(parent: &Path) {
     let _ = parent;
 }
 
+fn is_streamable_mp4(path: &Path) -> Result<bool, ProcessingError> {
+    let file_type = fs::symlink_metadata(path)?;
+    if !file_type.file_type().is_file() {
+        return Err(ProcessingError::UnsafeSource);
+    }
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    if len < 16 {
+        return Ok(false);
+    }
+    let probe_len = usize::try_from(len.min(4096))
+        .map_err(|_| ProcessingError::Clean("invalid MP4 header length".into()))?;
+    let mut probe = vec![0u8; probe_len];
+    file.read_exact(&mut probe)?;
+    Ok(crate::containers::mp4::is_supported_video(&probe))
+}
+
+/// Publish a staged file without replacing an existing destination.
+fn publish_staged_file(stage: &Path, destination: &Path) -> Result<(), ProcessingError> {
+    if destination.exists() {
+        return Err(ProcessingError::DestinationExists);
+    }
+    let parent = destination.parent().ok_or_else(|| {
+        ProcessingError::Clean("destination has no parent folder".into())
+    })?;
+    fs::hard_link(stage, destination)?;
+    fs::remove_file(stage)?;
+    let published = File::open(destination)?;
+    published.sync_all()?;
+    sync_parent(parent);
+    Ok(())
+}
+
+/// MP4/MOV metadata is rewritten box-by-box using a bounded 64 KiB copy buffer.
+/// The mdat payload is never materialized in memory, so files larger than the
+/// image/container rewrite ceiling can still be cleaned and verified.
+fn clean_mp4_to_copy_streaming(
+    source: &Path,
+    destination: &Path,
+    remove_content_credentials: bool,
+) -> Result<CleanSummary, ProcessingError> {
+    if destination.exists() {
+        return Err(ProcessingError::DestinationExists);
+    }
+    let (before_hash, source_bytes) = source_digest(source)?;
+    let parent = destination.parent().ok_or_else(|| {
+        ProcessingError::Clean("destination has no parent folder".into())
+    })?;
+    fs::create_dir_all(parent)?;
+    let stage = unique_neighbor(destination, "stage");
+
+    let result = (|| {
+        let mut input = File::open(source)?;
+        if input.metadata()?.len() != source_bytes {
+            return Err(ProcessingError::SourceChanged);
+        }
+
+        let mut output = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&stage)?;
+        let (written_bytes, removed_segments) =
+            crate::containers::mp4_stream::strip_stream(
+                &mut input,
+                source_bytes,
+                &mut output,
+                remove_content_credentials,
+            ).map_err(|error| ProcessingError::Clean(error.to_string()))?;
+        output.sync_all()?;
+        drop(output);
+
+        // Re-parse the completed temporary output. Any remaining removable
+        // metadata rejects publication and leaves the source untouched.
+        let mut verify_input = File::open(&stage)?;
+        let mut verify_output = crate::containers::mp4_stream::NullSeekWriter::default();
+        let (verified_bytes, residual_segments) =
+            crate::containers::mp4_stream::strip_stream(
+                &mut verify_input,
+                written_bytes,
+                &mut verify_output,
+                remove_content_credentials,
+            ).map_err(|error| ProcessingError::Inspect(error.to_string()))?;
+        if verified_bytes != written_bytes || residual_segments != 0 {
+            return Err(ProcessingError::ResidualMetadata);
+        }
+
+        let (after_hash, after_bytes) = source_digest(source)?;
+        if before_hash != after_hash || source_bytes != after_bytes {
+            return Err(ProcessingError::SourceChanged);
+        }
+
+        let staged_file = File::open(&stage)?;
+        let staged_len = staged_file.metadata()?.len();
+        if staged_len != written_bytes {
+            return Err(ProcessingError::Clean("staged MP4 size did not match the streaming writer".into()));
+        }
+        let output_digest = sha256_reader(staged_file)?;
+        let output_hash = hex_digest(&output_digest.sha256);
+
+        publish_staged_file(&stage, destination)?;
+
+        Ok(CleanSummary {
+            source_sha256: before_hash,
+            output_sha256: output_hash,
+            source_bytes,
+            output_bytes: written_bytes,
+            removed_segments,
+            content_credentials_removed: remove_content_credentials,
+            changed: removed_segments > 0,
+            output_path: destination.to_path_buf(),
+            backup_path: None,
+        })
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&stage);
+    }
+    result
+}
+
 /// Create a verified cleaned copy. The source is never modified.
 /// If no removable metadata exists, an exact verified copy is still produced.
 pub fn clean_to_copy(
@@ -166,6 +287,9 @@ pub fn clean_to_copy(
 ) -> Result<CleanSummary, ProcessingError> {
     if destination.exists() {
         return Err(ProcessingError::DestinationExists);
+    }
+    if is_streamable_mp4(source)? {
+        return clean_mp4_to_copy_streaming(source, destination, remove_content_credentials);
     }
     let (before_hash, source_bytes) = source_digest(source)?;
     let (_source_file, mapped, mapped_bytes) = mapped_source(source)?;
