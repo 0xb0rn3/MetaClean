@@ -2,7 +2,9 @@
 
 use std::error::Error;
 use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -18,6 +20,71 @@ use crate::metadata::{self, MetadataReport};
 use crate::identity::{FieldPolicy, IdentityField, IdentityProfile};
 use crate::processing::{clean_to_copy, clean_and_replace_with_profile, clean_to_copy_with_profile};
 use crate::{MainWindow, MediaRow};
+
+fn open_external_url(url: &str) -> Result<(), String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("Only HTTP(S) private upload links can be opened.".into());
+    }
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = Command::new("rundll32.exe");
+        command.args(["url.dll,FileProtocolHandler", url]);
+        command
+    };
+    #[cfg(target_os = "linux")]
+    let mut command = {
+        let mut command = Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+    command.spawn().map(|_| ()).map_err(|error| format!("Could not open the default browser: {error}"))
+}
+
+#[cfg(target_os = "windows")]
+fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
+    let mut child = Command::new("clip.exe")
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not open the Windows clipboard: {error}"))?;
+    let Some(mut input) = child.stdin.take() else {
+        return Err("Windows clipboard input was unavailable.".into());
+    };
+    input.write_all(text.as_bytes()).map_err(|error| error.to_string())?;
+    drop(input);
+    let status = child.wait().map_err(|error| error.to_string())?;
+    if status.success() { Ok(()) } else { Err("Windows did not accept the clipboard text.".into()) }
+}
+
+#[cfg(target_os = "linux")]
+fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
+    let candidates: [(&str, &[&str]); 3] = [
+        ("wl-copy", &[]),
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+    for (program, args) in candidates {
+        let mut child = match Command::new(program).args(args)
+            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        {
+            Ok(child) => child,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("Could not start {program}: {error}")),
+        };
+        let Some(mut input) = child.stdin.take() else {
+            return Err(format!("{program} did not provide clipboard input."));
+        };
+        if let Err(error) = input.write_all(text.as_bytes()) {
+            let _ = child.kill();
+            return Err(format!("Could not write to {program}: {error}"));
+        }
+        drop(input);
+        let status = child.wait().map_err(|error| error.to_string())?;
+        if status.success() {
+            return Ok(());
+        }
+    }
+    Err("Clipboard support needs wl-copy (Wayland), xclip, or xsel (X11).".into())
+}
 
 #[derive(Debug, Clone)]
 struct DesktopItem {
@@ -516,6 +583,8 @@ fn start_folder_monitor(
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = MainWindow::new()?;
     window.set_is_desktop(true);
+    window.set_lan_available(true);
+    window.set_lan_running(false);
     window.set_source_action_label("Choose library folder".into());
     window.set_status_message("Choose a media folder to start a local index.".into());
     window.set_gallery_summary("Select a folder containing photos and videos. MetaClean reads files locally.".into());
@@ -997,19 +1066,29 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Some(existing) = existing {
                         existing.stop();
                         if let Some(window) = weak_window.upgrade() {
-                            window.set_lan_summary("LAN hosting stopped. Its temporary access link has been revoked.".into());
+                            window.set_lan_links(slint::ModelRc::from(Vec::<slint::SharedString>::new().as_slice()));
+                            window.set_lan_running(false);
+                            window.set_lan_summary("Hosting stopped. All temporary upload links have been revoked.".into());
                             window.set_status_message("Private LAN host stopped.".into());
                         }
                     } else {
                         match start_host() {
                             Ok(started) => {
-                                let urls = started.urls().join("\n");
+                                let urls = started.urls().to_vec();
                                 if let Ok(mut host_slot) = host.lock() {
                                     *host_slot = Some(started);
                                 }
                                 if let Some(window) = weak_window.upgrade() {
-                                    window.set_lan_summary(format!("Private host is running. Share only with trusted devices on this network.\n{}", urls).into());
-                                    window.set_status_message("Private LAN host started · token-protected · temporary uploads.".into());
+                                    let links: Vec<slint::SharedString> = urls.iter()
+                                        .map(|url| url.as_str().into())
+                                        .collect();
+                                    window.set_lan_links(slint::ModelRc::from(links.as_slice()));
+                                    window.set_lan_running(true);
+                                    window.set_lan_summary(format!(
+                                        "{} private-network upload address(es) are available. Open a link here or copy it to share with a trusted device.",
+                                        urls.len()
+                                    ).into());
+                                    window.set_status_message("Private LAN host started · temporary token-protected links are ready.".into());
                                 }
                             }
                             Err(error) => if let Some(window) = weak_window.upgrade() {
@@ -1017,6 +1096,22 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 window.set_status_message("LAN host did not start.".into());
                             },
                         }
+                    }
+                }
+                "open-lan-link" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let url = window.get_selected_lan_link().to_string();
+                    match open_external_url(&url) {
+                        Ok(()) => window.set_status_message("Opening the private upload page in your default browser…".into()),
+                        Err(error) => window.set_status_message(error.into()),
+                    }
+                }
+                "copy-lan-link" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let url = window.get_selected_lan_link().to_string();
+                    match copy_text_to_clipboard(&url) {
+                        Ok(()) => window.set_status_message("Private upload link copied to the clipboard.".into()),
+                        Err(error) => window.set_status_message(error.into()),
                     }
                 }
                 "toggle-notifications" => {
