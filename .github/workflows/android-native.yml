@@ -148,7 +148,7 @@ jobs:
           [[ -n "$KEY_ALIAS" ]] || missing+=("ANDROID_KEY_ALIAS")
           [[ -n "$KEY_PASSWORD" ]] || missing+=("ANDROID_KEY_PASSWORD")
           if (( ${#missing[@]} > 0 )); then
-            printf 'Missing GitHub Actions secret: %s\\n' "${missing[@]}"
+            printf 'Missing GitHub Actions secret: %s\n' "${missing[@]}"
             echo "::error::Tagged Android releases require all four signing secrets. Check repository Settings > Secrets and variables > Actions."
             exit 1
           fi
