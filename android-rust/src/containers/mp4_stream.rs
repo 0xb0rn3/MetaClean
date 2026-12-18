@@ -126,6 +126,33 @@ fn has_c2pa_uuid<R: Read + Seek>(
     Ok(uuid == C2PA_UUID)
 }
 
+fn write_free_box<W: Write>(writer: &mut W, header: BoxHeader) -> Result<(), StreamError> {
+    // Replacing metadata with a same-size free box keeps every later mdat
+    // offset stable, including stco/co64 indexes in files with moov before mdat.
+    if header.large_size {
+        writer.write_all(&1u32.to_be_bytes())?;
+        writer.write_all(b"free")?;
+        writer.write_all(&header.box_len.to_be_bytes())?;
+    } else if header.size_to_end {
+        writer.write_all(&0u32.to_be_bytes())?;
+        writer.write_all(b"free")?;
+    } else {
+        let size = u32::try_from(header.box_len).map_err(|_| ContainerError::LimitExceeded)?;
+        writer.write_all(&size.to_be_bytes())?;
+        writer.write_all(b"free")?;
+    }
+
+    let mut remaining = header.box_len.saturating_sub(header.header_len);
+    let zeroes = [0u8; COPY_BUFFER_BYTES];
+    while remaining > 0 {
+        let chunk_len = usize::try_from(remaining.min(zeroes.len() as u64))
+            .map_err(|_| ContainerError::LimitExceeded)?;
+        writer.write_all(&zeroes[..chunk_len])?;
+        remaining -= chunk_len as u64;
+    }
+    Ok(())
+}
+
 fn write_placeholder_header<W: Write>(writer: &mut W, header: BoxHeader) -> Result<(), StreamError> {
     if header.large_size {
         writer.write_all(&1u32.to_be_bytes())?;
@@ -197,6 +224,7 @@ fn rewrite_scope<R: Read + Seek, W: Write + Seek>(
             || (remove_c2pa && header.kind == *b"uuid" && has_c2pa_uuid(reader, payload_offset, payload_len)?);
 
         if remove_box {
+            write_free_box(writer, header)?;
             removed = removed.saturating_add(1);
             source_position = source_position
                 .checked_add(header.box_len)
@@ -385,6 +413,7 @@ mod tests {
         let output = output.into_inner();
 
         assert_eq!(written as usize, output.len());
+        assert_eq!(written, input.len() as u64, "free-box replacement must preserve media offsets");
         assert_eq!(removed, 2);
         assert!(output.windows(20).any(|window| window == b"video-sample-payload"));
         assert!(!output.windows(13).any(|window| window == b"private-title"));
