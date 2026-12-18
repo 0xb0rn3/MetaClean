@@ -553,7 +553,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     if let Some(current) = current {
                         current.stop();
                         if let Some(window) = weak_window.upgrade() {
-                            let empty_links: Vec<slint::SharedString> = Vec::new();
+                            let empty_links: Vec<crate::LanLink> = Vec::new();
                             window.set_lan_links(slint::ModelRc::from(empty_links.as_slice()));
                             window.set_lan_running(false);
                             window.set_lan_summary("Hosting stopped. All temporary upload links have been revoked.".into());
@@ -569,8 +569,11 @@ fn android_main(app: slint::android::AndroidApp) {
                                     *host = Some(started);
                                 }
                                 if let Some(window) = weak_window.upgrade() {
-                                    let links: Vec<slint::SharedString> = urls.iter()
-                                        .map(|url| url.as_str().into())
+                                    let links: Vec<crate::LanLink> = urls.iter()
+                                        .map(|url| crate::LanLink {
+                                            label: crate::lan::display_address(url).into(),
+                                            url: url.as_str().into(),
+                                        })
                                         .collect();
                                     window.set_lan_links(slint::ModelRc::from(links.as_slice()));
                                     window.set_lan_running(true);
