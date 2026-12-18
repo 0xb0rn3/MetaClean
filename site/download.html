@@ -57,56 +57,36 @@
     </section>
 
     <section class="page-panel" id="manual-builds" aria-labelledby="manual-builds-title">
-      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Build from public source</span>
-      <h2 id="manual-builds-title">Manual builds · Android, Windows and Linux</h2>
-      <p>All native builds can be compiled from the public repository. Start with Git and a Rust 1.90+ stable toolchain:</p>
+      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Self-bootstrapping source builds</span>
+      <h2 id="manual-builds-title">Build from source · Dependencies included</h2>
+      <p>Clone the public repository. The platform scripts detect your system, install the required build tools and libraries, compile MetaClean, verify the output and generate SHA-256 checksums. You do not need to manually set up Rust, Java, Android SDK/NDK, Gradle, Visual Studio or Linux GUI development packages.</p>
       <pre><code>git clone https://github.com/0xb0rn3/MetaClean.git
-cd MetaClean
-rustup toolchain install stable
-rustup default stable</code></pre>
+cd MetaClean</code></pre>
 
       <details>
-        <summary><strong>Android APK · Linux, Windows, macOS or WSL2</strong></summary>
-        <p>Install JDK 17+, Android Studio's SDK Command-line Tools (latest), and Rustup/Cargo. The interactive helper installs pinned Android SDK/NDK packages, Gradle and cargo-ndk, compiles arm64-v8a, armeabi-v7a and x86_64 libraries, builds the APK and verifies it.</p>
-        <p><strong>Linux, macOS or WSL2:</strong></p>
+        <summary><strong>Android APK · Linux, macOS, WSL2 or Windows</strong></summary>
+        <p><strong>Linux, macOS or WSL2:</strong> run the self-installing shell builder. It installs the host JDK/Rust tools, downloads and verifies the official Android SDK command-line tools, installs the pinned platform/Build Tools/NDK, Gradle and cargo-ndk, then builds all three Android ABIs.</p>
         <pre><code>bash scripts/build-android.sh</code></pre>
-        <p><strong>Windows PowerShell:</strong></p>
-        <pre><code>./scripts/build-android.ps1</code></pre>
-        <p>For a completely manual build, install SDK platform 36, Build Tools 36.0.0 and NDK 30.0.16248370, then compile the Rust Android libraries and Gradle project:</p>
-        <pre><code>sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;30.0.16248370"
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-cargo install cargo-ndk --version 4.1.2 --locked
-cd android-rust
-cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../android/app/src/main/jniLibs build --release --features lan
-cd ..
-gradle --no-daemon -p android :app:assembleDebug</code></pre>
-        <p>Debug APK output: <code>android/app/build/outputs/apk/debug/app-debug.apk</code>. For a personal release APK, use the helper's Personal release option or configure the four <code>METACLEAN_*</code> signing environment variables and build <code>:app:assembleRelease</code>. Keep your keystore private and unchanged for future updates. The public CI APK uses temporary signing and requires uninstalling the previous CI build before reinstalling; uninstalling removes app-local data.</p>
+        <p><strong>Windows PowerShell:</strong> the PowerShell builder installs JDK 17, Rustup, Android command-line tools, SDK/NDK components and Gradle before compiling.</p>
+        <pre><code>powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1</code></pre>
+        <p>Choose Debug APK for a local test build, or Personal release APK to create/reuse a private keystore. Signing credentials are entered locally and are never uploaded. Accept the Android SDK licence prompts when shown. On macOS, Apple's one-time Command Line Tools dialog may be required if they are not already installed.</p>
       </details>
 
       <details>
         <summary><strong>Windows desktop · x86-64</strong></summary>
-        <p>Install Visual Studio 2022 Build Tools with the <em>Desktop development with C++</em> workload and Windows SDK, plus Rustup/Cargo. In Developer PowerShell:</p>
-        <pre><code>rustup toolchain install stable-x86_64-pc-windows-msvc
-rustup default stable-x86_64-pc-windows-msvc
-rustup target add x86_64-pc-windows-msvc
-cd android-rust
-cargo fmt --all -- --check
-cargo test --features desktop
-cargo build --release --features desktop --bin metaclean</code></pre>
-        <p>Executable: <code>android-rust\target\release\metaclean.exe</code>. To create the ZIP installer, copy the EXE and <code>packaging/INSTALL-WINDOWS.md</code>, <code>install-windows.ps1</code> and <code>uninstall-windows.ps1</code> into a folder, then package it with PowerShell's <code>Compress-Archive</code>. The full copy, packaging and checksum commands are in the manual build guide.</p>
+        <p>Run the Windows desktop builder. It installs Rustup and Visual Studio 2022 Build Tools with the C++ workload and Windows SDK if missing, then builds the EXE, ZIP installer and SHA-256 checksums.</p>
+        <pre><code>powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1</code></pre>
+        <p>Windows displays a UAC approval prompt for machine-level compiler installation. Outputs are saved under <code>dist\</code>.</p>
       </details>
 
       <details>
         <summary><strong>Linux desktop · x86-64 or ARM64</strong></summary>
-        <p>Install Rustup/Cargo and the native GUI development packages (Fontconfig, X11/XCB, XKB Common and Wayland headers). On Debian/Ubuntu use the complete package list in the manual build guide, then:</p>
-        <pre><code>cd android-rust
-cargo fmt --all -- --check
-cargo test --features desktop
-cargo build --release --features desktop --bin metaclean</code></pre>
-        <p>Binary: <code>android-rust/target/release/metaclean</code>. Build on the target CPU for native binaries: x86-64 on x86-64, or ARM64 on an AArch64 Linux host. The guide also contains commands to assemble the portable <code>.tar.xz</code> archive with its SHA-256 checksum. The tagged release workflow additionally assembles and verifies DEB and RPM packages.</p>
+        <p>Run the Linux builder on the target architecture. It detects apt, dnf/yum, pacman, zypper or apk, installs GUI development libraries and package-building utilities, installs Rustup when needed, runs tests, then produces portable, DEB and RPM packages with checksums.</p>
+        <pre><code>bash scripts/build-linux.sh</code></pre>
+        <p>The script uses sudo/doas to install system packages when needed. Run with root privileges if neither is configured. Outputs are saved under <code>dist/</code>.</p>
       </details>
 
-      <p>Full step-by-step instructions, prerequisites, package commands and target limitations: <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/blob/main/docs/BUILDING.md">Manual source build guide</a>.</p>
+      <p>Full build details, direct compiler commands, package boundaries and troubleshooting: <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/blob/main/docs/BUILDING.md">Build from source guide</a>.</p>
     </section>
 
     <h2>Identity profiles and format limits</h2>
