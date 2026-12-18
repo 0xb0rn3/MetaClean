@@ -93,7 +93,7 @@ $zip=Join-Path $OutDir "MetaClean-windows-x86_64.zip"
 Compress-Archive -Path (Join-Path $bundle "*") -DestinationPath $zip -Force
 $zipHash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$zipHash  MetaClean-windows-x86_64.zip" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
-Info "Build complete. Outputs are in $OutDir:"
+Info ("Build complete. Outputs are in " + $OutDir)
 Write-Host $exe
 Write-Host $zip
 Write-Host "$exe.sha256"
