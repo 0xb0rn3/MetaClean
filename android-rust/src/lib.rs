@@ -122,7 +122,7 @@ fn android_main(app: slint::android::AndroidApp) {
                             } else {
                                 format!("Limited gallery access: {total} selected or permitted items are visible to MetaClean.")
                             };
-                            let rows = rows_for(&scanned, "Photos");
+                            let rows = rows_for(&scanned, "Photos", "");
                             let status = format!("Scan complete · {photos} photos · {videos} videos");
                             let weak = weak_for_scan.clone();
 
@@ -155,15 +155,25 @@ fn android_main(app: slint::android::AndroidApp) {
                     }
                 });
             }
-            "Photos" | "Videos" | "Gallery" => {
-                let tab = if action == "Videos" { "Videos" } else { "Photos" };
+            "Photos" | "Videos" | "Audio" | "Gallery" | "search" => {
                 let scanned = items.lock().map(|items| items.clone()).unwrap_or_default();
-                let rows = rows_for(&scanned, tab);
-                if let Some(window) = weak_window.upgrade() {
-                    window.set_active_tab(tab.into());
-                    window.set_media_items(slint::ModelRc::from(rows.as_slice()));
-                    window.set_status_message(format!("Showing {} {}", rows.len(), tab.to_ascii_lowercase()).into());
-                }
+                let Some(window) = weak_window.upgrade() else { return; };
+                let current_tab = window.get_active_tab().to_string();
+                let tab = match action.as_str() {
+                    "Videos" => "Videos".to_string(),
+                    "Audio" => "Audio".to_string(),
+                    "search" if matches!(current_tab.as_str(), "Photos" | "Videos" | "Audio") => current_tab,
+                    _ => "Photos".to_string(),
+                };
+                let query = window.get_search_query().to_string();
+                let rows = rows_for(&scanned, &tab, &query);
+                window.set_active_tab(tab.clone().into());
+                window.set_media_items(slint::ModelRc::from(rows.as_slice()));
+                window.set_status_message(if query.trim().is_empty() {
+                    format!("Showing {} {}", rows.len(), tab.to_ascii_lowercase())
+                } else {
+                    format!("{} matches for '{}'", rows.len(), query.trim())
+                }.into());
             }
             "select-media" => {
                 let Some(window) = weak_window.upgrade() else { return; };
@@ -327,7 +337,8 @@ fn android_main(app: slint::android::AndroidApp) {
                                         let photos = scanned.iter().filter(|entry| is_photo(entry.kind)).count();
                                         let videos = scanned.iter().filter(|entry| entry.kind == MediaKind::Video).count();
                                         let tab = window.get_active_tab().to_string();
-                                        let rows = rows_for(&scanned, &tab);
+                                        let query = window.get_search_query().to_string();
+                                        let rows = rows_for(&scanned, &tab, &query);
                                         if let Ok(mut saved) = items_after.lock() { *saved = scanned; }
                                         window.set_photo_count(photos.to_string().into());
                                         window.set_video_count(videos.to_string().into());
@@ -715,13 +726,17 @@ fn is_photo(kind: MediaKind) -> bool {
 }
 
 #[cfg(target_os = "android")]
-fn rows_for(items: &[MediaItem], tab: &str) -> Vec<MediaRow> {
+fn rows_for(items: &[MediaItem], tab: &str, query: &str) -> Vec<MediaRow> {
+    let query = query.trim().to_ascii_lowercase();
     items.iter()
         .filter(|item| match tab {
             "Videos" => item.kind == MediaKind::Video,
             "Audio" => item.kind == MediaKind::Audio,
             _ => is_photo(item.kind),
         })
+        .filter(|item| query.is_empty()
+            || item.display_name.to_ascii_lowercase().contains(&query)
+            || item.relative_path.as_deref().is_some_and(|path| path.to_ascii_lowercase().contains(&query)))
         .take(100)
         .map(|item| {
             let kind = match item.kind {
