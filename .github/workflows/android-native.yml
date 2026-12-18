@@ -54,8 +54,6 @@ jobs:
     name: Cross-compile and package Android APK
     runs-on: ubuntu-latest
     needs: host-tests
-    env:
-      HAS_ANDROID_RELEASE_SIGNING: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install host font metadata headers for Slint compilation
@@ -134,8 +132,9 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64; do
             unzip -Z1 "$APK" | grep -Fx "lib/$abi/libmetaclean_android.so"
           done
-      - name: Require persistent Android release-signing secrets
-        if: startsWith(github.ref, 'refs/tags/') && env.HAS_ANDROID_RELEASE_SIGNING == 'true'
+      - name: Validate persistent Android release-signing secrets
+        id: release_signing
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -143,14 +142,22 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$KEYSTORE_B64" || { echo 'Missing ANDROID_KEYSTORE_BASE64 repository secret'; exit 1; }
-          test -n "$KEYSTORE_PASSWORD" || { echo 'Missing ANDROID_KEYSTORE_PASSWORD repository secret'; exit 1; }
-          test -n "$KEY_ALIAS" || { echo 'Missing ANDROID_KEY_ALIAS repository secret'; exit 1; }
-          test -n "$KEY_PASSWORD" || { echo 'Missing ANDROID_KEY_PASSWORD repository secret'; exit 1; }
+          missing=()
+          [[ -n "$KEYSTORE_B64" ]] || missing+=("ANDROID_KEYSTORE_BASE64")
+          [[ -n "$KEYSTORE_PASSWORD" ]] || missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [[ -n "$KEY_ALIAS" ]] || missing+=("ANDROID_KEY_ALIAS")
+          [[ -n "$KEY_PASSWORD" ]] || missing+=("ANDROID_KEY_PASSWORD")
+          if (( ${#missing[@]} > 0 )); then
+            printf 'Missing GitHub Actions secret: %s\\n' "${missing[@]}"
+            echo "::error::Tagged Android releases require all four signing secrets. Check repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/metaclean-release.jks"
           test -s "$RUNNER_TEMP/metaclean-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/metaclean-release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Sign and verify installable Android APK
-        if: startsWith(github.ref, 'refs/tags/') && env.HAS_ANDROID_RELEASE_SIGNING == 'true'
+        if: startsWith(github.ref, 'refs/tags/') && steps.release_signing.outputs.ready == 'true'
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -173,7 +180,7 @@ jobs:
           done
           sha256sum android/app/build/outputs/apk/release/MetaClean-Android.apk | tee android/app/build/outputs/apk/release/MetaClean-Android.apk.sha256
       - name: Upload signed release APK
-        if: startsWith(github.ref, 'refs/tags/') && env.HAS_ANDROID_RELEASE_SIGNING == 'true'
+        if: startsWith(github.ref, 'refs/tags/') && steps.release_signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: metaclean-android-release-${{ github.run_number }}
@@ -182,12 +189,6 @@ jobs:
             android/app/build/outputs/apk/release/MetaClean-Android.apk.sha256
           if-no-files-found: error
           retention-days: 14
-
-      - name: Explain Android release omission when no signing key is configured
-        if: startsWith(github.ref, 'refs/tags/') && env.HAS_ANDROID_RELEASE_SIGNING != 'true'
-        run: |
-          echo "Android APK not included: persistent release-signing secrets are not configured." >> "$GITHUB_STEP_SUMMARY"
-          echo "The unsigned APK is intentionally not distributed as an installable release." >> "$GITHUB_STEP_SUMMARY"
 
   desktop-build:
     name: Build native desktop app (${{ matrix.target }})
@@ -221,24 +222,86 @@ jobs:
           mapfile -t microsoft_sources < <(grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d /etc/apt/sources.list 2>/dev/null || true)
           for source in "${microsoft_sources[@]}"; do sudo mv "$source" "$source.disabled"; done
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libfontconfig1-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+          sudo apt-get install --no-install-recommends -y libfontconfig1-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev dpkg-dev rpm
       - name: Build native desktop executable
         working-directory: android-rust
         run: cargo build --release --features desktop --bin metaclean --target ${{ matrix.target }}
-      - name: Assemble Linux portable package
+      - name: Assemble Linux portable, DEB and RPM packages
         if: matrix.package == 'linux'
         shell: bash
         run: |
           set -euo pipefail
-          NAME="MetaClean-linux-${{ matrix.architecture }}"
+          ARCH="${{ matrix.architecture }}"
+          BIN="android-rust/target/${{ matrix.target }}/release/metaclean"
+          test -s "$BIN"
+
+          # Existing portable archive.
+          NAME="MetaClean-linux-$ARCH"
           mkdir -p "dist/$NAME/packaging"
-          cp "android-rust/target/${{ matrix.target }}/release/metaclean" "dist/$NAME/metaclean"
+          install -m 755 "$BIN" "dist/$NAME/metaclean"
           cp packaging/INSTALL-LINUX.md packaging/install-linux.sh packaging/uninstall-linux.sh "dist/$NAME/"
           cp packaging/metaclean.desktop packaging/metaclean.svg "dist/$NAME/packaging/"
           cp LICENSE NOTICE "dist/$NAME/"
-          chmod 755 "dist/$NAME/metaclean"
           tar -C dist -cJf "$NAME.tar.xz" "$NAME"
           sha256sum "$NAME.tar.xz" > "$NAME.tar.xz.sha256"
+
+          # Native Debian package.
+          case "$ARCH" in
+            x86_64) DEB_ARCH=amd64 ;;
+            aarch64) DEB_ARCH=arm64 ;;
+            *) echo "Unsupported Debian architecture: $ARCH"; exit 1 ;;
+          esac
+          DEBROOT="$PWD/debroot"
+          mkdir -p "$DEBROOT/DEBIAN"
+          install -D -m 755 "$BIN" "$DEBROOT/usr/bin/metaclean"
+          install -D -m 644 packaging/metaclean.desktop "$DEBROOT/usr/share/applications/metaclean.desktop"
+          install -D -m 644 packaging/metaclean.svg "$DEBROOT/usr/share/icons/hicolor/scalable/apps/metaclean.svg"
+          install -D -m 644 LICENSE "$DEBROOT/usr/share/doc/metaclean/copyright"
+          cat > "$DEBROOT/DEBIAN/control" <<EOF
+          Package: metaclean
+          Version: 0.1.0~preview1-1
+          Section: graphics
+          Priority: optional
+          Architecture: $DEB_ARCH
+          Depends: libc6, libfontconfig1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0
+          Maintainer: MetaClean Project <contact@oxborn3.com>
+          Description: Local-first media metadata inspection and privacy tools
+           Native Rust and Slint desktop application.
+          EOF
+          dpkg-deb --build --root-owner-group "$DEBROOT" "MetaClean-linux-$ARCH.deb"
+          sha256sum "MetaClean-linux-$ARCH.deb" > "MetaClean-linux-$ARCH.deb.sha256"
+
+          # Native RPM package. Build on the matching architecture runner.
+          RPMROOT="$PWD/rpmbuild"
+          mkdir -p "$RPMROOT/BUILD" "$RPMROOT/BUILDROOT" "$RPMROOT/RPMS" "$RPMROOT/SOURCES" "$RPMROOT/SPECS" "$RPMROOT/SRPMS"
+          cp "$BIN" "$RPMROOT/SOURCES/metaclean"
+          cp packaging/metaclean.desktop packaging/metaclean.svg LICENSE NOTICE "$RPMROOT/SOURCES/"
+          cat > "$RPMROOT/SPECS/metaclean.spec" <<'SPEC'
+          Name: metaclean
+          Version: 0.1.0
+          Release: 1.preview1
+          Summary: Local-first media metadata inspection and privacy tools
+          License: Apache-2.0
+          %description
+          Native Rust and Slint desktop application for local media metadata inspection and cleaning.
+          %install
+          install -D -m 0755 "%{_sourcedir}/metaclean" "%{buildroot}/usr/bin/metaclean"
+          install -D -m 0644 "%{_sourcedir}/metaclean.desktop" "%{buildroot}/usr/share/applications/metaclean.desktop"
+          install -D -m 0644 "%{_sourcedir}/metaclean.svg" "%{buildroot}/usr/share/icons/hicolor/scalable/apps/metaclean.svg"
+          install -D -m 0644 "%{_sourcedir}/LICENSE" "%{buildroot}/usr/share/licenses/metaclean/LICENSE"
+          install -D -m 0644 "%{_sourcedir}/NOTICE" "%{buildroot}/usr/share/doc/metaclean/NOTICE"
+          %files
+          /usr/bin/metaclean
+          /usr/share/applications/metaclean.desktop
+          /usr/share/icons/hicolor/scalable/apps/metaclean.svg
+          %license /usr/share/licenses/metaclean/LICENSE
+          %doc /usr/share/doc/metaclean/NOTICE
+          SPEC
+          rpmbuild -bb --define "_topdir $RPMROOT" "$RPMROOT/SPECS/metaclean.spec"
+          RPMFILE="$(find "$RPMROOT/RPMS" -type f -name '*.rpm' -print -quit)"
+          test -n "$RPMFILE"
+          cp "$RPMFILE" "MetaClean-linux-$ARCH.rpm"
+          sha256sum "MetaClean-linux-$ARCH.rpm" > "MetaClean-linux-$ARCH.rpm.sha256"
       - name: Assemble Windows portable package
         if: matrix.package == 'windows'
         shell: pwsh
@@ -259,6 +322,10 @@ jobs:
           path: |
             MetaClean-linux-${{ matrix.architecture }}.tar.xz
             MetaClean-linux-${{ matrix.architecture }}.tar.xz.sha256
+            MetaClean-linux-${{ matrix.architecture }}.deb
+            MetaClean-linux-${{ matrix.architecture }}.deb.sha256
+            MetaClean-linux-${{ matrix.architecture }}.rpm
+            MetaClean-linux-${{ matrix.architecture }}.rpm.sha256
           if-no-files-found: error
           retention-days: 14
       - name: Upload Windows package
@@ -280,9 +347,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download signed Android APK when available
+      - name: Download signed Android APK
         uses: actions/download-artifact@v4
-        continue-on-error: true
         with:
           name: metaclean-android-release-${{ github.run_number }}
           path: release-assets/android
@@ -297,13 +363,11 @@ jobs:
           {
             echo "MetaClean ${{ github.ref_name }} is a native Rust preview."
             echo
-            echo "Desktop packages are built from the shared Rust/Slint application for Linux x86-64, Linux ARM64 and Windows x86-64. SHA-256 checksum files are included."
+            echo "Desktop packages are built from the shared Rust/Slint application for Linux x86-64 and ARM64 (.tar.xz, .deb, .rpm) plus Windows x86-64 (.zip). SHA-256 checksum files are included."
             echo
-            if [ -s release-assets/android/MetaClean-Android.apk ]; then
-              echo "Android: signed APK included and verified."
-            else
-              echo "Android: no installable APK is attached because the persistent release-signing secrets are not configured. An unsigned APK is intentionally not distributed."
-            fi
+            test -s release-assets/android/MetaClean-Android.apk
+            test -s release-assets/android/MetaClean-Android.apk.sha256
+            echo "Android: signed APK included and verified."
             echo
             echo "This is a staged native preview. The legacy Termux Python/Go implementation remains available while feature parity is completed."
           } > release-notes.md
@@ -320,7 +384,15 @@ jobs:
             release-assets/MetaClean-Android.apk.sha256
             release-assets/MetaClean-linux-x86_64.tar.xz
             release-assets/MetaClean-linux-x86_64.tar.xz.sha256
+            release-assets/MetaClean-linux-x86_64.deb
+            release-assets/MetaClean-linux-x86_64.deb.sha256
+            release-assets/MetaClean-linux-x86_64.rpm
+            release-assets/MetaClean-linux-x86_64.rpm.sha256
             release-assets/MetaClean-linux-aarch64.tar.xz
             release-assets/MetaClean-linux-aarch64.tar.xz.sha256
+            release-assets/MetaClean-linux-aarch64.deb
+            release-assets/MetaClean-linux-aarch64.deb.sha256
+            release-assets/MetaClean-linux-aarch64.rpm
+            release-assets/MetaClean-linux-aarch64.rpm.sha256
             release-assets/MetaClean-windows-x86_64.zip
             release-assets/MetaClean-windows-x86_64.zip.sha256
