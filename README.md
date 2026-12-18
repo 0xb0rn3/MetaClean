@@ -17,13 +17,13 @@ To build from source, run the self-bootstrapping script for your platform. The s
 
 The Android app and desktop apps share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go.
 
-**Current preview release:** [MetaClean v0.1.0-preview.2](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.2) (pre-release).
+**Current preview release:** [MetaClean v0.1.0-preview.3](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.3) (pre-release).
 
 Published binaries and SHA-256 files:
-- **Android:** [Universal debug-signed APK](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-android-universal-debug.apk) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-android-universal-debug.apk.sha256)
-- **Windows x86-64:** [Standalone EXE](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.exe) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.exe.sha256) · [ZIP installer bundle](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.zip) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.zip.sha256)
-- **Linux x86-64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.deb) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.rpm)
-- **Linux ARM64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.deb) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.rpm)
+- **Android:** [Universal debug-signed APK](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-android-universal-debug.apk) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-android-universal-debug.apk.sha256)
+- **Windows x86-64:** [Standalone EXE](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-windows-x86_64.exe) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-windows-x86_64.exe.sha256) · [ZIP installer bundle](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-windows-x86_64.zip) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-windows-x86_64.zip.sha256)
+- **Linux x86-64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-linux-x86_64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-linux-x86_64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-linux-x86_64.deb) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-linux-x86_64.rpm)
+- **Linux ARM64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-linux-aarch64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-linux-aarch64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-linux-aarch64.deb) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.3/MetaClean-linux-aarch64.rpm)
 
 Every downloadable APK, executable and package has a SHA-256 checksum. Android's published APK is signed with a temporary CI debug key, not a personal release key. A new CI build has a different signing identity: uninstall the previous CI APK before installing the next one. Android uninstalling removes MetaClean's app-local data, so export anything you need first. The Android scripts automatically install JDK, Rust, SDK Command-line Tools, pinned SDK/NDK packages, Gradle and cargo-ndk. A personal-release build can use a stable user-owned signing key.
 
@@ -67,7 +67,7 @@ The script installs Rustup and Visual Studio 2022 Build Tools with the C++ workl
 
 ### Windows desktop
 
-Download the standalone `MetaClean.exe` or the ZIP installer bundle from the [current release](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.2). The ZIP includes per-user installation and uninstall scripts. Run `install-windows.ps1` from the extracted folder to install under `%LOCALAPPDATA%\Programs\MetaClean`; administrator rights are not required.
+Download the standalone `MetaClean.exe` or the ZIP installer bundle from the [current release](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.3). The ZIP includes per-user installation and uninstall scripts. Run `install-windows.ps1` from the extracted folder to install under `%LOCALAPPDATA%\Programs\MetaClean`; administrator rights are not required.
 
 
 ## Metadata identity and privacy profiles
@@ -115,7 +115,7 @@ The desktop LAN host currently accepts up to 25 JPEG, PNG, WebP, MP4 or MOV file
 
 ## Android app
 
-The Android app uses the same shared Rust engine and Slint source but a platform-specific MediaStore bridge. Android controls which photos and videos are available to the app; selected/partial media access is respected. The APK does not require Termux, Python, Go, Flask or a browser server. A universal debug-signed APK is now attached to the [current release](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.2). Each CI release uses a temporary debug signing key, so uninstall the previous CI APK before installing a newer one; uninstalling removes app-local data. Use the personal-release build scripts below to sign builds with a stable keystore you control.
+The Android app uses the same shared Rust engine and Slint source but a platform-specific MediaStore bridge. Android controls which photos and videos are available to the app; selected/partial media access is respected. The APK does not require Termux, Python, Go, Flask or a browser server. A universal debug-signed APK is now attached to the [current release](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.3). Each CI release uses a temporary debug signing key, so uninstall the previous CI APK before installing a newer one; uninstalling removes app-local data. Use the personal-release build scripts below to sign builds with a stable keystore you control.
 
 ### Automated local build
 
