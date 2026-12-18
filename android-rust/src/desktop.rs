@@ -602,6 +602,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.set_status_message(format!("Showing {} {} · {} files indexed", rows.len(), tab.to_ascii_lowercase(), saved.len()).into());
                     }
                 }
+                "search" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let tab = window.get_active_tab().to_string();
+                    let query = window.get_search_query().to_string();
+                    let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
+                    let rows = rows_for(&saved, &tab, &query);
+                    window.set_media_items(slint::ModelRc::from(rows.as_slice()));
+                    window.set_status_message(if query.trim().is_empty() {
+                        format!("Showing {} {} · {} files indexed", rows.len(), tab.to_ascii_lowercase(), saved.len()).into()
+                    } else {
+                        format!("{} matches for '{}' · {} files indexed", rows.len(), query.trim(), saved.len()).into()
+                    });
+                }
                 "select-media" => {
                     let Some(window) = weak_window.upgrade() else { return; };
                     let id = window.get_selected_media_id().to_string();
