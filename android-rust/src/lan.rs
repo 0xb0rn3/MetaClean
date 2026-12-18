@@ -248,12 +248,12 @@ async fn portal(
     let html = format!(r#"<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><meta name="referrer" content="no-referrer">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#050608">
 <title>MetaClean · Private transfer</title>
 <style>
 :root{{color-scheme:dark;--bg:#050608;--surface:#0C0F12;--raised:#151A1F;--text:#F1F4F5;--muted:#B3BDC3;--dim:#87939A;--line:#303940;--accent:#8BC9A7;--accent-ink:#101B16}}
-*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;padding:24px 16px;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;place-items:center}}
+*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;min-height:100svh;padding:max(24px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;place-items:center}}
 main{{width:min(100%,620px)}}section{{padding:clamp(20px,5vw,34px);border:1px solid var(--line);border-radius:12px;background:var(--surface)}}
 .brand{{display:flex;align-items:center;gap:10px;margin-bottom:32px}}.mark{{width:32px;height:32px;display:grid;place-items:center;border-radius:8px;background:#D6E0E4;color:#11171B;font:800 13px ui-monospace,monospace}}
 .tag{{margin-left:auto;padding:5px 8px;border:1px solid var(--line);border-radius:6px;color:var(--dim);font:10px ui-monospace,monospace;letter-spacing:.07em}}
@@ -264,6 +264,7 @@ label{{display:block;margin:0 0 9px;font-size:13px;font-weight:600}}
 input[type=file]{{display:block;width:100%;min-height:96px;padding:18px;border:1px dashed #52615A;border-radius:8px;background:#101519;color:var(--muted)}}
 button{{width:100%;min-height:50px;margin-top:22px;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:var(--accent-ink);font:650 14px system-ui,sans-serif}}
 button:disabled{{opacity:.55}}.note{{margin-top:24px;padding:14px 15px;border:1px solid var(--line);border-radius:8px;background:var(--raised);font-size:12px;line-height:1.6}}
+@media(max-width:440px){{section{{padding:22px 18px}}.brand{{margin-bottom:26px}}h1{{font-size:clamp(28px,8vw,38px)}}}}
 .note strong{{display:block;margin-bottom:4px;color:var(--text)}}small{{display:block;margin-top:12px;color:var(--dim)}}
 </style></head><body><main><section>
 <div class="brand"><span class="mark">M</span><strong>MetaClean</strong><span class="tag">PRIVATE TRANSFER</span></div>
