@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light"><meta name="theme-color" content="#050708">
-  <meta name="description" content="MetaClean Linux desktop preview downloads with SHA-256 checksums. Android users build their APK locally from source; no APK or Windows desktop package is distributed.">
+  <meta name="description" content="Download MetaClean for Android, Windows x86-64, Linux x86-64 and Linux ARM64. Public binaries include SHA-256 checksums.">
   <link rel="canonical" href="https://metaclean-29n.pages.dev/download.html">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <meta property="og:title" content="MetaClean · Platform downloads">
-  <meta property="og:description" content="Download the public Linux native preview packages. Android users can compile locally from source.">
+  <meta property="og:description" content="Public Android APK, Windows desktop executable and Linux desktop packages, with SHA-256 checksums.">
   <meta property="og:image" content="https://metaclean-29n.pages.dev/og-image.svg">
   <meta name="twitter:card" content="summary_large_image"><link rel="stylesheet" href="site.css"><script src="site.js" defer></script>
   <title>MetaClean · Platform downloads</title>
@@ -20,33 +20,40 @@
     <div class="header-tools"><span class="build-state"><span class="state-dot" aria-hidden="true"></span> Native preview</span><button class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false" data-theme-toggle><span aria-hidden="true">◐</span></button></div>
   </header>
   <main id="main" class="page-shell">
-    <p class="eyebrow"><span>NATIVE APPS</span><span class="eyebrow-rule"></span><span>PRE-RELEASE V0.1.0-PREVIEW.1</span></p>
+    <p class="eyebrow"><span>NATIVE APPS</span><span class="eyebrow-rule"></span><span>PRE-RELEASE V0.1.0-PREVIEW.2</span></p>
     <h1>Platform downloads</h1>
-    <p class="page-intro">The public desktop builds are Linux-only. Android uses the same Rust engine and Slint interface, but APKs are built and signed locally by each user from source.</p>
-    <div class="page-meta"><span>Rust / Slint</span><span>Public desktop: Linux only</span><span>Local-first processing</span></div>
+    <p class="page-intro">MetaClean v0.1.0-preview.2 provides a universal Android APK, a Windows x86-64 desktop executable, and Linux desktop packages for x86-64 and ARM64. Every published binary includes a SHA-256 checksum.</p>
+    <div class="page-meta"><span>Rust / Slint</span><span>Android · Windows · Linux</span><span>Local-first processing</span></div>
 
-    <section class="page-panel" id="desktop-downloads" aria-labelledby="desktop-release-state">
-      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Linux preview published</span>
-      <h2 id="desktop-release-state">Linux · v0.1.0-preview.1</h2>
-      <p>The current public preview contains portable Linux x86-64 and ARM64 archives. Each archive has a separate SHA-256 checksum. Future Linux releases will also include the verified .deb and .rpm packages.</p>
+    <section class="page-panel" id="android-downloads" aria-labelledby="android-release-state">
+      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Android APK published</span>
+      <h2 id="android-release-state">Android · Universal debug APK</h2>
+      <p>Install the APK on Android 8.0 or newer. It includes Rust libraries for arm64-v8a, armeabi-v7a and x86_64. The APK is signed with a temporary CI debug key, not a personal release key.</p>
       <ul>
-        <li><strong>Linux x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-x86_64.tar.xz">Download portable archive</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-x86_64.tar.xz.sha256">SHA-256</a></li>
-        <li><strong>Linux ARM64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz">Download portable archive</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz.sha256">SHA-256</a></li>
+        <li><strong>Android APK:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-android-universal-debug.apk">Download APK</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-android-universal-debug.apk.sha256">SHA-256</a></li>
       </ul>
-      <p>Linux archives target mainstream glibc distributions and require a graphical X11 or Wayland session plus the system runtime libraries. They are not universal static binaries. The current preview does not yet include .deb, .rpm or AppImage packages; .deb and .rpm are being prepared for the next Linux release. Windows desktop binaries are not publicly distributed.</p>
+      <p><strong>Reinstall note:</strong> each CI build uses a new temporary signing key. Before installing a newer APK, uninstall the previous CI build. Android removes the app's local data during uninstall, so export anything you want to keep first. The source build scripts still support a personal keystore for users who need a stable signing identity across updates.</p>
     </section>
 
-    <section class="page-panel" aria-labelledby="android-release-state">
-      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Source build only</span>
-      <h2 id="android-release-state">Build your own Android APK</h2>
-      <p>Android APKs are intentionally not distributed. Build the app from the public source repository on your own computer. The included scripts install the pinned Android SDK/NDK components, compile the Rust libraries for arm64-v8a, armeabi-v7a and x86_64, assemble the APK, verify its signature and create a SHA-256 checksum.</p>
-      <p>On your build computer, clone the source repository first:</p>
-      <pre><code>git clone https://github.com/0xb0rn3/MetaClean.git
-cd MetaClean</code></pre>
-      <p><strong>Linux, macOS or WSL2:</strong> <code>bash scripts/build-android.sh</code></p>
-      <p><strong>Windows PowerShell:</strong> <code>./scripts/build-android.ps1</code></p>
-      <p>The default debug build needs no signing passwords or GitHub secrets; Gradle signs it with the debug key stored locally on your computer. You can also choose a personal release build. That mode can generate a private keystore or use an existing one, then prompts for the alias and passwords with hidden input. The keystore and credentials remain on your computer; they are never sent to GitHub. Keep the same personal keystore if you need to install later updates over an existing personal release build.</p>
-      <p>Prerequisites: Git, Rustup/Cargo, JDK 17 or newer, and Android Studio's Android SDK Command-line Tools (latest). Full build instructions are in the <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean#android-app">Android README section</a>.</p>
+    <section class="page-panel" id="windows-downloads" aria-labelledby="windows-release-state">
+      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Windows desktop published</span>
+      <h2 id="windows-release-state">Windows · x86-64</h2>
+      <p>Download the standalone native executable or the ZIP bundle. The ZIP includes per-user install and uninstall PowerShell scripts; administrator rights are not required.</p>
+      <ul>
+        <li><strong>Standalone executable:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.exe">Download EXE</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.exe.sha256">SHA-256</a></li>
+        <li><strong>Installer bundle:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.zip">Download ZIP</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.zip.sha256">SHA-256</a></li>
+      </ul>
+    </section>
+
+    <section class="page-panel" id="desktop-downloads" aria-labelledby="desktop-release-state">
+      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Linux desktop packages published</span>
+      <h2 id="desktop-release-state">Linux · x86-64 and ARM64</h2>
+      <p>Choose the package matching your distribution and CPU architecture. Portable archives, Debian packages and RPM packages are built from the same native Rust desktop application.</p>
+      <ul>
+        <li><strong>Linux x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.tar.xz">Portable archive</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.tar.xz.sha256">SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.deb">DEB</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.deb.sha256">DEB SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.rpm">RPM</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.rpm.sha256">RPM SHA-256</a></li>
+        <li><strong>Linux ARM64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.tar.xz">Portable archive</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.tar.xz.sha256">SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.deb">DEB</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.deb.sha256">DEB SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.rpm">RPM</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.rpm.sha256">RPM SHA-256</a></li>
+      </ul>
+      <p>Linux packages target mainstream glibc distributions and require a graphical X11 or Wayland session plus compatible system runtime libraries. They are not universal static binaries.</p>
     </section>
 
     <h2>Identity profiles and format limits</h2>
@@ -54,11 +61,11 @@ cd MetaClean</code></pre>
     <p>Recognized social-app metadata signatures, including Facebook/Meta FBMD markers, are reported as embedded metadata evidence. Their presence is not proof of a platform-side upload or account record.</p>
 
     <h2>Install instructions</h2>
-    <p>For Linux, extract the matching architecture archive, then run <code>sh install-linux.sh</code>. See the repository README for details and compatibility notes.</p>
+    <p><strong>Windows:</strong> extract the ZIP, then run <code>install-windows.ps1</code> in PowerShell. <strong>Linux:</strong> extract the matching architecture archive, then run <code>sh install-linux.sh</code>. Android: enable installation from your browser or file manager when prompted, then open the downloaded APK.</p>
 
     <h2>Release and source</h2>
-    <p><a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.1">Open MetaClean v0.1.0-preview.1 on GitHub</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean">Source repository</a>.</p>
+    <p><a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.2">Open MetaClean v0.1.0-preview.2 on GitHub</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean">Source repository</a>.</p>
   </main>
-  <footer class="site-footer"><div class="shell footer-top"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M</span><span class="brand-name">MetaClean</span></a><p>Media metadata, made visible.</p><nav aria-label="Footer navigation"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="cookies.html">Cookies</a><a href="./">Home</a><a href="https://github.com/0xb0rn3/MetaClean">GitHub ↗</a></nav></div><div class="shell footer-bottom"><span>© 2026 MetaClean project</span><span>Linux downloads available · Android source build</span></div></footer>
+  <footer class="site-footer"><div class="shell footer-top"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M</span><span class="brand-name">MetaClean</span></a><p>Media metadata, made visible.</p><nav aria-label="Footer navigation"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="cookies.html">Cookies</a><a href="./">Home</a><a href="https://github.com/0xb0rn3/MetaClean">GitHub ↗</a></nav></div><div class="shell footer-bottom"><span>© 2026 MetaClean project</span><span>Android · Windows · Linux downloads available</span></div></footer>
 </body>
 </html>
