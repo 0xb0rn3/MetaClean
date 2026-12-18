@@ -10,6 +10,10 @@ on:
       - "install.ps1"
       - "update.ps1"
       - "README.md"
+      - "scripts/**"
+      - "android/**"
+      - "android-rust/**"
+      - "site/**"
       - ".github/workflows/**"
 
 permissions:
@@ -57,6 +61,7 @@ jobs:
           bash -n metaclean/update.sh
           bash -n install.sh
           bash -n install-linux.sh
+          bash -n scripts/build-android.sh
           python - <<'PY'
           from pathlib import Path
           import ast
@@ -96,6 +101,9 @@ jobs:
           PY
           if command -v pwsh >/dev/null 2>&1; then
             pwsh -NoLogo -NoProfile -Command '$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "install.ps1"), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }'
+          fi
+          if command -v pwsh >/dev/null 2>&1; then
+            pwsh -NoLogo -NoProfile -Command '$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile("scripts/build-android.ps1", [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }'
           fi
 
       - name: Run Python regression suite with required Go engine
