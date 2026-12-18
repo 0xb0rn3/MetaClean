@@ -38,7 +38,7 @@ function Ensure-Jdk {
     if ($valid) { return }
     Info "Installing Temurin JDK 17. Windows will request administrator approval."
     $msi = Join-Path $env:TEMP "metaclean-temurin17.msi"
-    Invoke-WebRequest -UseBasicParsing -Uri "https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse?project=jdk" -OutFile $msi
+    Invoke-WebRequest -UseBasicParsing -Uri "https://api.adoptium.net/v3/installer/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse?project=jdk" -OutFile $msi
     $p = Start-Process msiexec.exe -Verb RunAs -Wait -PassThru -ArgumentList @("/i",$msi,"/qn","/norestart","ADDLOCAL=FeatureMain,FeatureEnvironment,FeatureJarFileRunWith,FeatureJavaHome")
     if ($p.ExitCode -notin @(0,3010)) { Fail "JDK installer exited with code $($p.ExitCode)." }
     Remove-Item $msi -Force -ErrorAction SilentlyContinue
