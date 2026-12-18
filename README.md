@@ -45,7 +45,7 @@ The GUI requires an X11 or Wayland desktop session and the corresponding runtime
 
 ### Windows desktop
 
-Windows builds are exercised in CI for compatibility, but Windows desktop binaries are not included in public releases.
+Download the standalone `MetaClean.exe` or the ZIP installer bundle from the [current release](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.2). The ZIP includes per-user installation and uninstall scripts. Run `install-windows.ps1` from the extracted folder to install under `%LOCALAPPDATA%\Programs\MetaClean`; administrator rights are not required.
 
 
 ## Metadata identity and privacy profiles
@@ -93,7 +93,7 @@ The desktop LAN host currently accepts up to 25 JPEG, PNG, WebP, MP4 or MOV file
 
 ## Android app
 
-The Android app uses the same shared Rust engine and Slint source but a platform-specific MediaStore bridge. Android controls which photos and videos are available to the app; selected/partial media access is respected. The APK does not require Termux, Python, Go, Flask or a browser server. **Android APKs are not distributed publicly; build your own copy from the source repository.**
+The Android app uses the same shared Rust engine and Slint source but a platform-specific MediaStore bridge. Android controls which photos and videos are available to the app; selected/partial media access is respected. The APK does not require Termux, Python, Go, Flask or a browser server. A universal debug-signed APK is now attached to the [current release](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.2). Each CI release uses a temporary debug signing key, so uninstall the previous CI APK before installing a newer one; uninstalling removes app-local data. Use the personal-release build scripts below to sign builds with a stable keystore you control.
 
 ### Automated local build
 
