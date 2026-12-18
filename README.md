@@ -9,8 +9,8 @@ MetaClean is moving to one shared Rust codebase with a common Slint interface an
 | Edition | Package | Interface and processing |
 |---|---|---|
 | **Android** | Native APK build verified; signed release pending | Slint UI, Android MediaStore bridge and shared Rust metadata engine |
-| **Linux x86-64** | `.tar.xz` portable package | Native Rust desktop app, local file index, parallel duplicate scan and private LAN host |
-| **Linux ARM64** | `.tar.xz` portable package | Same application and shared Rust engine, compiled for AArch64 |
+| **Linux x86-64** | `.tar.xz` portable archive, `.deb` and `.rpm` packages | Native Rust desktop app, local file index, parallel duplicate scan and private LAN host |
+| **Linux ARM64** | `.tar.xz` portable archive, `.deb` and `.rpm` packages | Same application and shared Rust engine, compiled for AArch64 |
 | **Windows x86-64** | `.zip` containing `MetaClean.exe` | Native Rust desktop app with a per-user PowerShell installer |
 
 The Android app and desktop app share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go.
@@ -22,9 +22,11 @@ Published desktop packages:
 - [Linux ARM64 archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz.sha256)
 - [Windows x86-64 ZIP containing MetaClean.exe](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-windows-x86_64.zip) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-windows-x86_64.zip.sha256)
 
-**Android:** the native APK build passed package verification, but this preview does not include a signed APK. The workflow skipped APK signing and upload, so do not install or distribute its unsigned build. Check [GitHub Releases](https://github.com/0xb0rn3/MetaClean/releases) for the next signed Android package.
+**Next native preview packaging:** the build workflow now produces .deb and .rpm packages for Linux x86-64 and ARM64 alongside portable archives. These new installer formats will be added to release downloads after the package matrix passes CI; they are not attached to preview.1.
 
-These are preview binaries, not a claim of universal Linux distro compatibility. The Linux archives target mainstream glibc distributions and require the system's X11 or Wayland runtime. Do not treat temporary Actions artifacts or source archives as installable releases.
+**Android:** the native APK build passed package verification, but preview.1 does not include a signed APK. Its workflow skipped APK signing and upload, so do not install or distribute the unsigned build. The signing workflow is being corrected to validate the four Actions secrets directly and fail a tagged release if any are missing.
+
+These are preview binaries, not a claim of universal Linux distro compatibility. GNU/Linux packages target mainstream glibc distributions and require compatible X11 or Wayland runtime libraries. Do not treat temporary Actions artifacts or source archives as installable releases.
 
 ## Native desktop app
 
@@ -91,7 +93,7 @@ This feature is a metadata privacy tool, not a way to defeat content recognition
 - **LAN transfer:** optional and off by default. Starting the host binds a private-network listener on an ephemeral port and generates a temporary bearer link. Uploads are size-limited, same-origin checked, processed by the Rust container engine and returned as a ZIP. Stop the host to revoke the link.
 - **Profiles:** reusable identity profiles and a local pseudonymization salt stay in the user's application configuration folder. Each field can independently be preserved, removed, replaced or pseudonymized. Custom fields currently include Make, Model, Software, Artist/Creator, Copyright, Description, capture time, owner name, camera body serial, lens make/model/serial and image-unique ID.
 
-Hashing is streaming and can process large libraries without loading every file into memory. The current format-specific rewrite parsers still stage an individual file in memory; the default rewrite limit is 512 MiB per file and can be adjusted up to 2 GiB with `METACLEAN_MAX_REWRITE_BYTES`. Large-media streaming rewrite support is a separate engineering milestone, so very large videos may be indexed and hashed but rejected for rewriting at the current limit.
+Hashing is streamed and can process large libraries without loading every file into memory. Supported MP4/MOV metadata rewrites now walk the ISO BMFF box tree and copy media payloads in fixed 64 KiB chunks; these video rewrites are not constrained by the staged-buffer ceiling. JPEG, PNG, WebP and custom still-image identity rewrites still use bounded staged buffers with a default 512 MiB per-file limit, configurable up to 2 GiB with `METACLEAN_MAX_REWRITE_BYTES`. Unknown video brands and unsupported containers remain inspection-only.
 
 The desktop LAN host currently accepts up to 25 JPEG, PNG, WebP, MP4 or MOV files per batch, with a 1 GiB aggregate upload limit. Per-file rewrite limits still apply.
 
