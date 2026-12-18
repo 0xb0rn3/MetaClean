@@ -8,10 +8,10 @@ MetaClean uses a shared Rust codebase with a common Slint interface and platform
 
 | Edition | Package | Interface and processing |
 |---|---|---|
-| **Android** | Native APK build verified; signed release pending | Slint UI, Android MediaStore bridge and shared Rust metadata engine |
-| **Linux x86-64** | `.tar.xz` portable archive, `.deb` and `.rpm` packages | Native Rust desktop app, local file index, parallel duplicate scan and private LAN host |
-| **Linux ARM64** | `.tar.xz` portable archive, `.deb` and `.rpm` packages | Same application and shared Rust engine, compiled for AArch64 |
-| **Windows x86-64** | `.zip` containing `MetaClean.exe` | Native Rust desktop app with a per-user PowerShell installer |
+| **Android** | Build locally with the included scripts; no public APK | Slint UI, Android MediaStore bridge and shared Rust metadata engine |
+| **Linux x86-64** | Public `.tar.xz`, `.deb` and `.rpm` packages | Native Rust desktop app, local file index, duplicate scan and private LAN host |
+| **Linux ARM64** | Public `.tar.xz`, `.deb` and `.rpm` packages | Same application and shared Rust engine, compiled for AArch64 |
+| **Windows desktop** | CI verification only; no public package | Desktop target retained for compatibility testing |
 
 The Android app and Linux desktop app share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go. Windows desktop builds remain CI checks and are not distributed.
 
@@ -44,15 +44,10 @@ The per-user installer places the executable in `~/.local/bin`, installs a deskt
 
 The GUI requires an X11 or Wayland desktop session and the corresponding runtime libraries, including XKB common. The GNU/Linux packages target mainstream glibc distributions; they are not static musl binaries and very old distributions may not provide the required system libraries.
 
-### Windows 10/11
+### Windows desktop
 
-Extract `MetaClean-windows-x86_64.zip`. In PowerShell, run:
+Windows builds are exercised in CI for compatibility, but Windows desktop binaries are not included in public releases.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
-```
-
-This installs the executable under the current user's `%LOCALAPPDATA%\Programs\MetaClean` folder and creates a Start Menu shortcut. Administrator rights are not required. You can also launch `MetaClean.exe` directly from the extracted folder. Run `uninstall-windows.ps1` to remove the app and shortcut.
 
 ## Metadata identity and privacy profiles
 
