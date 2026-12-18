@@ -6,26 +6,26 @@ MetaClean uses a shared Rust codebase with a common Slint interface and platform
 
 ## Native editions
 
-| Edition | Package | Interface and processing |
+| Edition | Public download | Interface and processing |
 |---|---|---|
-| **Android** | Build locally with the included scripts; no public APK | Slint UI, Android MediaStore bridge and shared Rust metadata engine |
-| **Linux x86-64** | Public `.tar.xz`, `.deb` and `.rpm` packages | Native Rust desktop app, local file index, duplicate scan and private LAN host |
-| **Linux ARM64** | Public `.tar.xz`, `.deb` and `.rpm` packages | Same application and shared Rust engine, compiled for AArch64 |
-| **Windows desktop** | CI verification only; no public package | Desktop target retained for compatibility testing |
+| **Android** | Universal debug-signed APK for arm64-v8a, armeabi-v7a and x86_64 | Slint UI, Android MediaStore bridge and shared Rust metadata engine |
+| **Windows x86-64** | Standalone `.exe` and ZIP installer bundle | Native Rust desktop app, local file index, duplicate scan and private LAN host |
+| **Linux x86-64** | Portable `.tar.xz`, Debian `.deb` and RPM `.rpm` | Native Rust desktop app, local file index, duplicate scan and private LAN host |
+| **Linux ARM64** | Portable `.tar.xz`, Debian `.deb` and RPM `.rpm` | Same application and shared Rust engine, compiled for AArch64 |
 
-The Android app and Linux desktop app share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go. Windows desktop builds remain CI checks and are not distributed.
+The Android app and desktop apps share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go.
 
-**Current preview release:** [MetaClean v0.1.0-preview.1](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.1) (pre-release).
+**Current preview release:** [MetaClean v0.1.0-preview.2](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.2) (pre-release).
 
-Published desktop packages:
-- [Linux x86-64 archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-x86_64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-x86_64.tar.xz.sha256)
-- [Linux ARM64 archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.1/MetaClean-linux-aarch64.tar.xz.sha256)
+Published binaries and SHA-256 files:
+- **Android:** [Universal debug-signed APK](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-android-universal-debug.apk) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-android-universal-debug.apk.sha256)
+- **Windows x86-64:** [Standalone EXE](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.exe) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.exe.sha256) · [ZIP installer bundle](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.zip) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-windows-x86_64.zip.sha256)
+- **Linux x86-64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.deb) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.rpm)
+- **Linux ARM64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.deb) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.rpm)
 
-**Next native preview packaging:** the build workflow now produces .deb and .rpm packages for Linux x86-64 and ARM64 alongside portable archives. These new installer formats will be added to release downloads after the package matrix passes CI; they are not attached to preview.1.
+Every downloadable APK, executable and package has a SHA-256 checksum. Android's published APK is signed with a temporary CI debug key, not a personal release key. A new CI build has a different signing identity: uninstall the previous CI APK before installing the next one. Android uninstalling removes MetaClean's app-local data, so export anything you need first. The local personal-release build scripts remain available when a stable user-owned signing key is required.
 
-**Android:** public releases do not contain APKs. Android users compile from source with `scripts/build-android.sh` (Linux, macOS or WSL2) or `scripts/build-android.ps1` (Windows). The scripts build the shared Rust libraries, prepare the Android SDK/NDK components, assemble an APK and verify its signature. A debug build uses the locally managed Gradle debug key automatically; an optional personal release build prompts for a local keystore and passwords. No GitHub signing secrets are needed, and no APK or signing credentials are uploaded. Keep the same local keystore to install future personal-release updates over an existing install.
-
-These are preview binaries, not a claim of universal Linux distro compatibility. GNU/Linux packages target mainstream glibc distributions and require compatible X11 or Wayland runtime libraries. Do not treat temporary Actions artifacts or source archives as installable releases.
+These are preview binaries, not a claim of universal Linux distro compatibility. GNU/Linux packages target mainstream glibc distributions and require compatible X11 or Wayland runtime libraries. Windows packages target Windows x86-64.
 
 ## Native desktop app
 
