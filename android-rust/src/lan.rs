@@ -249,7 +249,7 @@ async fn portal(
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="dark"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#050608">
+<meta name="color-scheme" content="dark"><meta name="referrer" content="no-referrer"><meta name="theme-color" content='#050608'>
 <title>MetaClean · Private transfer</title>
 <style>
 :root{{color-scheme:dark;--bg:#050608;--surface:#0C0F12;--raised:#151A1F;--text:#F1F4F5;--muted:#B3BDC3;--dim:#87939A;--line:#303940;--accent:#8BC9A7;--accent-ink:#101B16}}
