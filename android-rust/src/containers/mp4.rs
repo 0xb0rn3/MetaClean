@@ -64,6 +64,7 @@ fn rewrite_boxes(data: &[u8], remove_c2pa: bool, depth: usize) -> Result<(Vec<u8
 
         let c2pa_box = kind == *b"uuid" && payload.len() >= 16 && payload[..16] == C2PA_UUID;
         if kind == *b"udta" || (remove_c2pa && c2pa_box) {
+            append_free_box(&mut output, box_size, large_size)?;
             removed += 1;
             pos = end;
             continue;
@@ -99,7 +100,8 @@ fn rewrite_children(data: &[u8], remove_c2pa: bool, depth: usize, in_meta: bool)
         if data.len() - pos < 8 { return Err(ContainerError::Invalid); }
         let size32 = u32::from_be_bytes(data[pos..pos + 4].try_into().map_err(|_| ContainerError::Invalid)?);
         let kind = &data[pos + 4..pos + 8];
-        let size = if size32 == 1 {
+        let large_size = size32 == 1;
+        let size = if large_size {
             if data.len() - pos < 16 { return Err(ContainerError::Invalid); }
             usize::try_from(u64::from_be_bytes(data[pos + 8..pos + 16].try_into().map_err(|_| ContainerError::Invalid)?))
                 .map_err(|_| ContainerError::LimitExceeded)?
@@ -112,6 +114,7 @@ fn rewrite_children(data: &[u8], remove_c2pa: bool, depth: usize, in_meta: bool)
             return Err(ContainerError::Invalid);
         }
         if kind == b"ilst" || kind == b"keys" || kind == b"xml " || kind == b"bxml" {
+            append_free_box(&mut output, size, large_size)?;
             removed += 1;
         } else {
             let (rewritten, nested_removed) = rewrite_boxes(&data[pos..pos + size], remove_c2pa, depth + 1)?;
@@ -121,6 +124,29 @@ fn rewrite_children(data: &[u8], remove_c2pa: bool, depth: usize, in_meta: bool)
         pos += size;
     }
     Ok((output, removed))
+}
+
+fn append_free_box(output: &mut Vec<u8>, box_size: usize, large: bool) -> Result<(), ContainerError> {
+    // Keep the original atom size and all following media offsets unchanged.
+    // A same-size free atom carries none of the removed metadata payload.
+    let header_len = if large { 16usize } else { 8usize };
+    if box_size < header_len {
+        return Err(ContainerError::Invalid);
+    }
+    if large {
+        let size = u64::try_from(box_size).map_err(|_| ContainerError::LimitExceeded)?;
+        output.extend_from_slice(&1u32.to_be_bytes());
+        output.extend_from_slice(b"free");
+        output.extend_from_slice(&size.to_be_bytes());
+    } else {
+        let size = u32::try_from(box_size).map_err(|_| ContainerError::LimitExceeded)?;
+        output.extend_from_slice(&size.to_be_bytes());
+        output.extend_from_slice(b"free");
+    }
+    let payload_len = box_size.checked_sub(header_len).ok_or(ContainerError::Invalid)?;
+    let end = output.len().checked_add(payload_len).ok_or(ContainerError::LimitExceeded)?;
+    output.resize(end, 0);
+    Ok(())
 }
 
 fn append_box(output: &mut Vec<u8>, kind: &[u8; 4], payload: &[u8], large: bool) -> Result<(), ContainerError> {
