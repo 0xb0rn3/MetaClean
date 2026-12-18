@@ -90,7 +90,7 @@ fi
 export PATH="$HOME/.cargo/bin:$PATH"
 have rustup && have cargo || die "Rustup/Cargo installation did not complete."
 have java && have keytool || die "JDK bootstrap did not complete."
-JAVA_VERSION="$(java -version 2>&1 | awk -F '"' '/version/ { split($2, v, "."); if (v[1] == "1") print v[2]; else print v[1]; exit }')"
+JAVA_VERSION="$(java -version 2>&1 | awk -F '"' '/version/ { split($2, v, /[.]/); if (v[1] == "1") print v[2]; else print v[1]; exit }')"
 [[ "$JAVA_VERSION" =~ ^[0-9]+$ ]] && (( JAVA_VERSION >= 17 )) || die "JDK 17 or newer is required; found '$JAVA_VERSION'."
 
 if [[ "$(uname -s)" == "Darwin" ]]; then SDK_DEFAULT="$HOME/Library/Android/sdk"; else SDK_DEFAULT="$HOME/Android/Sdk"; fi
