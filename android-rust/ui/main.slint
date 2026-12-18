@@ -454,44 +454,7 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                HorizontalLayout {
-                    height: 44px;
-                    spacing: 8px;
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        background: #D6E0E4;
-                        border-radius: 9px;
-                        TouchArea {
-                            clicked => { root.action("grant-media-access"); }
-                            Text {
-                                text: root.source-action-label;
-                                color: #11171B;
-                                font-size: 12px;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        background: #151A1F;
-                        border-color: #3A474E;
-                        border-width: 1px;
-                        border-radius: 9px;
-                        TouchArea {
-                            clicked => { root.action("scan"); }
-                            Text {
-                                text: root.is-desktop ? "Refresh index" : "Scan media";
-                                color: #F1F4F5;
-                                font-size: 12px;
-                                font-weight: 650;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                }
+
                 if root.is-desktop : Rectangle {
                     background: #0C0F12;
                     border-color: #303940;
