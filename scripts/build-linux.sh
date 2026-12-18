@@ -2,7 +2,7 @@
 # Self-contained native Linux builder: dependencies, Rust, tests, binary,
 # portable archive, DEB/RPM packages and checksums.
 set -Eeuo pipefail
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUST_DIR="$ROOT/android-rust"
 VERSION="$(awk -F '"' '/^version = / {print $2; exit}' "$RUST_DIR/Cargo.toml")"
 ARCH="$(uname -m)"
@@ -46,12 +46,12 @@ install_dependencies(){
   esac
   info "Installing native GUI, Rust and package-build dependencies using $pm."
   case "$pm" in
-    apt-get) as_root apt-get update; as_root apt-get install -y --no-install-recommends "\${packages[@]}" ;;
-    dnf) as_root dnf install -y "\${packages[@]}" ;;
-    yum) as_root yum install -y "\${packages[@]}" ;;
-    pacman) as_root pacman -Sy --needed --noconfirm "\${packages[@]}" ;;
-    zypper) as_root zypper --non-interactive install "\${packages[@]}" ;;
-    apk) as_root apk add --no-cache "\${packages[@]}" ;;
+    apt-get) as_root apt-get update; as_root apt-get install -y --no-install-recommends "${packages[@]}" ;;
+    dnf) as_root dnf install -y "${packages[@]}" ;;
+    yum) as_root yum install -y "${packages[@]}" ;;
+    pacman) as_root pacman -Sy --needed --noconfirm "${packages[@]}" ;;
+    zypper) as_root zypper --non-interactive install "${packages[@]}" ;;
+    apk) as_root apk add --no-cache "${packages[@]}" ;;
   esac
 }
 install_dependencies
@@ -97,10 +97,10 @@ install -D -m 644 "$ROOT/packaging/metaclean.svg" "$DEBROOT/usr/share/icons/hico
 install -D -m 644 "$ROOT/LICENSE" "$DEBROOT/usr/share/doc/metaclean/copyright"
 cat > "$DEBROOT/DEBIAN/control" <<EOF
 Package: metaclean
-Version: \${VERSION}-1
+Version: ${VERSION}-1
 Section: graphics
 Priority: optional
-Architecture: \${DEB_ARCH}
+Architecture: ${DEB_ARCH}
 Depends: libc6, libfontconfig1, libx11-6, libx11-xcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0
 Maintainer: MetaClean Project <contact@oxborn3.com>
 Description: Local-first media metadata inspection and privacy tools
@@ -114,7 +114,7 @@ cp "$BIN" "$RPMROOT/SOURCES/metaclean"
 cp "$ROOT/packaging/metaclean.desktop" "$ROOT/packaging/metaclean.svg" "$ROOT/LICENSE" "$ROOT/NOTICE" "$RPMROOT/SOURCES/"
 cat > "$RPMROOT/SPECS/metaclean.spec" <<SPEC
 Name: metaclean
-Version: \${VERSION}
+Version: ${VERSION}
 Release: 1
 Summary: Local-first media metadata inspection and privacy tools
 License: Apache-2.0
