@@ -50,6 +50,8 @@ jobs:
           cargo fmt --all
           cargo test --features desktop
           cargo clippy --all-targets --features desktop -- -D warnings
+          bash -n ../scripts/build-android.sh
+          bash -n ../scripts/build-linux.sh
 
   android-apk:
     name: Verify Android source build (not a public release)
