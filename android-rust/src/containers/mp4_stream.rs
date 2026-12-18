@@ -333,6 +333,32 @@ mod tests {
     }
 
     #[test]
+    fn c2pa_uuid_removal_remains_opt_in_in_streaming_path() {
+        let ftyp = box_bytes(b"ftyp", b"isom\\0\\0\\0\\0isom");
+        let mut payload = C2PA_UUID.to_vec();
+        payload.extend_from_slice(b"c2pa-manifest");
+        let uuid = box_bytes(b"uuid", &payload);
+        let mut input = ftyp;
+        input.extend(uuid);
+
+        let mut reader = Cursor::new(input.clone());
+        let mut preserve = Cursor::new(Vec::new());
+        let (preserved_len, preserved_removed) =
+            strip_stream(&mut reader, input.len() as u64, &mut preserve, false).unwrap();
+        let preserved = preserve.into_inner();
+        assert_eq!(preserved_removed, 0);
+        assert_eq!(preserved_len as usize, input.len());
+        assert!(preserved.windows(13).any(|window| window == b"c2pa-manifest"));
+
+        let mut reader = Cursor::new(input.clone());
+        let mut remove = Cursor::new(Vec::new());
+        let (_, removed) =
+            strip_stream(&mut reader, input.len() as u64, &mut remove, true).unwrap();
+        assert_eq!(removed, 1);
+        assert!(!remove.into_inner().windows(13).any(|window| window == b"c2pa-manifest"));
+    }
+
+    #[test]
     fn streams_large_media_payload_while_removing_nested_metadata() {
         let ftyp = box_bytes(b"ftyp", b"isom\0\0\0\0isom");
         let mdat = box_bytes(b"mdat", b"video-sample-payload");
