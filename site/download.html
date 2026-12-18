@@ -45,7 +45,7 @@
 cd MetaClean</code></pre>
       <p><strong>Linux, macOS or WSL2:</strong> <code>bash scripts/build-android.sh</code></p>
       <p><strong>Windows PowerShell:</strong> <code>./scripts/build-android.ps1</code></p>
-      <p>The script offers a debug build signed automatically with the local Gradle debug key, or a personal release build. Personal release mode can generate a private keystore or use an existing one, then prompts for the alias and passwords with hidden input. The keystore and credentials remain on your computer; they are never sent to GitHub. Keep the same personal keystore if you need to install later updates over an existing personal release build.</p>
+      <p>The default debug build needs no signing passwords or GitHub secrets; Gradle signs it with the debug key stored locally on your computer. You can also choose a personal release build. That mode can generate a private keystore or use an existing one, then prompts for the alias and passwords with hidden input. The keystore and credentials remain on your computer; they are never sent to GitHub. Keep the same personal keystore if you need to install later updates over an existing personal release build.</p>
       <p>Prerequisites: Git, Rustup/Cargo, JDK 17 or newer, and Android Studio's Android SDK Command-line Tools (latest). Full build instructions are in the <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean#android-app">Android README section</a>.</p>
     </section>
 
@@ -54,7 +54,7 @@ cd MetaClean</code></pre>
     <p>Recognized social-app metadata signatures, including Facebook/Meta FBMD markers, are reported as embedded metadata evidence. Their presence is not proof of a platform-side upload or account record.</p>
 
     <h2>Install instructions</h2>
-    <p>For Linux, extract the matching architecture archive and run <code>sh install-linux.sh</code>. See the <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean#native-desktop-app">repository README</a> for details and compatibility notes.</p>
+    <p>For Linux, extract the matching architecture archive, then run <code>sh install-linux.sh</code>. See the repository README for details and compatibility notes.</p>
 
     <h2>Release and source</h2>
     <p><a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.1">Open MetaClean v0.1.0-preview.1 on GitHub</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean">Source repository</a>.</p>
