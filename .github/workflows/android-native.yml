@@ -412,10 +412,10 @@ jobs:
           prerelease: true
           generate_release_notes: true
           body_path: release-notes.md
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true
           files: |
-            release-assets/MetaClean-Android.apk
-            release-assets/MetaClean-Android.apk.sha256
+            release-assets/android/MetaClean-Android.apk
+            release-assets/android/MetaClean-Android.apk.sha256
             release-assets/MetaClean-linux-x86_64.tar.xz
             release-assets/MetaClean-linux-x86_64.tar.xz.sha256
             release-assets/MetaClean-linux-x86_64.deb
