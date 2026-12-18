@@ -110,5 +110,19 @@ jobs:
           git add MetaClean-Termux.tar.xz metaclean/native/fastscan.go metaclean/native/fastscan_test.go
           if ! git diff --cached --quiet; then
             git commit -m "chore: gofmt native scanner and refresh Termux archive"
-            git push
+            # Other merges can advance main while this archive is being built.
+            # Rebase the generated archive commit onto the latest main and retry
+            # a rejected fast-forward push instead of failing a healthy build.
+            for attempt in 1 2 3 4 5; do
+              git fetch origin main
+              git rebase origin/main
+              if git push origin HEAD:main; then
+                echo "Refreshed source archive pushed to main."
+                exit 0
+              fi
+              echo "main advanced during push attempt $attempt; retrying."
+              sleep "$((attempt * 2))"
+            done
+            echo "::error::Could not push the refreshed source archive after five attempts."
+            exit 1
           fi
