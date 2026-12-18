@@ -20,8 +20,30 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 
+const GIB_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// Desktop LAN batches default to 10 GiB and can be raised to 100 GiB.
+/// Android keeps a smaller 1 GiB default and a 2 GiB ceiling.
+fn configured_max_upload_bytes() -> u64 {
+    let (default_gib, max_gib) = if cfg!(target_os = "android") {
+        (1u64, 2u64)
+    } else {
+        (10u64, 100u64)
+    };
+    let override_gib = std::env::var("METACLEAN_LAN_MAX_UPLOAD_GIB").ok();
+    clamp_upload_gib(override_gib.as_deref(), default_gib, max_gib)
+        .saturating_mul(GIB_BYTES)
+}
+
+fn clamp_upload_gib(value: Option<&str>, default_gib: u64, max_gib: u64) -> u64 {
+    value
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .unwrap_or(default_gib)
+        .clamp(1, max_gib)
+}
+
 const MAX_FILES: usize = 25;
-const MAX_UPLOAD_BYTES: u64 = 1024 * 1024 * 1024;
+
 const STREAM_BUFFER_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, thiserror::Error)]
@@ -184,7 +206,7 @@ pub fn start_host_with_temp_directory(temp_directory: Option<PathBuf>) -> Result
                     .route("/", get(portal))
                     .route("/upload/{token}", post(upload))
                     .route("/health", get(health))
-                    .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES as usize + 2 * 1024 * 1024))
+                    .layer(DefaultBodyLimit::max(usize::try_from(configured_max_upload_bytes()).unwrap_or(usize::MAX).saturating_add(2 * 1024 * 1024)))
                     .with_state(state);
 
                 let server = axum::serve(
@@ -251,7 +273,7 @@ button:disabled{{opacity:.55}}.note{{margin-top:24px;padding:14px 15px;border:1p
 <form id="upload" method="post" action="/upload/{token}" enctype="multipart/form-data">
 <label for="files">Select files</label>
 <input id="files" name="files" type="file" multiple required accept=".jpg,.jpeg,.png,.webp,.mp4,.mov">
-<small>Up to {max_files} files · Maximum {max_mb} MB per batch</small>
+<small>Up to {max_files} files · Maximum {max_gib} GiB per batch</small>
 <button id="submit" type="submit">Upload and clean files</button>
 </form>
 <div class="note"><strong>Temporary, non-destructive processing</strong>Uploads are held in a temporary workspace while processing and transferring. Files on the sending device are never changed. This host does not expose its local media folders.</div>
@@ -260,7 +282,7 @@ button:disabled{{opacity:.55}}.note{{margin-top:24px;padding:14px 15px;border:1p
 <script>
 document.getElementById('upload').addEventListener('submit',function(event){{const files=document.getElementById('files');if(!files.files.length)return;if(files.files.length>{max_files}){{event.preventDefault();alert('Choose no more than {max_files} files.');return;}}const button=document.getElementById('submit');button.disabled=true;button.textContent='Uploading and cleaning…';}});
 </script>
-</body></html>"#, token = state.token, max_files = MAX_FILES, max_mb = MAX_UPLOAD_BYTES / (1024 * 1024));
+</body></html>"#, token = state.token, max_files = MAX_FILES, max_gib = configured_max_upload_bytes() / (1024 * 1024));
     Html(html).into_response()
 }
 
@@ -333,7 +355,7 @@ async fn upload(
                 Err(_) => return StatusCode::BAD_REQUEST.into_response(),
             };
             total_bytes = total_bytes.saturating_add(chunk.len() as u64);
-            if total_bytes > MAX_UPLOAD_BYTES {
+            if total_bytes > configured_max_upload_bytes() {
                 return (StatusCode::PAYLOAD_TOO_LARGE, "Batch exceeds the 1 GB upload limit.").into_response();
             }
             if output.write_all(&chunk).await.is_err() {
@@ -399,7 +421,7 @@ fn create_archive(
     let archive_file = std::fs::File::create(archive_path).map_err(|error| error.to_string())?;
     let mut archive = zip::ZipWriter::new(archive_file);
     let options = SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
+        .compression_method(zip::CompressionMethod::Stored).large_file(true)
         .unix_permissions(0o600);
     let mut cleaned = 0usize;
     let mut unchanged = 0usize;
@@ -453,5 +475,26 @@ mod tests {
     fn public_clients_are_not_accepted() {
         assert!(!private_client("8.8.8.8".parse().unwrap()));
         assert!(private_client("192.168.1.10".parse().unwrap()));
+    }
+}
+
+
+#[cfg(test)]
+mod lan_upload_limit_tests {
+    use super::clamp_upload_gib;
+
+    #[test]
+    fn desktop_upload_limit_is_bounded_and_has_safe_fallbacks() {
+        assert_eq!(clamp_upload_gib(Some("64"), 10, 100), 64);
+        assert_eq!(clamp_upload_gib(Some("999"), 10, 100), 100);
+        assert_eq!(clamp_upload_gib(Some("0"), 10, 100), 1);
+        assert_eq!(clamp_upload_gib(Some("not-a-number"), 10, 100), 10);
+        assert_eq!(clamp_upload_gib(None, 10, 100), 10);
+    }
+
+    #[test]
+    fn android_upload_limit_can_never_exceed_two_gib() {
+        assert_eq!(clamp_upload_gib(Some("20"), 1, 2), 2);
+        assert_eq!(clamp_upload_gib(None, 1, 2), 1);
     }
 }
