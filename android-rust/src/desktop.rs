@@ -19,7 +19,7 @@ use crate::lan::{start_host, HostHandle};
 use crate::metadata::{self, MetadataReport};
 use crate::identity::{FieldPolicy, IdentityField, IdentityProfile};
 use crate::processing::{clean_to_copy, clean_and_replace_with_profile, clean_to_copy_with_profile};
-use crate::{MainWindow, MediaRow};
+use crate::{LanLink, MainWindow, MediaRow};
 
 fn open_external_url(url: &str) -> Result<(), String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
@@ -1066,7 +1066,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Some(existing) = existing {
                         existing.stop();
                         if let Some(window) = weak_window.upgrade() {
-                            let empty_links: Vec<slint::SharedString> = Vec::new();
+                            let empty_links: Vec<LanLink> = Vec::new();
                             window.set_lan_links(slint::ModelRc::from(empty_links.as_slice()));
                             window.set_lan_running(false);
                             window.set_lan_summary("Hosting stopped. All temporary upload links have been revoked.".into());
@@ -1080,8 +1080,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     *host_slot = Some(started);
                                 }
                                 if let Some(window) = weak_window.upgrade() {
-                                    let links: Vec<slint::SharedString> = urls.iter()
-                                        .map(|url| url.as_str().into())
+                                    let links: Vec<LanLink> = urls.iter()
+                                        .map(|url| LanLink {
+                                            label: crate::lan::display_address(url).into(),
+                                            url: url.as_str().into(),
+                                        })
                                         .collect();
                                     window.set_lan_links(slint::ModelRc::from(links.as_slice()));
                                     window.set_lan_running(true);
