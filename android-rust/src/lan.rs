@@ -30,12 +30,16 @@ fn configured_max_upload_bytes() -> u64 {
     } else {
         (10u64, 100u64)
     };
-    let requested_gib = std::env::var("METACLEAN_LAN_MAX_UPLOAD_GIB")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
+    let override_gib = std::env::var("METACLEAN_LAN_MAX_UPLOAD_GIB").ok();
+    clamp_upload_gib(override_gib.as_deref(), default_gib, max_gib)
+        .saturating_mul(GIB_BYTES)
+}
+
+fn clamp_upload_gib(value: Option<&str>, default_gib: u64, max_gib: u64) -> u64 {
+    value
+        .and_then(|text| text.trim().parse::<u64>().ok())
         .unwrap_or(default_gib)
-        .clamp(1, max_gib);
-    requested_gib.saturating_mul(GIB_BYTES)
+        .clamp(1, max_gib)
 }
 
 const MAX_FILES: usize = 25;
@@ -471,5 +475,26 @@ mod tests {
     fn public_clients_are_not_accepted() {
         assert!(!private_client("8.8.8.8".parse().unwrap()));
         assert!(private_client("192.168.1.10".parse().unwrap()));
+    }
+}
+
+
+#[cfg(test)]
+mod lan_upload_limit_tests {
+    use super::clamp_upload_gib;
+
+    #[test]
+    fn desktop_upload_limit_is_bounded_and_has_safe_fallbacks() {
+        assert_eq!(clamp_upload_gib(Some("64"), 10, 100), 64);
+        assert_eq!(clamp_upload_gib(Some("999"), 10, 100), 100);
+        assert_eq!(clamp_upload_gib(Some("0"), 10, 100), 1);
+        assert_eq!(clamp_upload_gib(Some("not-a-number"), 10, 100), 10);
+        assert_eq!(clamp_upload_gib(None, 10, 100), 10);
+    }
+
+    #[test]
+    fn android_upload_limit_can_never_exceed_two_gib() {
+        assert_eq!(clamp_upload_gib(Some("20"), 1, 2), 2);
+        assert_eq!(clamp_upload_gib(None, 1, 2), 1);
     }
 }
