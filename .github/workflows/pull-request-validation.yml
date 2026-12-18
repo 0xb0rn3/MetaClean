@@ -62,6 +62,7 @@ jobs:
           bash -n install.sh
           bash -n install-linux.sh
           bash -n scripts/build-android.sh
+          bash -n scripts/build-linux.sh
           python - <<'PY'
           from pathlib import Path
           import ast
@@ -103,7 +104,7 @@ jobs:
             pwsh -NoLogo -NoProfile -Command '$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "install.ps1"), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }'
           fi
           if command -v pwsh >/dev/null 2>&1; then
-            pwsh -NoLogo -NoProfile -Command '$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile("scripts/build-android.ps1", [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }'
+            pwsh -NoLogo -NoProfile -Command '$files = @("scripts/build-android.ps1", "scripts/build-windows.ps1"); foreach ($file in $files) { $tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 } }'
           fi
 
       - name: Run Python regression suite with required Go engine
