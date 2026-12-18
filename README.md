@@ -2,11 +2,11 @@
 
 **Local-first media metadata inspection, identity controls and verified cleaning.**
 
-MetaClean uses a shared Rust codebase with a common Slint interface and platform adapters. Public prebuilt desktop packages are Linux-only. Android users build the APK locally from source with the included interactive build scripts; Android signing keys and APKs are never collected or published. The older Python/Go browser server remains available for the Termux workflow while its features are migrated.
+MetaClean uses a shared Rust codebase with a common Slint interface and platform adapters. Self-bootstrapping build scripts install the dependencies needed to compile Android, Windows and Linux editions; users do not need to manually assemble the compiler or SDK toolchains. Android signing keys remain local to the builder. The older Python/Go browser server remains available for the Termux workflow while its features are migrated.
 
 ## Native editions
 
-For **manual source builds** on Android, Windows x86-64 and Linux x86-64/ARM64, see the complete [Manual source build guide](docs/BUILDING.md). It includes the required toolchains, exact compile commands, APK signing notes, and packaging commands.
+To build from source, run the self-bootstrapping script for your platform. The scripts automatically install the required system packages, compiler toolchains and SDKs, then build and verify the binaries. See [Build from source](docs/BUILDING.md) for the complete guide.
 
 | Edition | Public download | Interface and processing |
 |---|---|---|
@@ -25,13 +25,23 @@ Published binaries and SHA-256 files:
 - **Linux x86-64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.deb) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-x86_64.rpm)
 - **Linux ARM64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.deb) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.2/MetaClean-linux-aarch64.rpm)
 
-Every downloadable APK, executable and package has a SHA-256 checksum. Android's published APK is signed with a temporary CI debug key, not a personal release key. A new CI build has a different signing identity: uninstall the previous CI APK before installing the next one. Android uninstalling removes MetaClean's app-local data, so export anything you need first. The local personal-release build scripts remain available when a stable user-owned signing key is required.
+Every downloadable APK, executable and package has a SHA-256 checksum. Android's published APK is signed with a temporary CI debug key, not a personal release key. A new CI build has a different signing identity: uninstall the previous CI APK before installing the next one. Android uninstalling removes MetaClean's app-local data, so export anything you need first. The Android scripts automatically install JDK, Rust, SDK Command-line Tools, pinned SDK/NDK packages, Gradle and cargo-ndk. A personal-release build can use a stable user-owned signing key.
 
 These are preview binaries, not a claim of universal Linux distro compatibility. GNU/Linux packages target mainstream glibc distributions and require compatible X11 or Wayland runtime libraries. Windows packages target Windows x86-64.
 
 ## Native desktop app
 
 The desktop edition is built from `android-rust/` using the `desktop` Cargo feature. It indexes a folder locally, inspects supported images and videos, hashes files in parallel, groups exact duplicates, creates verified cleaned copies, and can replace an original only after confirmation and a recovery backup.
+
+### Build Linux desktop packages from source
+
+On Linux x86-64 or ARM64, run this from the repository root:
+
+```sh
+bash scripts/build-linux.sh
+```
+
+The script detects the package manager, installs native build and packaging dependencies, installs Rustup when needed, runs formatting/tests, builds the native executable and creates portable, DEB and RPM packages with SHA-256 files under `dist/`. Use an account with sudo/doas access, or run it as root when the system has no privilege helper.
 
 ### Linux
 
@@ -44,6 +54,16 @@ sh install-linux.sh
 The per-user installer places the executable in `~/.local/bin`, installs a desktop launcher and icon, and does not require administrator access. Use `sh uninstall-linux.sh` to remove the application files without touching media or profiles.
 
 The GUI requires an X11 or Wayland desktop session and the corresponding runtime libraries, including XKB common. The GNU/Linux packages target mainstream glibc distributions; they are not static musl binaries and very old distributions may not provide the required system libraries.
+
+### Build Windows desktop from source
+
+On 64-bit Windows 10/11, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\\scripts\\build-windows.ps1
+```
+
+The script installs Rustup and Visual Studio 2022 Build Tools with the C++ workload and Windows SDK if they are missing. Windows shows the UAC prompt for the compiler installation. The EXE, ZIP installer and checksums are written under `dist/`.
 
 ### Windows desktop
 
@@ -107,6 +127,8 @@ cd MetaClean
 ```
 
 Install Git, Rustup/Cargo, JDK 17 or newer, and Android Studio's **Android SDK Command-line Tools (latest)**. The build helper installs the pinned Android platform/build-tools/NDK components, Rust Android targets, `cargo-ndk`, and Gradle 8.13. It compiles the native Rust libraries for arm64-v8a, armeabi-v7a and x86_64, builds the APK, verifies the package signature and writes a SHA-256 checksum.
+
+The Android scripts also bootstrap the host JDK, Rust, Android SDK command-line tools, pinned SDK/NDK, Gradle and cargo-ndk; Android Studio does not need to be installed separately. On a Mac without Apple's Command Line Tools, macOS requires its one-time OS installation dialog.
 
 On Linux, macOS or WSL2:
 
