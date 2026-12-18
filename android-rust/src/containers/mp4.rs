@@ -187,6 +187,7 @@ mod tests {
         input.extend(moov);
         let (out, removed) = strip(&input, false).unwrap();
         assert_eq!(removed, 1);
+        assert_eq!(out.len(), input.len(), "metadata replacement must preserve atom offsets");
         assert!(!out.windows(8).any(|w| w == b"private "));
         assert!(out.windows(13).any(|w| w == b"video-samples"));
     }
