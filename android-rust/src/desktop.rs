@@ -78,10 +78,10 @@ fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
             return Err(format!("Could not write to {program}: {error}"));
         }
         drop(input);
-        let status = child.wait().map_err(|error| error.to_string())?;
-        if status.success() {
-            return Ok(());
-        }
+        // Clipboard owners such as xclip stay alive while they own the
+        // selection. Detach instead of waiting on a process that may be long-lived.
+        drop(child);
+        return Ok(());
     }
     Err("Clipboard support needs wl-copy (Wayland), xclip, or xsel (X11).".into())
 }
