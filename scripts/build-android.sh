@@ -37,7 +37,7 @@ command -v keytool >/dev/null 2>&1 || die "keytool is missing; install a full JD
 command -v curl >/dev/null 2>&1 || die "curl is required to install the pinned Gradle distribution."
 command -v unzip >/dev/null 2>&1 || die "unzip is required."
 
-JAVA_VERSION="$(java -version 2>&1 | sed -n 's/.*version "\\([0-9][0-9]*\\).*".*/\\1/p' | head -n 1)"
+JAVA_VERSION="$(java -version 2>&1 | awk -F '"' '/version/ { split($2, parts, "."); print parts[1]; exit }')"
 [[ -n "$JAVA_VERSION" ]] || die "Could not determine the Java version."
 (( JAVA_VERSION >= 17 )) || die "JDK 17 or newer is required; found Java $JAVA_VERSION."
 
