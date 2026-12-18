@@ -2,6 +2,7 @@ pub mod jpeg;
 pub mod audio;
 pub mod ooxml;
 pub mod mp4;
+pub mod mp4_stream;
 pub mod png;
 pub mod webp;
 
