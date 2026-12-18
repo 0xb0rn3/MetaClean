@@ -6,6 +6,8 @@ MetaClean uses a shared Rust codebase with a common Slint interface and platform
 
 ## Native editions
 
+For **manual source builds** on Android, Windows x86-64 and Linux x86-64/ARM64, see the complete [Manual source build guide](docs/BUILDING.md). It includes the required toolchains, exact compile commands, APK signing notes, and packaging commands.
+
 | Edition | Public download | Interface and processing |
 |---|---|---|
 | **Android** | Universal debug-signed APK for arm64-v8a, armeabi-v7a and x86_64 | Slint UI, Android MediaStore bridge and shared Rust metadata engine |
