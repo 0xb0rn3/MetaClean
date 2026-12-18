@@ -348,6 +348,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     height: 34px;
                     vertical-alignment: center;
+                    edited => { root.action("search"); }
                 }
             }
         }
