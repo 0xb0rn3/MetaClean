@@ -27,7 +27,7 @@ if (-not $Mode) {
     $Choice = Read-Host "Choose [1/2, default 1]"
     if ($Choice -eq "2") { $Mode = "personal-release" } else { $Mode = "debug" }
 }
-foreach ($Tool in @("rustup", "cargo", "java", "keytool", "curl.exe")) {
+foreach ($Tool in @("rustup", "cargo", "java", "keytool")) {
     if (-not (Get-Command $Tool -ErrorAction SilentlyContinue)) { Fail "Required tool '$Tool' was not found in PATH." }
 }
 $JavaOutput = (& java -version 2>&1 | Out-String)
