@@ -2,7 +2,7 @@
 
 **Local-first media metadata inspection, identity controls and verified cleaning.**
 
-MetaClean is moving to one shared Rust codebase with a common Slint interface and platform adapters. Android, Linux and Windows are built as separate native binaries from the same Rust crate. The older Python/Go browser server remains available for the Termux workflow while its features are migrated.
+MetaClean uses a shared Rust codebase with a common Slint interface and platform adapters. Public prebuilt desktop packages are Linux-only. Android users build the APK locally from source with the included interactive build scripts; Android signing keys and APKs are never collected or published. The older Python/Go browser server remains available for the Termux workflow while its features are migrated.
 
 ## Native editions
 
@@ -13,7 +13,7 @@ MetaClean is moving to one shared Rust codebase with a common Slint interface an
 | **Linux ARM64** | `.tar.xz` portable archive, `.deb` and `.rpm` packages | Same application and shared Rust engine, compiled for AArch64 |
 | **Windows x86-64** | `.zip` containing `MetaClean.exe` | Native Rust desktop app with a per-user PowerShell installer |
 
-The Android app and desktop app share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go.
+The Android app and Linux desktop app share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go. Windows desktop builds remain CI checks and are not distributed.
 
 **Current preview release:** [MetaClean v0.1.0-preview.1](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.1) (pre-release).
 
@@ -24,7 +24,7 @@ Published desktop packages:
 
 **Next native preview packaging:** the build workflow now produces .deb and .rpm packages for Linux x86-64 and ARM64 alongside portable archives. These new installer formats will be added to release downloads after the package matrix passes CI; they are not attached to preview.1.
 
-**Android:** the native APK build passed package verification, but preview.1 does not include a signed APK. Its workflow skipped APK signing and upload, so do not install or distribute the unsigned build. The signing workflow is being corrected to validate the four Actions secrets directly and fail a tagged release if any are missing.
+**Android:** public releases do not contain APKs. Android users compile from source with `scripts/build-android.sh` (Linux, macOS or WSL2) or `scripts/build-android.ps1` (Windows). The scripts build the shared Rust libraries, prepare the Android SDK/NDK components, assemble an APK and verify its signature. A debug build uses the locally managed Gradle debug key automatically; an optional personal release build prompts for a local keystore and passwords. No GitHub signing secrets are needed, and no APK or signing credentials are uploaded. Keep the same local keystore to install future personal-release updates over an existing install.
 
 These are preview binaries, not a claim of universal Linux distro compatibility. GNU/Linux packages target mainstream glibc distributions and require compatible X11 or Wayland runtime libraries. Do not treat temporary Actions artifacts or source archives as installable releases.
 
@@ -99,9 +99,27 @@ The desktop LAN host currently accepts up to 25 JPEG, PNG, WebP, MP4 or MOV file
 
 ## Android app
 
-The Android app uses the same shared Rust engine and Slint source but a platform-specific MediaStore bridge. Android controls which photos and videos are available to the app; selected/partial media access is respected. The APK does not require Termux, Python, Go, Flask or a browser server.
+The Android app uses the same shared Rust engine and Slint source but a platform-specific MediaStore bridge. Android controls which photos and videos are available to the app; selected/partial media access is respected. The APK does not require Termux, Python, Go, Flask or a browser server. **Android APKs are not distributed publicly; build your own copy from the source repository.**
 
-Install only the signed APK attached to an official GitHub Release. Android may ask you to allow the browser or file manager to install apps from that source. Install updates over the existing app so local data remains available.
+### Automated local build
+
+Install Git, Rustup/Cargo, JDK 17 or newer, and Android Studio's **Android SDK Command-line Tools (latest)**. The build helper installs the pinned Android platform/build-tools/NDK components, Rust Android targets, `cargo-ndk`, and Gradle 8.13. It compiles the native Rust libraries for arm64-v8a, armeabi-v7a and x86_64, builds the APK, verifies the package signature and writes a SHA-256 checksum.
+
+On Linux, macOS or WSL2:
+
+```sh
+bash scripts/build-android.sh
+```
+
+On Windows PowerShell:
+
+```powershell
+.\scripts\build-android.ps1
+```
+
+The script offers two modes. **Debug APK** is the default and uses Gradle's local debug keystore automatically; it does not ask for signing credentials. **Personal release APK** can generate a new keystore on the local computer or use an existing one. For this mode, the script asks for the keystore path, alias and passwords; password input is hidden and passed to Gradle only through the local process environment. Nothing is sent to GitHub or MetaClean.
+
+The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. A personal release APK is written to `android/app/build/outputs/apk/release/app-release.apk`. Do not delete or lose a personal release keystore if you want to install later updates over the same app; Android will reject an update signed with a different key. A debug build's key is managed locally by Gradle. Uninstalling the old app allows a clean install with a different signing key but may remove app-local data.
 
 ## Legacy local-server edition (Termux)
 
