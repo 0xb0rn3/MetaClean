@@ -56,6 +56,16 @@ pub enum LanError {
     NoPrivateAddress,
 }
 
+/// Return the visible network address without exposing its bearer token.
+pub fn display_address(url: &str) -> String {
+    url.strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+        .and_then(|rest| rest.split('/').next())
+        .filter(|address| !address.is_empty())
+        .unwrap_or("Private network address")
+        .to_string()
+}
+
 pub struct HostHandle {
     urls: Vec<String>,
     shutdown: Option<oneshot::Sender<()>>,
@@ -451,6 +461,15 @@ fn create_archive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_address_omits_private_bearer_token() {
+        assert_eq!(
+            display_address("http://192.168.1.20:44079/?token=abc123"),
+            "192.168.1.20:44079"
+        );
+        assert_eq!(display_address("invalid-link"), "Private network address");
+    }
 
     #[test]
     fn upload_names_are_reduced_to_safe_basenames() {
