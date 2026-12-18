@@ -279,43 +279,6 @@ jobs:
           test "$(rpm -qp --qf '%{ARCH}' "MetaClean-linux-$ARCH.rpm")" = "$RPM_ARCH"
           rpm -qpl "MetaClean-linux-$ARCH.rpm" | grep -Fx "/usr/bin/metaclean"
 
-      - name: Assemble Windows portable package
-        if: matrix.package == 'windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $Name = "MetaClean-windows-${{ matrix.architecture }}"
-          New-Item -ItemType Directory -Force -Path "dist/$Name" | Out-Null
-          Copy-Item "android-rust/target/${{ matrix.target }}/release/metaclean.exe" "dist/$Name/MetaClean.exe"
-          Copy-Item -Path @("packaging/INSTALL-WINDOWS.md", "packaging/install-windows.ps1", "packaging/uninstall-windows.ps1", "LICENSE", "NOTICE") -Destination "dist/$Name/"
-          Compress-Archive -Path "dist/$Name/*" -DestinationPath "$Name.zip" -CompressionLevel Optimal
-          $Hash = (Get-FileHash -Algorithm SHA256 "$Name.zip").Hash.ToLowerInvariant()
-          "$Hash *$Name.zip" | Set-Content -NoNewline -Encoding ascii "$Name.zip.sha256"
-      - name: Upload Linux package
-        if: matrix.package == 'linux'
-        uses: actions/upload-artifact@v4
-        with:
-          name: metaclean-desktop-${{ github.run_number }}-${{ matrix.target }}
-          path: |
-            MetaClean-linux-${{ matrix.architecture }}.tar.xz
-            MetaClean-linux-${{ matrix.architecture }}.tar.xz.sha256
-            MetaClean-linux-${{ matrix.architecture }}.deb
-            MetaClean-linux-${{ matrix.architecture }}.deb.sha256
-            MetaClean-linux-${{ matrix.architecture }}.rpm
-            MetaClean-linux-${{ matrix.architecture }}.rpm.sha256
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload Windows package
-        if: matrix.package == 'windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: metaclean-desktop-${{ github.run_number }}-${{ matrix.target }}
-          path: |
-            MetaClean-windows-${{ matrix.architecture }}.zip
-            MetaClean-windows-${{ matrix.architecture }}.zip.sha256
-          if-no-files-found: error
-          retention-days: 14
-
   publish-release:
     name: Publish verified Linux packages
     if: startsWith(github.ref, 'refs/tags/') && needs.desktop-build.result == 'success'
