@@ -97,6 +97,13 @@ The Android app uses the same shared Rust engine and Slint source but a platform
 
 ### Automated local build
 
+Clone the source repository on a Linux, macOS, WSL2 or Windows build computer:
+
+```sh
+git clone https://github.com/0xb0rn3/MetaClean.git
+cd MetaClean
+```
+
 Install Git, Rustup/Cargo, JDK 17 or newer, and Android Studio's **Android SDK Command-line Tools (latest)**. The build helper installs the pinned Android platform/build-tools/NDK components, Rust Android targets, `cargo-ndk`, and Gradle 8.13. It compiles the native Rust libraries for arm64-v8a, armeabi-v7a and x86_64, builds the APK, verifies the package signature and writes a SHA-256 checksum.
 
 On Linux, macOS or WSL2:
