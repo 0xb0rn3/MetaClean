@@ -282,7 +282,7 @@ button:disabled{{opacity:.55}}.note{{margin-top:24px;padding:14px 15px;border:1p
 <script>
 document.getElementById('upload').addEventListener('submit',function(event){{const files=document.getElementById('files');if(!files.files.length)return;if(files.files.length>{max_files}){{event.preventDefault();alert('Choose no more than {max_files} files.');return;}}const button=document.getElementById('submit');button.disabled=true;button.textContent='Uploading and cleaning…';}});
 </script>
-</body></html>"#, token = state.token, max_files = MAX_FILES, max_gib = configured_max_upload_bytes() / (1024 * 1024));
+</body></html>"#, token = state.token, max_files = MAX_FILES, max_gib = configured_max_upload_bytes() / GIB_BYTES);
     Html(html).into_response()
 }
 
@@ -356,7 +356,7 @@ async fn upload(
             };
             total_bytes = total_bytes.saturating_add(chunk.len() as u64);
             if total_bytes > configured_max_upload_bytes() {
-                return (StatusCode::PAYLOAD_TOO_LARGE, "Batch exceeds the 1 GB upload limit.").into_response();
+                return (StatusCode::PAYLOAD_TOO_LARGE, "Batch exceeds the configured upload limit.").into_response();
             }
             if output.write_all(&chunk).await.is_err() {
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
