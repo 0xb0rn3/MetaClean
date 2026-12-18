@@ -10,6 +10,8 @@ on:
       - "install.ps1"
       - "update.ps1"
       - "README.md"
+      - "scripts/**"
+      - "docs/BUILDING.md"
       - ".github/workflows/build-source-archive.yml"
   workflow_dispatch:
 
@@ -47,6 +49,8 @@ jobs:
           bash -n metaclean/update.sh
           bash -n install.sh
           bash -n install-linux.sh
+          bash -n scripts/build-android.sh
+          bash -n scripts/build-linux.sh
           python - <<'PY'
           from pathlib import Path
           linux = Path("install-linux.sh").read_text()
@@ -97,7 +101,7 @@ jobs:
           print("Installer order, required native engine, and no-fallback checks passed.")
           PY
           if command -v pwsh >/dev/null 2>&1; then
-            pwsh -NoLogo -NoProfile -Command '$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "install.ps1"), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }'
+            pwsh -NoLogo -NoProfile -Command '$files = @("install.ps1", "scripts/build-android.ps1", "scripts/build-windows.ps1"); foreach ($file in $files) { $tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 } }'
           fi
           cd metaclean
           MCLEAN_NATIVE_BIN=/tmp/metaclean-fast python -m unittest discover -s tests -v
