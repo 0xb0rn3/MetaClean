@@ -2,6 +2,31 @@
 
 This guide builds MetaClean from the public source tree without relying on the downloadable binaries or GitHub Actions. The native desktop executable is built from `android-rust/`; Android uses the same Rust library plus the Android Gradle wrapper project.
 
+## One-command builds (recommended)
+
+After cloning the repository, run the matching build script from its root. The scripts detect the host, install missing toolchains and native packages, compile the application, verify the output, and create checksums. You do not need to install Rust, JDK, Android Studio, Visual Studio Build Tools, Gradle, NDK or native Linux GUI headers by hand first.
+
+| Target | Run |
+|---|---|
+| Android APK on Linux / macOS / WSL2 | `bash scripts/build-android.sh` |
+| Android APK on Windows | `powershell -ExecutionPolicy Bypass -File .\\scripts\\build-android.ps1` |
+| Windows desktop EXE + ZIP | `powershell -ExecutionPolicy Bypass -File .\\scripts\\build-windows.ps1` |
+| Linux desktop portable + DEB + RPM | `bash scripts/build-linux.sh` |
+
+What each helper handles:
+
+- **Android on Linux:** installs host development packages and JDK 17 using apt, dnf/yum, pacman, zypper or apk; installs Rustup; downloads and SHA-256 verifies Google's Android command-line tools; installs the pinned Android platform, Build Tools and NDK; downloads and verifies Gradle; installs Rust Android targets and cargo-ndk; builds and verifies the APK.
+- **Android on macOS:** checks Apple's Command Line Tools, bootstraps Homebrew if needed, installs JDK 17 and host utilities, then installs the verified Android SDK/NDK and Rust build components.
+- **Android on Windows:** installs Temurin JDK 17 and Rustup if absent, downloads and verifies the Android command-line tools and Gradle, then installs the pinned SDK/NDK and Rust components.
+- **Windows desktop:** installs Rustup and Visual Studio 2022 Build Tools with the C++ workload and Windows SDK, then builds the native EXE and ZIP bundle.
+- **Linux desktop:** installs development libraries and DEB/RPM packaging tools through the detected package manager, installs Rustup, runs formatting/tests, builds the native app and creates portable, DEB and RPM packages with SHA-256 checksums.
+
+The only unavoidable setup confirmations are system-level permission prompts (sudo/doas or Windows UAC), the Android SDK licence agreement, and Apple's one-time Command Line Tools installation dialog on a Mac that does not already have them. These prompts are shown by the relevant operating system or SDK, rather than hidden or silently accepted.
+
+Android signing remains local. The default debug APK uses the machine's local Gradle debug key. The optional personal-release mode prompts privately for a keystore and passwords; credentials are only passed to the local Gradle process. Keep the same personal keystore for future in-place updates.
+
+Build outputs are saved under `android/app/build/outputs/` for Android and `dist/` for native desktop packages.
+
 ## 1. Get the source
 
 Install Git, then:
@@ -11,7 +36,7 @@ git clone https://github.com/0xb0rn3/MetaClean.git
 cd MetaClean
 ```
 
-Use a current stable Rust toolchain. The crate declares Rust 1.90 or newer.
+The scripts above install the stable Rust toolchain automatically. The crate declares Rust 1.90 or newer. The remaining sections show the individual lower-level commands for developers who intentionally want to manage toolchain setup themselves.
 
 ```sh
 rustup toolchain install stable
@@ -123,13 +148,11 @@ The signed personal APK is `android/app/build/outputs/apk/release/app-release.ap
 
 ## 3. Windows desktop (x86-64)
 
-### Prerequisites
+### Automatic dependency setup
 
-- Windows 10/11 x64.
-- Visual Studio 2022 Build Tools or Visual Studio with the **Desktop development with C++** workload and a Windows SDK.
-- Rustup/Cargo with the MSVC toolchain.
+The recommended builder installs Rustup and Visual Studio 2022 Build Tools with the C++ workload and Windows SDK when they are missing. Windows will show a UAC elevation prompt for machine-level compiler installation. You do not need to open Developer PowerShell yourself.
 
-Open a Developer PowerShell or a PowerShell where the Visual Studio MSVC tools are available:
+Run from a normal PowerShell at the repository root:
 
 ```powershell
 rustup toolchain install stable-x86_64-pc-windows-msvc
@@ -173,9 +196,9 @@ Run `install-windows.ps1` from the extracted ZIP for a per-user installation. It
 
 ## 4. Linux desktop (x86-64 or ARM64)
 
-### Prerequisites (Debian / Ubuntu)
+### Automatic dependency setup
 
-Install the native GUI build dependencies and Rust:
+The recommended builder detects apt, dnf/yum, pacman, zypper or apk and installs the native GUI headers, compiler, Rust prerequisites and DEB/RPM packagers for you. It uses sudo or doas when required. You do not need to copy package names from the list below.
 
 ```sh
 sudo apt-get update
@@ -190,7 +213,9 @@ sudo apt-get install --no-install-recommends -y \
 
 Fedora/RHEL users need the corresponding GCC, pkg-config, Fontconfig, X11/XCB, XKB and Wayland development packages.
 
-### Build for the current Linux architecture
+### Manual Linux compile commands
+
+Use these only when you are deliberately managing dependencies yourself. For automatic setup use `bash scripts/build-linux.sh`.
 
 ```sh
 rustup toolchain install stable
