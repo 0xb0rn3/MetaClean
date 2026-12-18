@@ -1066,7 +1066,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Some(existing) = existing {
                         existing.stop();
                         if let Some(window) = weak_window.upgrade() {
-                            window.set_lan_links(slint::ModelRc::from(Vec::<slint::SharedString>::new().as_slice()));
+                            let empty_links: Vec<slint::SharedString> = Vec::new();
+                            window.set_lan_links(slint::ModelRc::from(empty_links.as_slice()));
                             window.set_lan_running(false);
                             window.set_lan_summary("Hosting stopped. All temporary upload links have been revoked.".into());
                             window.set_status_message("Private LAN host stopped.".into());
