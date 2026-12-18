@@ -504,7 +504,7 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                Rectangle {
+                if root.is-desktop : Rectangle {
                     background: #0C0F12;
                     border-color: #303940;
                     border-width: 1px;
@@ -527,6 +527,26 @@ export component MainWindow inherits Window {
                                 clicked => { root.notifications-enabled = !root.notifications-enabled; root.action("toggle-notifications"); }
                                 Text { text: root.notifications-enabled ? "Turn notifications off" : "Turn notifications on"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             }
+                        }
+                    }
+                }
+                if !root.is-desktop : HorizontalLayout {
+                    height: 44px;
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    spacing: 10px;
+                    Text { text: "COMPLETION ALERTS"; color: #87939A; font-size: 10px; letter-spacing: 0.7px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                    Rectangle {
+                        width: 104px;
+                        height: 36px;
+                        background: root.notifications-enabled ? #17231D : #151A1F;
+                        border-radius: 8px;
+                        border-color: root.notifications-enabled ? #3B5949 : #303940;
+                        border-width: 1px;
+                        TouchArea {
+                            clicked => { root.notifications-enabled = !root.notifications-enabled; root.action("toggle-notifications"); }
+                            Text { text: root.notifications-enabled ? "On" : "Off"; color: root.notifications-enabled ? #8BC9A7 : #B3BDC3; font-size: 12px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
                 }
@@ -838,7 +858,7 @@ export component MainWindow inherits Window {
 
 
         Rectangle {
-            height: 66px;
+            height: 58px;
             background: #0C0F12;
             border-color: #303940;
             border-width: 1px;
@@ -852,8 +872,7 @@ export component MainWindow inherits Window {
                         clicked => { root.action("Gallery"); }
                         VerticalLayout {
                             alignment: center;
-                            Text { text: "01"; color: #8BC9A7; font-size: 10px; font-weight: 700; horizontal-alignment: center; }
-                            Text { text: "Gallery"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                            Text { text: "Gallery"; color: #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
                         }
                     }
                 }
@@ -863,8 +882,7 @@ export component MainWindow inherits Window {
                         clicked => { root.action("Activity"); }
                         VerticalLayout {
                             alignment: center;
-                            Text { text: "02"; color: #8BC9A7; font-size: 10px; font-weight: 700; horizontal-alignment: center; }
-                            Text { text: "Activity"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                            Text { text: "Activity"; color: #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
                         }
                     }
                 }
@@ -874,8 +892,7 @@ export component MainWindow inherits Window {
                         clicked => { root.action("LAN"); }
                         VerticalLayout {
                             alignment: center;
-                            Text { text: "03"; color: #8BC9A7; font-size: 10px; font-weight: 700; horizontal-alignment: center; }
-                            Text { text: "LAN"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                            Text { text: "LAN"; color: #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
                         }
                     }
                 }
@@ -885,8 +902,7 @@ export component MainWindow inherits Window {
                         clicked => { root.action("Settings"); }
                         VerticalLayout {
                             alignment: center;
-                            Text { text: root.is-desktop ? "04" : "03"; color: #8BC9A7; font-size: 10px; font-weight: 700; horizontal-alignment: center; }
-                            Text { text: "Settings"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
+                            Text { text: "Settings"; color: #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
                         }
                     }
                 }
