@@ -9,6 +9,7 @@ on:
     paths:
       - "android-rust/**"
       - "android/**"
+      - "scripts/**"
       - ".github/workflows/android-native.yml"
   workflow_dispatch:
 
@@ -51,7 +52,7 @@ jobs:
           cargo clippy --all-targets --features desktop -- -D warnings
 
   android-apk:
-    name: Cross-compile and package Android APK
+    name: Verify Android source build (not a public release)
     runs-on: ubuntu-latest
     needs: host-tests
     steps:
@@ -122,7 +123,7 @@ jobs:
       - name: Build standalone APK
         working-directory: android
         run: gradle --no-daemon :app:assembleRelease
-      - name: Verify unsigned APK package
+      - name: Verify CI-only APK package (not distributed)
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
@@ -132,64 +133,6 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64; do
             unzip -Z1 "$APK" | grep -Fx "lib/$abi/libmetaclean_android.so"
           done
-      - name: Validate persistent Android release-signing secrets
-        id: release_signing
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          missing=()
-          [[ -n "$KEYSTORE_B64" ]] || missing+=("ANDROID_KEYSTORE_BASE64")
-          [[ -n "$KEYSTORE_PASSWORD" ]] || missing+=("ANDROID_KEYSTORE_PASSWORD")
-          [[ -n "$KEY_ALIAS" ]] || missing+=("ANDROID_KEY_ALIAS")
-          [[ -n "$KEY_PASSWORD" ]] || missing+=("ANDROID_KEY_PASSWORD")
-          if (( ${#missing[@]} > 0 )); then
-            printf 'Missing GitHub Actions secret: %s\n' "${missing[@]}"
-            echo "::error::Tagged Android releases require all four signing secrets. Check repository Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/metaclean-release.jks"
-          test -s "$RUNNER_TEMP/metaclean-release.jks"
-          keytool -list -keystore "$RUNNER_TEMP/metaclean-release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-      - name: Sign and verify installable Android APK
-        if: startsWith(github.ref, 'refs/tags/') && steps.release_signing.outputs.ready == 'true'
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          if [ ! -f "$APK" ]; then APK="android/app/build/outputs/apk/release/app-release.apk"; fi
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
-            --ks "$RUNNER_TEMP/metaclean-release.jks" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass env:KEYSTORE_PASSWORD \
-            --key-pass env:KEY_PASSWORD \
-            --out android/app/build/outputs/apk/release/MetaClean-Android.apk "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose android/app/build/outputs/apk/release/MetaClean-Android.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging android/app/build/outputs/apk/release/MetaClean-Android.apk | grep -F "package: name='com.oxborn3.metaclean'"
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            unzip -Z1 android/app/build/outputs/apk/release/MetaClean-Android.apk | grep -Fx "lib/$abi/libmetaclean_android.so"
-          done
-          sha256sum android/app/build/outputs/apk/release/MetaClean-Android.apk | tee android/app/build/outputs/apk/release/MetaClean-Android.apk.sha256
-      - name: Upload signed release APK
-        if: startsWith(github.ref, 'refs/tags/') && steps.release_signing.outputs.ready == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: metaclean-android-release-${{ github.run_number }}
-          path: |
-            android/app/build/outputs/apk/release/MetaClean-Android.apk
-            android/app/build/outputs/apk/release/MetaClean-Android.apk.sha256
-          if-no-files-found: error
-          retention-days: 14
-
   desktop-build:
     name: Build native desktop app (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -374,36 +317,31 @@ jobs:
           retention-days: 14
 
   publish-release:
-    name: Publish verified desktop preview and signed Android APK when available
-    if: startsWith(github.ref, 'refs/tags/') && needs.desktop-build.result == 'success' && needs.android-apk.result == 'success'
+    name: Publish verified Linux packages
+    if: startsWith(github.ref, 'refs/tags/') && needs.desktop-build.result == 'success'
     runs-on: ubuntu-latest
-    needs: [android-apk, desktop-build]
+    needs: [desktop-build]
     permissions:
       contents: write
     steps:
-      - name: Download signed Android APK
-        uses: actions/download-artifact@v4
-        with:
-          name: metaclean-android-release-${{ github.run_number }}
-          path: release-assets/android
       - uses: actions/download-artifact@v4
         with:
           pattern: metaclean-desktop-${{ github.run_number }}-*
           path: release-assets
           merge-multiple: true
-      - name: Prepare preview release notes
+      - name: Prepare Linux-only release notes
         shell: bash
         run: |
           {
-            echo "MetaClean ${{ github.ref_name }} is a native Rust preview."
+            echo "MetaClean ${{ github.ref_name }} is a native Rust preview for Linux."
             echo
-            echo "Desktop packages are built from the shared Rust/Slint application for Linux x86-64 and ARM64 (.tar.xz, .deb, .rpm) plus Windows x86-64 (.zip). SHA-256 checksum files are included."
+            echo "Public binaries are provided only for Linux x86-64 and Linux ARM64 as portable .tar.xz, Debian .deb and RPM .rpm packages. SHA-256 checksums are included for every package."
             echo
-            test -s release-assets/android/MetaClean-Android.apk
-            test -s release-assets/android/MetaClean-Android.apk.sha256
-            echo "Android: signed APK included and verified."
+            echo "Android is source-build only. Use scripts/build-android.sh on Linux, macOS or WSL2, or scripts/build-android.ps1 on Windows. The local script builds the Rust Android libraries and APK, using a local debug key or a personal keystore supplied by the builder. Android APKs and signing credentials are never published."
             echo
-            echo "This is a staged native preview. The legacy Termux Python/Go implementation remains available while feature parity is completed."
+            echo "Windows desktop binaries are not part of public releases."
+            echo
+            echo "The legacy Termux Python/Go implementation remains available while feature parity is completed."
           } > release-notes.md
       - name: Publish verified preview assets
         uses: softprops/action-gh-release@v2
@@ -428,5 +366,3 @@ jobs:
             release-assets/MetaClean-linux-aarch64.deb.sha256
             release-assets/MetaClean-linux-aarch64.rpm
             release-assets/MetaClean-linux-aarch64.rpm.sha256
-            release-assets/MetaClean-windows-x86_64.zip
-            release-assets/MetaClean-windows-x86_64.zip.sha256
