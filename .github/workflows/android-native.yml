@@ -233,6 +233,21 @@ jobs:
           set -euo pipefail
           ARCH="${{ matrix.architecture }}"
           BIN="android-rust/target/${{ matrix.target }}/release/metaclean"
+          if [[ "${GITHUB_REF_TYPE:-branch}" == "tag" ]]; then
+            RELEASE_VERSION="${GITHUB_REF_NAME#v}"
+          else
+            RELEASE_VERSION="0.1.0-preview.2"
+          fi
+          if [[ "$RELEASE_VERSION" =~ ^([0-9]+\\.[0-9]+\\.[0-9]+)-preview\\.([0-9]+)$ ]]; then
+            RPM_VERSION="${BASH_REMATCH[1]}"
+            PREVIEW_NUMBER="${BASH_REMATCH[2]}"
+            DEB_VERSION="${RPM_VERSION}~preview${PREVIEW_NUMBER}-1"
+            RPM_RELEASE="1.preview${PREVIEW_NUMBER}"
+          else
+            RPM_VERSION="$RELEASE_VERSION"
+            DEB_VERSION="${RELEASE_VERSION}-1"
+            RPM_RELEASE="1"
+          fi
           test -s "$BIN"
 
           # Existing portable archive.
@@ -259,7 +274,7 @@ jobs:
           install -D -m 644 LICENSE "$DEBROOT/usr/share/doc/metaclean/copyright"
           cat > "$DEBROOT/DEBIAN/control" <<EOF
           Package: metaclean
-          Version: 0.1.0~preview1-1
+          Version: $DEB_VERSION
           Section: graphics
           Priority: optional
           Architecture: $DEB_ARCH
@@ -276,10 +291,10 @@ jobs:
           mkdir -p "$RPMROOT/BUILD" "$RPMROOT/BUILDROOT" "$RPMROOT/RPMS" "$RPMROOT/SOURCES" "$RPMROOT/SPECS" "$RPMROOT/SRPMS"
           cp "$BIN" "$RPMROOT/SOURCES/metaclean"
           cp packaging/metaclean.desktop packaging/metaclean.svg LICENSE NOTICE "$RPMROOT/SOURCES/"
-          cat > "$RPMROOT/SPECS/metaclean.spec" <<'SPEC'
+          cat > "$RPMROOT/SPECS/metaclean.spec" <<SPEC
           Name: metaclean
-          Version: 0.1.0
-          Release: 1.preview1
+          Version: $RPM_VERSION
+          Release: $RPM_RELEASE
           Summary: Local-first media metadata inspection and privacy tools
           License: Apache-2.0
           %description
