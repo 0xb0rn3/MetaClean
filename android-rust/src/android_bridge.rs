@@ -23,6 +23,83 @@ const REQUEST_DELETE_MEDIA_CODE: i32 = 4404;
 const REQUEST_NOTIFICATION_PERMISSION_CODE: i32 = 4405;
 const MAX_GALLERY_ITEMS: usize = 50_000;
 
+/// Open a token-protected local upload URL in Android's default browser.
+/// The launch is dispatched on the Java UI thread, as required by Android.
+pub fn open_external_url(app: &AndroidApp, url: String) {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        eprintln!("MetaClean refused to open a non-web LAN address.");
+        return;
+    }
+    let task_app = app.clone();
+    app.run_on_java_main_thread(Box::new(move || {
+        let result = with_activity(&task_app, |env, activity| {
+            let url_string = env.new_string(&url)?;
+            let uri = env.call_static_method(
+                jni::jni_str!("android/net/Uri"),
+                jni::jni_str!("parse"),
+                jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                &[JValue::Object(&url_string)],
+            )?.l()?;
+            let action = env.new_string("android.intent.action.VIEW")?;
+            let intent = env.new_object(
+                jni::jni_str!("android/content/Intent"),
+                jni::jni_sig!("(Ljava/lang/String;)V"),
+                &[JValue::Object(&action)],
+            )?;
+            env.call_method(
+                &intent,
+                jni::jni_str!("setData"),
+                jni::jni_sig!("(Landroid/net/Uri;)Landroid/content/Intent;"),
+                &[JValue::Object(&uri)],
+            )?;
+            env.call_method(
+                activity,
+                jni::jni_str!("startActivity"),
+                jni::jni_sig!("(Landroid/content/Intent;)V"),
+                &[JValue::Object(&intent)],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = result {
+            eprintln!("MetaClean could not open the private LAN link: {error}");
+        }
+    }));
+}
+
+/// Copy the selected private LAN URL using Android's system clipboard.
+pub fn copy_text_to_clipboard(app: &AndroidApp, text: String) {
+    let task_app = app.clone();
+    app.run_on_java_main_thread(Box::new(move || {
+        let result = with_activity(&task_app, |env, activity| {
+            let service = env.new_string("clipboard")?;
+            let manager = env.call_method(
+                activity,
+                jni::jni_str!("getSystemService"),
+                jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                &[JValue::Object(&service)],
+            )?.l()?;
+            let label = env.new_string("MetaClean private upload link")?;
+            let value = env.new_string(&text)?;
+            let clip = env.call_static_method(
+                jni::jni_str!("android/content/ClipData"),
+                jni::jni_str!("newPlainText"),
+                jni::jni_sig!("(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;"),
+                &[JValue::Object(&label), JValue::Object(&value)],
+            )?.l()?;
+            env.call_method(
+                &manager,
+                jni::jni_str!("setPrimaryClip"),
+                jni::jni_sig!("(Landroid/content/ClipData;)V"),
+                &[JValue::Object(&clip)],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = result {
+            eprintln!("MetaClean could not copy the private LAN link: {error}");
+        }
+    }));
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GalleryAccess {
     pub images: bool,
