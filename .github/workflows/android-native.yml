@@ -120,19 +120,32 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-      - name: Build standalone APK
+      - name: Build installable Android debug APK
         working-directory: android
-        run: gradle --no-daemon :app:assembleRelease
-      - name: Verify CI-only APK package (not distributed)
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify and prepare installable Android APK
+        shell: bash
         run: |
           set -euo pipefail
-          APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          if [ ! -f "$APK" ]; then APK="android/app/build/outputs/apk/release/app-release.apk"; fi
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.oxborn3.metaclean'"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
           for abi in arm64-v8a armeabi-v7a x86_64; do
             unzip -Z1 "$APK" | grep -Fx "lib/$abi/libmetaclean_android.so"
           done
+          mkdir -p dist
+          cp "$APK" dist/MetaClean-android-universal-debug.apk
+          (cd dist && sha256sum MetaClean-android-universal-debug.apk > MetaClean-android-universal-debug.apk.sha256)
+      - name: Upload Android APK for release
+        uses: actions/upload-artifact@v4
+        with:
+          name: metaclean-android-${{ github.run_number }}
+          path: |
+            dist/MetaClean-android-universal-debug.apk
+            dist/MetaClean-android-universal-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
   desktop-build:
     name: Build native desktop app (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -169,6 +182,28 @@ jobs:
       - name: Build native desktop executable
         working-directory: android-rust
         run: cargo build --release --features desktop --bin metaclean --target ${{ matrix.target }}
+      - name: Package Windows executable and installer bundle
+        if: matrix.package == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $arch = "${{ matrix.architecture }}"
+          $sourceExe = "android-rust/target/${{ matrix.target }}/release/metaclean.exe"
+          if (!(Test-Path -LiteralPath $sourceExe)) { throw "Windows executable missing: $sourceExe" }
+          $bundle = "dist/MetaClean-windows-$arch"
+          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
+          Copy-Item -LiteralPath $sourceExe -Destination "$bundle/MetaClean.exe"
+          Copy-Item -LiteralPath "packaging/INSTALL-WINDOWS.md" -Destination "$bundle/INSTALL-WINDOWS.md"
+          Copy-Item -LiteralPath "packaging/install-windows.ps1" -Destination "$bundle/install-windows.ps1"
+          Copy-Item -LiteralPath "packaging/uninstall-windows.ps1" -Destination "$bundle/uninstall-windows.ps1"
+          Copy-Item -LiteralPath "LICENSE" -Destination "$bundle/LICENSE"
+          Copy-Item -LiteralPath "NOTICE" -Destination "$bundle/NOTICE"
+          Copy-Item -LiteralPath "$bundle/MetaClean.exe" -Destination "MetaClean-windows-$arch.exe"
+          $exeHash = (Get-FileHash -LiteralPath "MetaClean-windows-$arch.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$exeHash  MetaClean-windows-$arch.exe" | Set-Content -Encoding ascii "MetaClean-windows-$arch.exe.sha256"
+          Compress-Archive -Path "$bundle/*" -DestinationPath "MetaClean-windows-$arch.zip" -Force
+          $zipHash = (Get-FileHash -LiteralPath "MetaClean-windows-$arch.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$zipHash  MetaClean-windows-$arch.zip" | Set-Content -Encoding ascii "MetaClean-windows-$arch.zip.sha256"
       - name: Assemble Linux portable, DEB and RPM packages
         if: matrix.package == 'linux'
         shell: bash
@@ -278,12 +313,20 @@ jobs:
           dpkg-deb --contents "MetaClean-linux-$ARCH.deb" | grep -F "/usr/bin/metaclean"
           test "$(rpm -qp --qf '%{ARCH}' "MetaClean-linux-$ARCH.rpm")" = "$RPM_ARCH"
           rpm -qpl "MetaClean-linux-$ARCH.rpm" | grep -Fx "/usr/bin/metaclean"
+      - name: Upload verified desktop packages for release
+        uses: actions/upload-artifact@v4
+        with:
+          name: metaclean-desktop-${{ github.run_number }}-${{ matrix.architecture }}
+          path: |
+            MetaClean-${{ matrix.package }}-${{ matrix.architecture }}.*
+          if-no-files-found: error
+          retention-days: 30
 
   publish-release:
-    name: Publish verified Linux packages
-    if: startsWith(github.ref, 'refs/tags/') && needs.desktop-build.result == 'success'
+    name: Publish verified Android and desktop binaries
+    if: startsWith(github.ref, 'refs/tags/') && needs.desktop-build.result == 'success' && needs.android-apk.result == 'success'
     runs-on: ubuntu-latest
-    needs: [desktop-build]
+    needs: [android-apk, desktop-build]
     permissions:
       contents: write
     steps:
@@ -292,17 +335,36 @@ jobs:
           pattern: metaclean-desktop-${{ github.run_number }}-*
           path: release-assets
           merge-multiple: true
-      - name: Prepare Linux-only release notes
+      - uses: actions/download-artifact@v4
+        with:
+          name: metaclean-android-${{ github.run_number }}
+          path: release-assets
+      - name: Verify release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in \
+            MetaClean-android-universal-debug.apk \
+            MetaClean-windows-x86_64.exe \
+            MetaClean-windows-x86_64.zip \
+            MetaClean-linux-x86_64.tar.xz MetaClean-linux-x86_64.deb MetaClean-linux-x86_64.rpm \
+            MetaClean-linux-aarch64.tar.xz MetaClean-linux-aarch64.deb MetaClean-linux-aarch64.rpm; do
+            test -s "release-assets/$name"
+          done
+          for checksum in release-assets/*.sha256; do
+            (cd release-assets && sha256sum --check "$(basename "$checksum")")
+          done
+      - name: Prepare multi-platform release notes
         shell: bash
         run: |
           {
-            echo "MetaClean ${{ github.ref_name }} is a native Rust preview for Linux."
+            echo "MetaClean ${{ github.ref_name }} is a native Rust preview for Android, Windows and Linux."
             echo
-            echo "Public binaries are provided only for Linux x86-64 and Linux ARM64 as portable .tar.xz, Debian .deb and RPM .rpm packages. SHA-256 checksums are included for every package."
+            echo "Android: universal debug-signed APK for arm64-v8a, armeabi-v7a and x86_64. The APK uses this build's temporary CI debug signing key. Uninstall an earlier CI APK before installing a new build; uninstalling removes app-local data. No personal signing key or user credential is included."
             echo
-            echo "Android is source-build only. Use scripts/build-android.sh on Linux, macOS or WSL2, or scripts/build-android.ps1 on Windows. The local script builds the Rust Android libraries and APK, using a local debug key or a personal keystore supplied by the builder. Android APKs and signing credentials are never published."
+            echo "Windows: x86-64 standalone EXE and ZIP installer bundle. The ZIP includes per-user install and uninstall PowerShell scripts."
             echo
-            echo "Windows desktop binaries are not part of public releases."
+            echo "Linux: x86-64 and ARM64 portable .tar.xz, Debian .deb and RPM .rpm packages. Every downloadable binary/package has a SHA-256 checksum."
             echo
             echo "The legacy Termux Python/Go implementation remains available while feature parity is completed."
           } > release-notes.md
@@ -327,3 +389,9 @@ jobs:
             release-assets/MetaClean-linux-aarch64.deb.sha256
             release-assets/MetaClean-linux-aarch64.rpm
             release-assets/MetaClean-linux-aarch64.rpm.sha256
+            release-assets/MetaClean-windows-x86_64.exe
+            release-assets/MetaClean-windows-x86_64.exe.sha256
+            release-assets/MetaClean-windows-x86_64.zip
+            release-assets/MetaClean-windows-x86_64.zip.sha256
+            release-assets/MetaClean-android-universal-debug.apk
+            release-assets/MetaClean-android-universal-debug.apk.sha256
