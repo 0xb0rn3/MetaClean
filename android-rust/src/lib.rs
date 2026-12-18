@@ -74,7 +74,16 @@ fn android_main(app: slint::android::AndroidApp) {
         window.set_remove_content_credentials(saved_settings.remove_content_credentials);
         window.set_notifications_enabled(saved_settings.notifications_enabled);
     }
-    window.set_lan_summary("Private LAN hosting is not enabled in this Android build yet. Use the desktop host for local-network processing.".into());
+    #[cfg(feature = "lan")]
+    {
+        window.set_lan_available(true);
+        window.set_lan_summary("Hosting is off. Start the host to create temporary upload links for trusted devices on this private network.".into());
+    }
+    #[cfg(not(feature = "lan"))]
+    {
+        window.set_lan_available(false);
+        window.set_lan_summary("Private LAN hosting is not included in this Android build.".into());
+    }
     let weak_window = window.as_weak();
     window.on_action({
         let items = Arc::clone(&items);
@@ -544,7 +553,9 @@ fn android_main(app: slint::android::AndroidApp) {
                     if let Some(current) = current {
                         current.stop();
                         if let Some(window) = weak_window.upgrade() {
-                            window.set_lan_summary("LAN hosting stopped. The temporary link has been revoked.".into());
+                            window.set_lan_links(slint::ModelRc::from(Vec::<slint::SharedString>::new().as_slice()));
+                            window.set_lan_running(false);
+                            window.set_lan_summary("Hosting stopped. All temporary upload links have been revoked.".into());
                             window.set_status_message("Private LAN host stopped.".into());
                         }
                     } else {
@@ -552,16 +563,21 @@ fn android_main(app: slint::android::AndroidApp) {
                             .map(|path| path.join("MetaClean").join("cache"));
                         match lan::start_host_with_temp_directory(private_temp) {
                             Ok(started) => {
-                                let urls = started.urls().join("\\n");
+                                let urls = started.urls().to_vec();
                                 if let Ok(mut host) = lan_host.lock() {
                                     *host = Some(started);
                                 }
                                 if let Some(window) = weak_window.upgrade() {
+                                    let links: Vec<slint::SharedString> = urls.iter()
+                                        .map(|url| url.as_str().into())
+                                        .collect();
+                                    window.set_lan_links(slint::ModelRc::from(links.as_slice()));
+                                    window.set_lan_running(true);
                                     window.set_lan_summary(format!(
-                                        "Private host is running. Share only with trusted devices on this network.\\n{}",
-                                        urls
+                                        "{} private-network upload address(es) are available. Open a link here or copy it to share with a trusted device.",
+                                        urls.len()
                                     ).into());
-                                    window.set_status_message("Private LAN host started · token protected · temporary uploads.".into());
+                                    window.set_status_message("Private LAN host started · temporary token-protected links are ready.".into());
                                 }
                             }
                             Err(error) => if let Some(window) = weak_window.upgrade() {
@@ -569,6 +585,24 @@ fn android_main(app: slint::android::AndroidApp) {
                                 window.set_status_message("LAN host did not start.".into());
                             },
                         }
+                    }
+                }
+            }
+            "open-lan-link" => {
+                if let Some(window) = weak_window.upgrade() {
+                    let url = window.get_selected_lan_link().to_string();
+                    if !url.is_empty() {
+                        window.set_status_message("Opening the private upload page in your browser…".into());
+                        android_bridge::open_external_url(&bridge_app, url);
+                    }
+                }
+            }
+            "copy-lan-link" => {
+                if let Some(window) = weak_window.upgrade() {
+                    let url = window.get_selected_lan_link().to_string();
+                    if !url.is_empty() {
+                        window.set_status_message("Copying the private upload link to your clipboard…".into());
+                        android_bridge::copy_text_to_clipboard(&bridge_app, url);
                     }
                 }
             }
