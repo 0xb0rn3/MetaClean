@@ -171,6 +171,7 @@ fn rewrite_scope<R: Read + Seek, W: Write + Seek>(
     writer: &mut W,
     depth: usize,
     in_meta: bool,
+    remove_c2pa: bool,
 ) -> Result<(u64, usize), StreamError> {
     if depth > 16 {
         return Err(ContainerError::LimitExceeded.into());
@@ -193,7 +194,7 @@ fn rewrite_scope<R: Read + Seek, W: Write + Seek>(
 
         let remove_box = header.kind == *b"udta"
             || (in_meta && is_meta_payload(&header.kind))
-            || (header.kind == *b"uuid" && has_c2pa_uuid(reader, payload_offset, payload_len)?);
+            || (remove_c2pa && header.kind == *b"uuid" && has_c2pa_uuid(reader, payload_offset, payload_len)?);
 
         if remove_box {
             removed = removed.saturating_add(1);
@@ -228,6 +229,7 @@ fn rewrite_scope<R: Read + Seek, W: Write + Seek>(
                 writer,
                 depth + 1,
                 header.kind == *b"meta",
+                remove_c2pa,
             )?;
             removed = removed.saturating_add(child_removed);
 
@@ -275,12 +277,11 @@ pub fn strip_stream<R: Read + Seek, W: Write + Seek>(
     }
 
     let output_start = writer.seek(SeekFrom::End(0))?;
-    let (written, removed) = rewrite_scope(reader, 0, input_len, writer, 0, false)?;
+    let (written, removed) = rewrite_scope(reader, 0, input_len, writer, 0, false, remove_content_credentials)?;
     let output_end = writer.seek(SeekFrom::End(0))?;
     if written != output_end.saturating_sub(output_start) || written < 8 {
         return Err(ContainerError::Invalid.into());
     }
-    let _ = remove_content_credentials; // provenance filtering is performed per UUID box above.
     Ok((written, removed))
 }
 
