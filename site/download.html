@@ -40,6 +40,9 @@
       <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Source build only</span>
       <h2 id="android-release-state">Build your own Android APK</h2>
       <p>Android APKs are intentionally not distributed. Build the app from the public source repository on your own computer. The included scripts install the pinned Android SDK/NDK components, compile the Rust libraries for arm64-v8a, armeabi-v7a and x86_64, assemble the APK, verify its signature and create a SHA-256 checksum.</p>
+      <p>On your build computer, clone the source repository first:</p>
+      <pre><code>git clone https://github.com/0xb0rn3/MetaClean.git
+cd MetaClean</code></pre>
       <p><strong>Linux, macOS or WSL2:</strong> <code>bash scripts/build-android.sh</code></p>
       <p><strong>Windows PowerShell:</strong> <code>./scripts/build-android.ps1</code></p>
       <p>The script offers a debug build signed automatically with the local Gradle debug key, or a personal release build. Personal release mode can generate a private keystore or use an existing one, then prompts for the alias and passwords with hidden input. The keystore and credentials remain on your computer; they are never sent to GitHub. Keep the same personal keystore if you need to install later updates over an existing personal release build.</p>
