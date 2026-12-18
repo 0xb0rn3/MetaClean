@@ -166,11 +166,13 @@ export component MainWindow inherits Window {
     callback action(string);
 
     VerticalLayout {
+        padding-top: root.safe-area-insets.top;
+        padding-bottom: root.safe-area-insets.bottom;
         spacing: 0px;
 
         Rectangle {
             background: #050608;
-            height: 68px;
+            height: 64px;
             HorizontalLayout {
                 padding-left: 20px;
                 padding-right: 20px;
@@ -202,7 +204,7 @@ export component MainWindow inherits Window {
 
         Rectangle {
             background: #0C0F12;
-            height: 104px;
+            height: 88px;
             border-color: #303940;
             border-width: 1px;
             VerticalLayout {
@@ -216,7 +218,7 @@ export component MainWindow inherits Window {
         }
 
         HorizontalLayout {
-            height: 76px;
+            height: 70px;
             padding-left: 18px;
             padding-right: 18px;
             spacing: 10px;
@@ -259,13 +261,13 @@ export component MainWindow inherits Window {
                     padding-top: 10px;
                     spacing: 3px;
                     Text { text: root.clean-count; color: #8BC9A7; font-size: 21px; font-weight: 700; }
-                    Text { text: "VERIFIED"; color: #87939A; font-size: 10px; }
+                    Text { text: "CLEANED"; color: #87939A; font-size: 10px; }
                 }
             }
         }
 
         HorizontalLayout {
-            height: 52px;
+            height: 50px;
             padding-left: 18px;
             padding-right: 18px;
             spacing: 7px;
@@ -326,32 +328,75 @@ export component MainWindow inherits Window {
             }
         }
         Rectangle {
-            height: 48px;
+            height: 46px;
+            clip: true;
             background: #0C0F12;
             border-color: #303940;
             border-width: 1px;
-            border-radius: 9px;
+            border-radius: 10px;
             HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 10px;
+                padding-left: 14px;
+                padding-right: 12px;
                 alignment: center;
-                spacing: 8px;
-                Text { text: "⌕"; color: #B3BDC3; font-size: 21px; }
-                Text { text: "Search"; color: #87939A; font-size: 12px; }
+                spacing: 12px;
+                Text { text: "FIND"; color: #8BC9A7; font-size: 10px; font-weight: 700; }
                 TextInput {
                     text <=> root.search-query;
+                    input-type: search;
                     color: #F1F4F5;
                     font-size: 14px;
+                    horizontal-stretch: 1;
+                    height: 34px;
+                    vertical-alignment: center;
                 }
             }
         }
 
         ScrollView {
             vertical-stretch: 1;
+            mouse-drag-pan-enabled: true;
             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
             vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
             VerticalLayout {
-                padding: 18px;
+                padding: 16px;
+                HorizontalLayout {
+                    height: 44px;
+                    spacing: 8px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: #D6E0E4;
+                        border-radius: 9px;
+                        TouchArea {
+                            clicked => { root.action("grant-media-access"); }
+                            Text {
+                                text: root.source-action-label;
+                                color: #11171B;
+                                font-size: 12px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: #151A1F;
+                        border-color: #3A474E;
+                        border-width: 1px;
+                        border-radius: 9px;
+                        TouchArea {
+                            clicked => { root.action("scan"); }
+                            Text {
+                                text: root.is-desktop ? "Refresh index" : "Scan media";
+                                color: #F1F4F5;
+                                font-size: 12px;
+                                font-weight: 650;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
                 spacing: 10px;
                 Text { text: root.is-desktop ? "INDEXED MEDIA" : "MEDIA ON THIS DEVICE"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
                 Text { text: root.gallery-summary; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
@@ -369,7 +414,7 @@ export component MainWindow inherits Window {
                     }
                 }
                 for item in root.media-items : Rectangle {
-                    height: 62px;
+                    height: 70px;
                     background: root.selected-media-id == item.media_id ? #202830 : #0C0F12;
                     border-color: root.selected-media-id == item.media_id ? #65747D : #303940;
                     border-width: 1px;
@@ -379,8 +424,8 @@ export component MainWindow inherits Window {
                         padding-right: 12px;
                         spacing: 10px;
                         Rectangle {
-                            width: 30px;
-                            height: 34px;
+                            width: 38px;
+                            height: 40px;
                             border-radius: 6px;
                             background: #171F20;
                             Text {
@@ -396,7 +441,7 @@ export component MainWindow inherits Window {
                             vertical-stretch: 1;
                             alignment: center;
                             spacing: 2px;
-                            Text { text: item.display_name; color: #ECF2EF; font-size: 12px; overflow: elide; }
+                            Text { text: item.display_name; color: #ECF2EF; font-size: 13px; overflow: elide; }
                             Text { text: item.detail; color: #87939A; font-size: 10px; overflow: elide; }
                         }
                         Text { text: item.state; color: #A8D8BB; font-size: 9px; }
@@ -409,51 +454,41 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                Rectangle { height: 1px; background: #293530; }
-                Text { text: "SAFE BY DEFAULT"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
-                Text {
-                    text: "Nothing changes without verification.";
-                    color: #F1F4F5;
-                    font-size: 20px;
-                    font-weight: 700;
-                }
-                Text {
-                    text: "Cleaning will stage a separate output and verify the container before replacement is offered. Selection alone never enables deletion.";
-                    color: #B3BDC3;
-                    font-size: 12px;
-                    wrap: word-wrap;
-                }
-                Rectangle {
-                    height: 50px;
-                    background: #D6E0E4;
-                    border-radius: 9px;
-                    TouchArea {
-                        clicked => { root.action("grant-media-access"); }
-                        Text {
-                            text: root.source-action-label;
-                            color: #11171B;
-                            font-size: 13px;
-                            font-weight: 700;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                HorizontalLayout {
+                    height: 44px;
+                    spacing: 8px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: #D6E0E4;
+                        border-radius: 9px;
+                        TouchArea {
+                            clicked => { root.action("grant-media-access"); }
+                            Text {
+                                text: root.source-action-label;
+                                color: #11171B;
+                                font-size: 12px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
                         }
                     }
-                }
-                Rectangle {
-                    height: 50px;
-                    border-radius: 9px;
-                    border-color: #303940;
-                    border-width: 1px;
-                    background: #0C0F12;
-                    TouchArea {
-                        clicked => { root.action("scan"); }
-                        Text {
-                            text: root.is-desktop ? "Refresh library index" : "Scan for new media";
-                            color: #F1F4F5;
-                            font-size: 13px;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: #151A1F;
+                        border-color: #3A474E;
+                        border-width: 1px;
+                        border-radius: 9px;
+                        TouchArea {
+                            clicked => { root.action("scan"); }
+                            Text {
+                                text: root.is-desktop ? "Refresh index" : "Scan media";
+                                color: #F1F4F5;
+                                font-size: 12px;
+                                font-weight: 650;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
                         }
                     }
                 }
@@ -530,11 +565,11 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                Rectangle {
+                if root.is-desktop : Rectangle {
                     height: 1px;
                     background: #293530;
                 }
-                Rectangle {
+                if root.is-desktop : Rectangle {
                     background: #0C0F12;
                     border-color: #303940;
                     border-width: 1px;
@@ -817,18 +852,28 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                Text { text: "DESTRUCTIVE ACTIONS"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
-                HoldToConfirm {
-                    label: root.can-delete-selected ? "Delete selected original" : "Verify a clean result first";
-                    enabled: root.can-delete-selected;
-                    confirmed => { root.action("delete-confirmed"); }
+                if root.has-selection : Rectangle {
+                    background: #0C0F12;
+                    border-color: #49363A;
+                    border-width: 1px;
+                    border-radius: 10px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Text { text: "DESTRUCTIVE ACTIONS"; color: #D3A0A4; font-size: 10px; letter-spacing: 1px; }
+                        HoldToConfirm {
+                            label: root.can-delete-selected ? "Delete selected original" : "Delete unavailable until verification";
+                            enabled: root.can-delete-selected;
+                            confirmed => { root.action("delete-confirmed"); }
+                        }
+                    }
                 }
             }
         }
 
 
         Rectangle {
-            height: 78px;
+            height: 66px;
             background: #0C0F12;
             border-color: #303940;
             border-width: 1px;
@@ -842,7 +887,7 @@ export component MainWindow inherits Window {
                         clicked => { root.action("Gallery"); }
                         VerticalLayout {
                             alignment: center;
-                            Text { text: "▦"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: "01"; color: #8BC9A7; font-size: 10px; font-weight: 700; horizontal-alignment: center; }
                             Text { text: "Gallery"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
                         }
                     }
@@ -853,18 +898,18 @@ export component MainWindow inherits Window {
                         clicked => { root.action("Activity"); }
                         VerticalLayout {
                             alignment: center;
-                            Text { text: "↻"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: "02"; color: #8BC9A7; font-size: 10px; font-weight: 700; horizontal-alignment: center; }
                             Text { text: "Activity"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
                         }
                     }
                 }
-                Rectangle {
+                if root.is-desktop : Rectangle {
                     horizontal-stretch: 1;
                     TouchArea {
                         clicked => { root.action("LAN"); }
                         VerticalLayout {
                             alignment: center;
-                            Text { text: "⌁"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: "03"; color: #8BC9A7; font-size: 10px; font-weight: 700; horizontal-alignment: center; }
                             Text { text: "LAN"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
                         }
                     }
@@ -875,7 +920,7 @@ export component MainWindow inherits Window {
                         clicked => { root.action("Settings"); }
                         VerticalLayout {
                             alignment: center;
-                            Text { text: "⚙"; color: #D6E0E4; font-size: 19px; horizontal-alignment: center; }
+                            Text { text: root.is-desktop ? "04" : "03"; color: #8BC9A7; font-size: 10px; font-weight: 700; horizontal-alignment: center; }
                             Text { text: "Settings"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; }
                         }
                     }
