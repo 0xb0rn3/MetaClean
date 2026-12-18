@@ -114,6 +114,10 @@ export component MainWindow inherits Window {
     in-out property<string> root-path: "";
     in-out property<string> source-action-label: "Grant gallery access";
     in-out property<string> lan-summary: "LAN hosting is off.";
+    in-out property<bool> lan-available: false;
+    in-out property<bool> lan-running: false;
+    in-out property<[string]> lan-links: [];
+    in-out property<string> selected-lan-link: "";
     in-out property<string> monitor-summary: "Automatic folder monitoring is off.";
     in-out property<bool> notifications-enabled: true;
     in-out property<bool> has-selection: false;
@@ -343,7 +347,7 @@ export component MainWindow inherits Window {
                 Text { text: "FIND"; color: #8BC9A7; font-size: 10px; font-weight: 700; }
                 TextInput {
                     text <=> root.search-query;
-                    input-type: search;
+                    input-type: text;
                     color: #F1F4F5;
                     font-size: 14px;
                     horizontal-stretch: 1;
@@ -550,20 +554,64 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                if root.is-desktop : Rectangle {
-                    height: 1px;
-                    background: #293530;
-                }
-                if root.is-desktop : Rectangle {
+                if root.lan-available : Rectangle {
                     background: #0C0F12;
                     border-color: #303940;
                     border-width: 1px;
-                    border-radius: 9px;
+                    border-radius: 10px;
                     VerticalLayout {
                         padding: 12px;
-                        spacing: 7px;
-                        Text { text: "LOCAL NETWORK"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                        spacing: 9px;
+                        Text { text: "PRIVATE NETWORK LINKS"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
                         Text { text: root.lan-summary; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
+                        for link in root.lan-links : Rectangle {
+                            height: 62px;
+                            background: #151A1F;
+                            border-color: #303940;
+                            border-width: 1px;
+                            border-radius: 8px;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 8px;
+                                spacing: 7px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    Text { text: link; color: #D6E0E4; font-size: 10px; overflow: elide; }
+                                    Text { text: "PRIVATE UPLOAD ADDRESS"; color: #87939A; font-size: 8px; letter-spacing: 0.5px; }
+                                }
+                                Rectangle {
+                                    width: 54px;
+                                    height: 36px;
+                                    background: #202830;
+                                    border-color: #46535B;
+                                    border-width: 1px;
+                                    border-radius: 7px;
+                                    TouchArea {
+                                        clicked => {
+                                            root.selected-lan-link = link;
+                                            root.action("open-lan-link");
+                                        }
+                                        Text { text: "Open"; color: #F1F4F5; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                                    }
+                                }
+                                Rectangle {
+                                    width: 54px;
+                                    height: 36px;
+                                    background: #17231D;
+                                    border-color: #3B5949;
+                                    border-width: 1px;
+                                    border-radius: 7px;
+                                    TouchArea {
+                                        clicked => {
+                                            root.selected-lan-link = link;
+                                            root.action("copy-lan-link");
+                                        }
+                                        Text { text: "Copy"; color: #8BC9A7; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                                    }
+                                }
+                            }
+                        }
                         Rectangle {
                             height: 44px;
                             background: #151A1F;
@@ -572,7 +620,7 @@ export component MainWindow inherits Window {
                             border-width: 1px;
                             TouchArea {
                                 clicked => { root.action("LAN"); }
-                                Text { text: "Start / stop private LAN host"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: root.lan-running ? "Stop private LAN host" : "Start private LAN host"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                     }
