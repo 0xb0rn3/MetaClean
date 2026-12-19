@@ -2,7 +2,7 @@ name: MetaClean native Android
 
 on:
   push:
-    branches: [android/rust-native-standalone]
+    branches: [main, android/rust-native-standalone]
     tags: ['v*']
   pull_request:
     branches: [main]
