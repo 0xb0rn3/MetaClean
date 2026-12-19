@@ -1025,7 +1025,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let group_count = report.groups.len();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_visual.upgrade() {
-                                window.set_inspection_summary(summary.into());
+                                window.set_activity_summary(summary.into());
                                 window.set_status_message(format!("Visual review finished · {group_count} candidate groups · originals untouched.").into());
                             }
                         });
