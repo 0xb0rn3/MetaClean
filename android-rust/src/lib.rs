@@ -24,6 +24,10 @@ pub mod notifications;
 pub mod lan;
 
 #[cfg(target_os = "android")]
+use std::collections::{HashMap, HashSet};
+#[cfg(target_os = "android")]
+use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(target_os = "android")]
 use std::sync::{Arc, Mutex};
 
 // Enables Slint standard-widget SVG/PNG/JPEG decoders for embedded resources.
@@ -65,6 +69,9 @@ fn android_main(app: slint::android::AndroidApp) {
             .unwrap_or_default()
     ));
     let items: Arc<Mutex<Vec<MediaItem>>> = Arc::new(Mutex::new(Vec::new()));
+    let selected_ids: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+    let thumbnail_cache: Arc<Mutex<HashMap<String, slint::Image>>> = Arc::new(Mutex::new(HashMap::new()));
+    let preview_revision = Arc::new(AtomicU64::new(0));
     let saved_profile: Arc<Mutex<Option<identity::IdentityProfile>>> = Arc::new(Mutex::new(None));
     #[cfg(feature = "lan")]
     let lan_host: Arc<Mutex<Option<lan::HostHandle>>> = Arc::new(Mutex::new(None));
@@ -92,6 +99,9 @@ fn android_main(app: slint::android::AndroidApp) {
         let saved_profile = Arc::clone(&saved_profile);
         let settings = Arc::clone(&settings);
         let settings_path = settings_path.clone();
+        let selected_ids = Arc::clone(&selected_ids);
+        let thumbnail_cache = Arc::clone(&thumbnail_cache);
+        let preview_revision = Arc::clone(&preview_revision);
         #[cfg(feature = "lan")]
         let lan_host = Arc::clone(&lan_host);
         move |action| match action.as_str() {
@@ -104,12 +114,14 @@ fn android_main(app: slint::android::AndroidApp) {
             }
             "scan" => {
                 if let Some(window) = weak_window.upgrade() {
-                    window.set_status_message("Scanning the media Android makes available…".into());
-                    window.set_gallery_summary("Reading MediaStore metadata. Media files are not uploaded.".into());
+                    window.set_status_message("Scanning your accessible media…".into());
+                    window.set_gallery_summary("Reading your media library. Your files stay on this device.".into());
                 }
-
                 let app_for_scan = bridge_app.clone();
                 let items_for_scan = Arc::clone(&items);
+                let selected_for_scan = Arc::clone(&selected_ids);
+                let thumbnails_for_scan = Arc::clone(&thumbnail_cache);
+                let revisions_for_scan = Arc::clone(&preview_revision);
                 let weak_for_scan = weak_window.clone();
                 std::thread::spawn(move || {
                     let result = android_bridge::gallery_access(&app_for_scan).and_then(|access| {
@@ -118,43 +130,48 @@ fn android_main(app: slint::android::AndroidApp) {
                         }
                         android_bridge::scan_gallery(&app_for_scan).map(|items| (access, items))
                     });
-
                     match result {
                         Ok((access, scanned)) => {
-                            if let Ok(mut saved) = items_for_scan.lock() {
-                                *saved = scanned.clone();
-                            }
-
+                            if let Ok(mut saved) = items_for_scan.lock() { *saved = scanned.clone(); }
+                            if let Ok(mut selected) = selected_for_scan.lock() { selected.clear(); }
+                            if let Ok(mut cache) = thumbnails_for_scan.lock() { cache.clear(); }
+                            revisions_for_scan.fetch_add(1, Ordering::Relaxed);
                             let photos = scanned.iter().filter(|item| is_photo(item.kind)).count();
                             let videos = scanned.iter().filter(|item| item.kind == MediaKind::Video).count();
                             let total = scanned.len();
                             let summary = if access.is_full() {
-                                format!("Indexed {total} accessible items. Showing the newest items first.")
+                                format!("Indexed {total} accessible items · browse in pages of 48.")
                             } else {
-                                format!("Limited gallery access: {total} selected or permitted items are visible to MetaClean.")
+                                format!("Limited access: {total} permitted or selected items are visible.")
                             };
-                            let rows = rows_for(&scanned, "Photos", "");
-                            let status = format!("Scan complete · {photos} photos · {videos} videos");
+                            let (rows, matches) = rows_for(&scanned, "Photos", "", &HashSet::new(), &HashMap::new(), 48);
+                            let status = format!("Scan complete · {photos} photos · {videos} videos · loading previews");
                             let weak = weak_for_scan.clone();
-
-                            if let Err(error) = slint::invoke_from_event_loop(move || {
+                            let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(window) = weak.upgrade() {
                                     window.set_photo_count(photos.to_string().into());
                                     window.set_video_count(videos.to_string().into());
                                     window.set_gallery_summary(summary.into());
                                     window.set_media_items(slint::ModelRc::from(rows.as_slice()));
+                                    window.set_visible_media_limit(48);
+                                    window.set_visible_media_count(rows.len() as i32);
+                                    window.set_total_media_count(matches as i32);
+                                    window.set_selection_summary("0 selected".into());
                                     window.set_active_tab("Photos".into());
                                     window.set_selected_media_id("".into());
                                     window.set_selected_media_name("".into());
                                     window.set_has_selection(false);
+                                    window.set_show_identity_editor(false);
                                     window.set_can_delete_selected(false);
                                     window.set_can_clean_selected(false);
                                     window.set_can_edit_identity(false);
                                     window.set_status_message(status.into());
                                 }
-                            }) {
-                                log_android_startup_error(&format!("Could not update gallery UI: {error}"));
-                            }
+                            });
+                            queue_android_gallery_previews(
+                                app_for_scan.clone(), scanned, "Photos".into(), "".into(), 48,
+                                selected_for_scan, thumbnails_for_scan, revisions_for_scan, weak_for_scan,
+                            );
                         }
                         Err(error) => {
                             let weak = weak_for_scan;
@@ -179,20 +196,82 @@ fn android_main(app: slint::android::AndroidApp) {
                     _ => "Photos".to_string(),
                 };
                 let query = window.get_search_query().to_string();
-                let rows = rows_for(&scanned, &tab, &query);
+                let limit = window.get_visible_media_limit().max(48) as usize;
+                let selected = selected_ids.lock().map(|value| value.clone()).unwrap_or_default();
+                let previews = thumbnail_cache.lock().map(|value| value.clone()).unwrap_or_default();
+                let (rows, total) = rows_for(&scanned, &tab, &query, &selected, &previews, limit);
                 window.set_active_tab(tab.clone().into());
                 window.set_media_items(slint::ModelRc::from(rows.as_slice()));
-                window.set_status_message(if query.trim().is_empty() {
-                    format!("Showing {} {}", rows.len(), tab.to_ascii_lowercase())
-                } else {
-                    format!("{} matches for '{}'", rows.len(), query.trim())
-                }.into());
+                window.set_visible_media_count(rows.len() as i32);
+                window.set_total_media_count(total as i32);
+                window.set_selection_summary(format!("{} selected", selected.len()).into());
+                window.set_status_message(format!("Showing {} of {} {}", rows.len(), total, tab.to_ascii_lowercase()).into());
+                queue_android_gallery_previews(
+                    bridge_app.clone(), scanned, tab, query, limit,
+                    Arc::clone(&selected_ids), Arc::clone(&thumbnail_cache),
+                    Arc::clone(&preview_revision), weak_window.clone(),
+                );
             }
+            _ if action.as_str().starts_with("toggle-select:")
+                || action == "select-all-supported" || action == "clear-selection" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                let scanned = items.lock().map(|value| value.clone()).unwrap_or_default();
+                let mut selected = selected_ids.lock().map(|value| value.clone()).unwrap_or_default();
+                if let Some(id) = action.as_str().strip_prefix("toggle-select:") {
+                    if selected.contains(id) {
+                        selected.remove(id);
+                    } else if scanned.iter().any(|item| item.media_store_id == id && can_clean_android(item)) {
+                        selected.insert(id.to_string());
+                    }
+                } else if action.as_str() == "select-all-supported" {
+                    selected = scanned.iter().filter(|item| can_clean_android(item))
+                        .map(|item| item.media_store_id.clone()).collect();
+                } else {
+                    selected.clear();
+                }
+                if let Ok(mut saved) = selected_ids.lock() { *saved = selected.clone(); }
+                let tab = window.get_active_tab().to_string();
+                let query = window.get_search_query().to_string();
+                let limit = window.get_visible_media_limit().max(48) as usize;
+                let previews = thumbnail_cache.lock().map(|value| value.clone()).unwrap_or_default();
+                let (rows, total) = rows_for(&scanned, &tab, &query, &selected, &previews, limit);
+                window.set_media_items(slint::ModelRc::from(rows.as_slice()));
+                window.set_visible_media_count(rows.len() as i32);
+                window.set_total_media_count(total as i32);
+                window.set_selection_summary(format!("{} selected", selected.len()).into());
+                window.set_status_message(if selected.is_empty() {
+                    "Selection cleared. Originals remain unchanged.".into()
+                } else {
+                    format!("{} supported media items selected across the accessible library. Clean selected to create separate verified copies.", selected.len()).into()
+                });
+            }
+            "load-more" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                let scanned = items.lock().map(|value| value.clone()).unwrap_or_default();
+                let limit = (window.get_visible_media_limit().max(48) + 48).min(50_000);
+                window.set_visible_media_limit(limit);
+                let tab = window.get_active_tab().to_string();
+                let query = window.get_search_query().to_string();
+                let selected = selected_ids.lock().map(|value| value.clone()).unwrap_or_default();
+                let previews = thumbnail_cache.lock().map(|value| value.clone()).unwrap_or_default();
+                let (rows, total) = rows_for(&scanned, &tab, &query, &selected, &previews, limit as usize);
+                window.set_media_items(slint::ModelRc::from(rows.as_slice()));
+                window.set_visible_media_count(rows.len() as i32);
+                window.set_total_media_count(total as i32);
+                window.set_status_message(format!("Loading previews · {} of {} media items", rows.len(), total).into());
+                queue_android_gallery_previews(
+                    bridge_app.clone(), scanned, tab, query, limit as usize,
+                    Arc::clone(&selected_ids), Arc::clone(&thumbnail_cache),
+                    Arc::clone(&preview_revision), weak_window.clone(),
+                );
+            }
+
             "select-media" => {
                 let Some(window) = weak_window.upgrade() else { return; };
                 let selected_id = window.get_selected_media_id().to_string();
                 let selected_name = window.get_selected_media_name().to_string();
                 window.set_has_selection(true);
+                window.set_show_identity_editor(false);
                 window.set_status_message(format!("Inspecting {selected_name}…").into());
                 window.set_inspection_summary("Opening the selected MediaStore item and checking its embedded metadata…".into());
                 window.set_can_delete_selected(false);
@@ -208,13 +287,12 @@ fn android_main(app: slint::android::AndroidApp) {
                 };
                 window.set_can_delete_selected(android_bridge::supports_delete_requests(&bridge_app));
                 let extension = selected_item.extension.as_deref().unwrap_or("").to_ascii_lowercase();
-                window.set_can_clean_selected(matches!(
-                    extension.as_str(),
-                    "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav"
-                ));
+                window.set_can_clean_selected(can_clean_android(&selected_item));
                 window.set_can_edit_identity(matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp"));
 
                 let app_for_inspection = bridge_app.clone();
+                let thumbnails_for_inspection = Arc::clone(&thumbnail_cache);
+                let selected_item_for_cache = selected_item.clone();
                 let weak_for_inspection = weak_window.clone();
                 std::thread::spawn(move || {
                     let result = android_bridge::open_media_file(&app_for_inspection, &selected_item.content_uri)
@@ -245,7 +323,11 @@ fn android_main(app: slint::android::AndroidApp) {
                                         let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
                                             &thumbnail.rgba, thumbnail.width, thumbnail.height
                                         );
-                                        window.set_selected_preview(slint::Image::from_rgba8(pixels));
+                                        let image = slint::Image::from_rgba8(pixels);
+                                        if let Ok(mut cache) = thumbnails_for_inspection.lock() {
+                                            cache.insert(selected_item_for_cache.media_store_id.clone(), image.clone());
+                                        }
+                                        window.set_selected_preview(image);
                                     }
                                     window.set_status_message(status.into());
                                     window.set_can_delete_selected(false);
@@ -297,90 +379,142 @@ fn android_main(app: slint::android::AndroidApp) {
                     "Content Credentials will be preserved.".into()
                 });
             }
-            "clean-copy" => {
+            _ if action.as_str() == "clean-copy"
+                || action.as_str() == "clean-selected"
+                || action.as_str().starts_with("clean-item:") => {
                 let Some(window) = weak_window.upgrade() else { return; };
-                if !window.get_can_clean_selected() {
+                let scanned = items.lock().map(|saved| saved.clone()).unwrap_or_default();
+                let is_batch = action.as_str() == "clean-selected";
+                let requested_id = action.as_str().strip_prefix("clean-item:")
+                    .map(str::to_string)
+                    .unwrap_or_else(|| window.get_selected_media_id().to_string());
+                let targets: Vec<MediaItem> = if is_batch {
+                    let ids = selected_ids.lock().map(|saved| saved.clone()).unwrap_or_default();
+                    scanned.iter().filter(|item| ids.contains(&item.media_store_id) && can_clean_android(item))
+                        .cloned().collect()
+                } else {
+                    scanned.iter().find(|item| item.media_store_id == requested_id && can_clean_android(item))
+                        .cloned().into_iter().collect()
+                };
+                if targets.is_empty() {
+                    window.set_status_message("No supported non-empty media items are selected. Unsupported files are skipped.".into());
+                    return;
+                }
+                if !is_batch && action.as_str() == "clean-copy" && !window.get_can_clean_selected() {
                     window.set_status_message("This format is currently inspection-only. The source was not changed.".into());
                     return;
                 }
-                let selected_id = window.get_selected_media_id().to_string();
-                let Some(item) = items.lock().ok().and_then(|saved| saved.iter().find(|item| item.media_store_id == selected_id).cloned()) else {
-                    window.set_status_message("The selected gallery item is no longer available. Scan again.".into());
-                    return;
-                };
                 let remove_c2pa = window.get_remove_content_credentials();
-                 if let Ok(mut saved_settings) = settings.lock() {
-                     saved_settings.remove_content_credentials = remove_c2pa;
-                     if let Some(path) = settings_path.as_ref() {
-                         if let Err(error) = saved_settings.save(path) {
-                             window.set_status_message(format!("Could not save the local privacy setting: {error}").into());
-                             return;
-                         }
-                     }
-                 }
-                window.set_activity_summary(format!("Cleaning {} into a separate verified copy…", item.display_name).into());
-                window.set_status_message("Preparing a verified cleaned copy. The source is read-only…".into());
+                if let Ok(mut saved_settings) = settings.lock() {
+                    saved_settings.remove_content_credentials = remove_c2pa;
+                    if let Some(path) = settings_path.as_ref() {
+                        if let Err(error) = saved_settings.save(path) {
+                            window.set_status_message(format!("Could not save the local privacy setting: {error}").into());
+                            return;
+                        }
+                    }
+                }
+                if !is_batch {
+                    window.set_selected_media_id(targets[0].media_store_id.clone().into());
+                    window.set_selected_media_name(targets[0].display_name.clone().into());
+                    window.set_has_selection(true);
+                }
+                let total = targets.len();
+                window.set_activity_summary(format!("Preparing {total} verified cleaned copies. Originals remain read-only.").into());
+                window.set_status_message(format!("Starting clean · 0/{total} complete").into());
+
                 let app = bridge_app.clone();
                 let items_after = Arc::clone(&items);
-                let settings_for_clean = Arc::clone(&settings);
+                let settings_after = Arc::clone(&settings);
+                let selected_after = Arc::clone(&selected_ids);
+                let thumbnails_after = Arc::clone(&thumbnail_cache);
+                let revision_after = Arc::clone(&preview_revision);
                 let weak = weak_window.clone();
+                let tab_after = window.get_active_tab().to_string();
+                let query_after = window.get_search_query().to_string();
+                let limit_after = window.get_visible_media_limit().max(48) as usize;
                 std::thread::spawn(move || {
-                    let result = android_bridge::export_clean_copy(
-                        &app,
-                        &item.content_uri,
-                        &item.display_name,
-                        remove_c2pa,
-                    );
-                    let notifications_enabled = settings_for_clean.lock()
-                        .map(|value| value.notifications_enabled).unwrap_or(false);
-                    if notifications_enabled {
-                        if let Ok((_, removed, bytes)) = result.as_ref() {
+                    let mut success_count = 0usize;
+                    let mut failed = Vec::new();
+                    let mut removed_total = 0usize;
+                    let mut bytes_total = 0u64;
+                    for (index, item) in targets.iter().enumerate() {
+                        let weak_progress = weak.clone();
+                        let progress = format!("Cleaning {} of {} · {}", index + 1, total, item.display_name);
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak_progress.upgrade() {
+                                window.set_status_message(progress.into());
+                            }
+                        });
+                        match android_bridge::export_clean_copy(&app, &item.content_uri, &item.display_name, remove_c2pa) {
+                            Ok((_uri, removed, bytes)) => {
+                                success_count += 1;
+                                removed_total += removed;
+                                bytes_total = bytes_total.saturating_add(bytes);
+                            }
+                            Err(error) => failed.push(format!("{}: {}", item.display_name, error)),
+                        }
+                    }
+                    if success_count > 0 {
+                        let notifications_enabled = settings_after.lock()
+                            .map(|value| value.notifications_enabled).unwrap_or(false);
+                        if notifications_enabled {
                             android_bridge::post_notification(
-                                &app,
-                                "MetaClean · verified copy created".into(),
-                                format!("{} bytes · {} metadata segments removed. Original unchanged.", bytes, removed),
+                                &app, "MetaClean · cleaning finished".into(),
+                                format!("{} verified copies created · {} bytes · originals unchanged.", success_count, format_bytes(bytes_total)),
                             );
                         }
                     }
-                    let refreshed = if result.is_ok() {
-                        android_bridge::scan_gallery(&app).ok()
-                    } else { None };
+                    let refreshed = android_bridge::scan_gallery(&app).ok();
+                    let next_items = refreshed.unwrap_or_else(|| items_after.lock().map(|saved| saved.clone()).unwrap_or_default());
+                    if let Ok(mut saved) = items_after.lock() { *saved = next_items.clone(); }
+                    if let Ok(mut selected) = selected_after.lock() { selected.clear(); }
+                    if let Ok(mut cache) = thumbnails_after.lock() { cache.clear(); }
+                    revision_after.fetch_add(1, Ordering::Relaxed);
+                    let (rows, total_visible) = rows_for(
+                        &next_items, &tab_after, &query_after, &HashSet::new(), &HashMap::new(), limit_after,
+                    );
+                    let visible_count = rows.len();
+                    let photos = next_items.iter().filter(|item| is_photo(item.kind)).count();
+                    let videos = next_items.iter().filter(|item| item.kind == MediaKind::Video).count();
+                    let failures = failed.len();
+                    let first_errors = failed.iter().take(4).cloned().collect::<Vec<_>>().join("\n");
+                    let summary = if failures == 0 {
+                        format!("Batch cleaning complete · {success_count} verified copies · {} metadata segments removed · {} bytes. Originals unchanged.", removed_total, format_bytes(bytes_total))
+                    } else {
+                        format!("Cleaning finished · {success_count} copies created · {failures} failed. Originals unchanged.\n{first_errors}")
+                    };
+                    let status = format!("Cleaned {success_count}/{total} selected files · originals unchanged.");
+                    let weak_done = weak.clone();
                     let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(window) = weak.upgrade() {
-                            match result {
-                                Ok((uri, removed, bytes)) => {
-                                    if let Some(scanned) = refreshed {
-                                        let photos = scanned.iter().filter(|entry| is_photo(entry.kind)).count();
-                                        let videos = scanned.iter().filter(|entry| entry.kind == MediaKind::Video).count();
-                                        let tab = window.get_active_tab().to_string();
-                                        let query = window.get_search_query().to_string();
-                                        let rows = rows_for(&scanned, &tab, &query);
-                                        if let Ok(mut saved) = items_after.lock() { *saved = scanned; }
-                                        window.set_photo_count(photos.to_string().into());
-                                        window.set_video_count(videos.to_string().into());
-                                        window.set_media_items(slint::ModelRc::from(rows.as_slice()));
-                                    }
-                                    let previous = window.get_clean_count().parse::<u64>().unwrap_or(0);
-                                    window.set_clean_count(previous.saturating_add(1).to_string().into());
-                                    window.set_inspection_summary(format!(
-                                        "Verified cleaned copy published: {uri}\n{} bytes · {} metadata segments removed. Original unchanged.",
-                                        format_bytes(bytes), removed
-                                    ).into());
-                                    window.set_activity_summary(format!("Cleaned copy saved: {uri} · {} bytes · {} metadata segments removed. Original unchanged.", format_bytes(bytes), removed).into());
-                                    window.set_status_message("Verified gallery copy created. The original was not modified.".into());
-                                    window.set_can_delete_selected(false);
-                                }
-                                Err(error) => {
-                                    window.set_inspection_summary(error.clone().into());
-                                    window.set_activity_summary(format!("Clean operation failed: {error}. Original unchanged.").into());
-                                    window.set_status_message(format!("Clean copy was not published: {error}").into());
-                                    window.set_can_delete_selected(false);
-                                }
-                            }
+                        if let Some(window) = weak_done.upgrade() {
+                            window.set_photo_count(photos.to_string().into());
+                            window.set_video_count(videos.to_string().into());
+                            window.set_media_items(slint::ModelRc::from(rows.as_slice()));
+                            window.set_visible_media_count(visible_count as i32);
+                            window.set_total_media_count(total_visible as i32);
+                            window.set_selection_summary("0 selected".into());
+                            let previous = window.get_clean_count().parse::<u64>().unwrap_or(0);
+                            window.set_clean_count(previous.saturating_add(success_count as u64).to_string().into());
+                            window.set_activity_summary(summary.into());
+                            window.set_inspection_summary(if failures == 0 {
+                                format!("{success_count} verified copies saved in your gallery. Original files were not modified.").into()
+                            } else {
+                                format!("{success_count} copies created; {failures} failed. Review Activity for details.").into()
+                            });
+                            window.set_status_message(status.into());
+                            window.set_can_delete_selected(false);
+                            window.set_has_selection(false);
+                            window.set_can_clean_selected(false);
                         }
                     });
+                    queue_android_gallery_previews(
+                        app.clone(), next_items, tab_after, query_after, limit_after,
+                        selected_after, thumbnails_after, revision_after, weak,
+                    );
                 });
             }
+
             "identity-custom" => {
                 let Some(window) = weak_window.upgrade() else { return; };
                 let selected_id = window.get_selected_media_id().to_string();
@@ -778,9 +912,30 @@ fn is_photo(kind: MediaKind) -> bool {
 }
 
 #[cfg(target_os = "android")]
-fn rows_for(items: &[MediaItem], tab: &str, query: &str) -> Vec<MediaRow> {
+fn can_clean_android(item: &MediaItem) -> bool {
+    if item.size_bytes == 0
+        || item.state == MediaState::CleanedByMetaClean
+        || item.display_name.to_ascii_lowercase().starts_with("cleaned-")
+    {
+        return false;
+    }
+    matches!(
+        item.extension.as_deref().unwrap_or("").to_ascii_lowercase().as_str(),
+        "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav"
+    )
+}
+
+#[cfg(target_os = "android")]
+fn rows_for(
+    items: &[MediaItem],
+    tab: &str,
+    query: &str,
+    selected: &HashSet<String>,
+    thumbnails: &HashMap<String, slint::Image>,
+    limit: usize,
+) -> (Vec<MediaRow>, usize) {
     let query = query.trim().to_ascii_lowercase();
-    items.iter()
+    let filtered: Vec<&MediaItem> = items.iter()
         .filter(|item| match tab {
             "Videos" => item.kind == MediaKind::Video,
             "Audio" => item.kind == MediaKind::Audio,
@@ -789,7 +944,9 @@ fn rows_for(items: &[MediaItem], tab: &str, query: &str) -> Vec<MediaRow> {
         .filter(|item| query.is_empty()
             || item.display_name.to_ascii_lowercase().contains(&query)
             || item.relative_path.as_deref().is_some_and(|path| path.to_ascii_lowercase().contains(&query)))
-        .take(100)
+        .collect();
+    let total = filtered.len();
+    let rows = filtered.into_iter().take(limit.min(50_000))
         .map(|item| {
             let kind = match item.kind {
                 MediaKind::Photo => "Photo",
@@ -800,24 +957,88 @@ fn rows_for(items: &[MediaItem], tab: &str, query: &str) -> Vec<MediaRow> {
                 MediaKind::Unknown => "Unsupported",
             };
             let mime = item.mime_type.as_deref().unwrap_or("Unknown format");
+            let thumbnail = thumbnails.get(&item.media_store_id).cloned();
+            let state = match item.state {
+                MediaState::New => "SUPPORTED",
+                MediaState::NeedsReview => "REVIEW",
+                MediaState::HasMetadata => "METADATA",
+                MediaState::ReadyToClean => "READY",
+                MediaState::CleanedByMetaClean => "CLEANED",
+                MediaState::Unsupported => "UNSUPPORTED",
+                MediaState::PermissionLost => "NO ACCESS",
+                MediaState::Error => "ERROR",
+            };
             MediaRow {
                 media_id: item.media_store_id.clone().into(),
                 display_name: item.display_name.clone().into(),
                 media_kind: kind.into(),
-                detail: format!("{mime} · {} · {}", format_bytes(item.size_bytes), item.relative_path.as_deref().unwrap_or("Media")).into(),
-                state: match item.state {
-                    MediaState::New => "NEW",
-                    MediaState::NeedsReview => "REVIEW",
-                    MediaState::HasMetadata => "META",
-                    MediaState::ReadyToClean => "READY",
-                    MediaState::CleanedByMetaClean => "CLEAN",
-                    MediaState::Unsupported => "UNSUPPORTED",
-                    MediaState::PermissionLost => "NO ACCESS",
-                    MediaState::Error => "ERROR",
-                }.into(),
+                detail: format!("{} · {} · {}", mime, format_bytes(item.size_bytes), item.relative_path.as_deref().unwrap_or("Media")).into(),
+                state: state.into(),
+                thumbnail: thumbnail.clone().unwrap_or_default(),
+                has_thumbnail: thumbnail.is_some(),
+                selected: selected.contains(&item.media_store_id),
+                can_clean: can_clean_android(item),
             }
         })
-        .collect()
+        .collect();
+    (rows, total)
+}
+
+#[cfg(target_os = "android")]
+fn queue_android_gallery_previews(
+    app: slint::android::AndroidApp,
+    items: Vec<MediaItem>,
+    tab: String,
+    query: String,
+    limit: usize,
+    selected: Arc<Mutex<HashSet<String>>>,
+    thumbnails: Arc<Mutex<HashMap<String, slint::Image>>>,
+    revision: Arc<AtomicU64>,
+    weak: slint::Weak<MainWindow>,
+) {
+    let request_revision = revision.fetch_add(1, Ordering::Relaxed) + 1;
+    std::thread::spawn(move || {
+        let normalized_query = query.trim().to_ascii_lowercase();
+        let visible: Vec<MediaItem> = items.iter()
+            .filter(|item| match tab.as_str() {
+                "Videos" => item.kind == MediaKind::Video,
+                "Audio" => item.kind == MediaKind::Audio,
+                _ => is_photo(item.kind),
+            })
+            .filter(|item| normalized_query.is_empty()
+                || item.display_name.to_ascii_lowercase().contains(&normalized_query)
+                || item.relative_path.as_deref().is_some_and(|path| path.to_ascii_lowercase().contains(&normalized_query)))
+            .take(limit.min(50_000))
+            .cloned()
+            .collect();
+        for item in visible {
+            if revision.load(Ordering::Relaxed) != request_revision { return; }
+            if !is_photo(item.kind) { continue; }
+            let loaded = thumbnails.lock().map(|cache| cache.contains_key(&item.media_store_id)).unwrap_or(true);
+            if loaded { continue; }
+            let Ok(file) = android_bridge::open_media_file(&app, &item.content_uri) else { continue; };
+            let Ok(preview) = crate::preview::from_file(file) else { continue; };
+            let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&preview.rgba, preview.width, preview.height);
+            if let Ok(mut cache) = thumbnails.lock() {
+                cache.insert(item.media_store_id.clone(), slint::Image::from_rgba8(pixels));
+            }
+        }
+        if revision.load(Ordering::Relaxed) != request_revision { return; }
+        let selected_snapshot = selected.lock().map(|saved| saved.clone()).unwrap_or_default();
+        let thumbnail_snapshot = thumbnails.lock().map(|saved| saved.clone()).unwrap_or_default();
+        let (rows, total) = rows_for(&items, &tab, &query, &selected_snapshot, &thumbnail_snapshot, limit);
+        let visible_count = rows.len();
+        let revision_for_ui = Arc::clone(&revision);
+        let _ = slint::invoke_from_event_loop(move || {
+            if revision_for_ui.load(Ordering::Relaxed) != request_revision { return; }
+            if let Some(window) = weak.upgrade() {
+                window.set_media_items(slint::ModelRc::from(rows.as_slice()));
+                window.set_visible_media_count(visible_count as i32);
+                window.set_total_media_count(total as i32);
+                window.set_status_message(format!("Loaded {} of {} {} · previews shown as they become available.", visible_count, total, tab.to_ascii_lowercase()).into());
+            }
+        });
+    });
 }
 
 #[cfg(target_os = "android")]
