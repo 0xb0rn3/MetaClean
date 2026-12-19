@@ -937,6 +937,11 @@ fn query_collection<'local>(
                 MediaKind::Audio => "audio",
                 _ => "images",
             };
+            let media_state = if name.to_ascii_lowercase().starts_with("cleaned-") {
+                MediaState::CleanedByMetaClean
+            } else {
+                MediaState::New
+            };
             Ok::<MediaItem, jni::errors::Error>(MediaItem {
                 media_store_id: id.to_string(),
                 content_uri: format!("content://media/external/{table}/media/{id}"),
@@ -949,11 +954,7 @@ fn query_collection<'local>(
                 generation_added,
                 generation_modified,
                 kind: resolved_kind,
-                state: if name.to_ascii_lowercase().starts_with("cleaned-") {
-                    MediaState::CleanedByMetaClean
-                } else {
-                    MediaState::New
-                },
+                state: media_state,
             })
         })?;
 
