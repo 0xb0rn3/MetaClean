@@ -646,29 +646,40 @@ fn profile_slug(name: &str) -> Result<String, ProfileStoreError> {
 
 pub fn save_profile(profile: &IdentityProfile) -> Result<std::path::PathBuf, ProfileStoreError> {
     use std::io::Write;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     let directory = profile_store_directory()?;
     let slug = profile_slug(&profile.name)?;
     let destination = directory.join(format!("{slug}.json"));
-    if destination.exists() {
-        return Err(ProfileStoreError::AlreadyExists);
-    }
-    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    let temporary = directory.join(format!(".{slug}-{}-{timestamp}.tmp", std::process::id()));
     let payload = serde_json::to_vec_pretty(profile)?;
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+
+    // Create the final file exclusively. This is atomic with respect to name
+    // collisions and avoids hard-link publication, which can be denied by
+    // Android app sandboxes/filesystems even when ordinary private-file writes
+    // are allowed.
+    let mut file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&destination)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(ProfileStoreError::AlreadyExists);
+        }
+        Err(error) => return Err(ProfileStoreError::Io(error)),
+    };
+
     let result = (|| -> Result<(), ProfileStoreError> {
         file.write_all(&payload)?;
         file.sync_all()?;
         drop(file);
-        // Hard-link publication is atomic and refuses to overwrite another profile.
-        std::fs::hard_link(&temporary, &destination)?;
-        std::fs::remove_file(&temporary)?;
+        if let Ok(parent) = std::fs::File::open(&directory) {
+            let _ = parent.sync_all();
+        }
         Ok(())
     })();
+
     if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
+        let _ = std::fs::remove_file(&destination);
     }
     result?;
     Ok(destination)
