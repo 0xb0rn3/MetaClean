@@ -416,6 +416,7 @@ export component MainWindow inherits Window {
                 spacing: 10px;
                 Text { text: root.is-desktop ? "INDEXED MEDIA" : "MEDIA ON THIS DEVICE"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
                 Text { text: root.gallery-summary; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
+                Text { text: root.has-selection ? ("Selected: " + root.selected-media-name + " · cleaning controls are below.") : "Tap any media row to inspect its metadata and reveal the cleaning controls."; color: #87939A; font-size: 11px; wrap: word-wrap; }
                 if root.media-items.length == 0 : Rectangle {
                     height: 108px;
                     background: #0C0F12;
