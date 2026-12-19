@@ -218,7 +218,7 @@ fn android_main(app: slint::android::AndroidApp) {
                 );
             }
             _ if action.as_str().starts_with("toggle-select:")
-                || action == "select-all-supported" || action == "clear-selection" => {
+                || action.as_str() == "select-all-supported" || action.as_str() == "clear-selection" => {
                 let Some(window) = weak_window.upgrade() else { return; };
                 let scanned = items.lock().map(|value| value.clone()).unwrap_or_default();
                 let mut selected = selected_ids.lock().map(|value| value.clone()).unwrap_or_default();
