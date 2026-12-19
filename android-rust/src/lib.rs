@@ -70,7 +70,7 @@ fn android_main(app: slint::android::AndroidApp) {
     ));
     let items: Arc<Mutex<Vec<MediaItem>>> = Arc::new(Mutex::new(Vec::new()));
     let selected_ids: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
-    let thumbnail_cache: Arc<Mutex<HashMap<String, slint::Image>>> = Arc::new(Mutex::new(HashMap::new()));
+    let thumbnail_cache: Arc<Mutex<HashMap<String, crate::preview::Thumbnail>>> = Arc::new(Mutex::new(HashMap::new()));
     let preview_revision = Arc::new(AtomicU64::new(0));
     let saved_profile: Arc<Mutex<Option<identity::IdentityProfile>>> = Arc::new(Mutex::new(None));
     #[cfg(feature = "lan")]
@@ -144,11 +144,16 @@ fn android_main(app: slint::android::AndroidApp) {
                             } else {
                                 format!("Limited access: {total} permitted or selected items are visible.")
                             };
-                            let (rows, matches) = rows_for(&scanned, "Photos", "", &HashSet::new(), &HashMap::new(), 48);
+                            let scanned_for_ui = scanned.clone();
+                            let cache_for_ui = Arc::clone(&thumbnails_for_scan);
                             let status = format!("Scan complete · {photos} photos · {videos} videos · loading previews");
                             let weak = weak_for_scan.clone();
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(window) = weak.upgrade() {
+                                    let cached = cache_for_ui.lock().map(|saved| saved.clone()).unwrap_or_default();
+                                    let (rows, matches) = rows_for(
+                                        &scanned_for_ui, "Photos", "", &HashSet::new(), &cached, 48
+                                    );
                                     window.set_photo_count(photos.to_string().into());
                                     window.set_video_count(videos.to_string().into());
                                     window.set_gallery_summary(summary.into());
@@ -320,14 +325,13 @@ fn android_main(app: slint::android::AndroidApp) {
                                     let status = format!("Inspection complete · {count} metadata findings");
                                     window.set_inspection_summary(summary.into());
                                     if let Some(thumbnail) = preview {
+                                        if let Ok(mut cache) = thumbnails_for_inspection.lock() {
+                                            cache.insert(selected_item_for_cache.media_store_id.clone(), thumbnail.clone());
+                                        }
                                         let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
                                             &thumbnail.rgba, thumbnail.width, thumbnail.height
                                         );
-                                        let image = slint::Image::from_rgba8(pixels);
-                                        if let Ok(mut cache) = thumbnails_for_inspection.lock() {
-                                            cache.insert(selected_item_for_cache.media_store_id.clone(), image.clone());
-                                        }
-                                        window.set_selected_preview(image);
+                                        window.set_selected_preview(slint::Image::from_rgba8(pixels));
                                     }
                                     window.set_status_message(status.into());
                                     window.set_can_delete_selected(false);
@@ -471,10 +475,6 @@ fn android_main(app: slint::android::AndroidApp) {
                     if let Ok(mut selected) = selected_after.lock() { selected.clear(); }
                     if let Ok(mut cache) = thumbnails_after.lock() { cache.clear(); }
                     revision_after.fetch_add(1, Ordering::Relaxed);
-                    let (rows, total_visible) = rows_for(
-                        &next_items, &tab_after, &query_after, &HashSet::new(), &HashMap::new(), limit_after,
-                    );
-                    let visible_count = rows.len();
                     let photos = next_items.iter().filter(|item| is_photo(item.kind)).count();
                     let videos = next_items.iter().filter(|item| item.kind == MediaKind::Video).count();
                     let failures = failed.len();
@@ -485,13 +485,19 @@ fn android_main(app: slint::android::AndroidApp) {
                         format!("Cleaning finished · {success_count} copies created · {failures} failed. Originals unchanged.\n{first_errors}")
                     };
                     let status = format!("Cleaned {success_count}/{total} selected files · originals unchanged.");
+                    let items_for_ui = next_items.clone();
+                    let cache_for_ui = Arc::clone(&thumbnails_after);
                     let weak_done = weak.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(window) = weak_done.upgrade() {
+                            let cached = cache_for_ui.lock().map(|saved| saved.clone()).unwrap_or_default();
+                            let (rows, total_visible) = rows_for(
+                                &items_for_ui, &tab_after, &query_after, &HashSet::new(), &cached, limit_after,
+                            );
                             window.set_photo_count(photos.to_string().into());
                             window.set_video_count(videos.to_string().into());
                             window.set_media_items(slint::ModelRc::from(rows.as_slice()));
-                            window.set_visible_media_count(visible_count as i32);
+                            window.set_visible_media_count(rows.len() as i32);
                             window.set_total_media_count(total_visible as i32);
                             window.set_selection_summary("0 selected".into());
                             let previous = window.get_clean_count().parse::<u64>().unwrap_or(0);
@@ -931,7 +937,7 @@ fn rows_for(
     tab: &str,
     query: &str,
     selected: &HashSet<String>,
-    thumbnails: &HashMap<String, slint::Image>,
+    thumbnails: &HashMap<String, crate::preview::Thumbnail>,
     limit: usize,
 ) -> (Vec<MediaRow>, usize) {
     let query = query.trim().to_ascii_lowercase();
@@ -957,7 +963,12 @@ fn rows_for(
                 MediaKind::Unknown => "Unsupported",
             };
             let mime = item.mime_type.as_deref().unwrap_or("Unknown format");
-            let thumbnail = thumbnails.get(&item.media_store_id).cloned();
+            let thumbnail = thumbnails.get(&item.media_store_id).map(|thumbnail| {
+                let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                    &thumbnail.rgba, thumbnail.width, thumbnail.height
+                );
+                slint::Image::from_rgba8(pixels)
+            });
             let state = match item.state {
                 MediaState::New => "SUPPORTED",
                 MediaState::NeedsReview => "REVIEW",
@@ -992,7 +1003,7 @@ fn queue_android_gallery_previews(
     query: String,
     limit: usize,
     selected: Arc<Mutex<HashSet<String>>>,
-    thumbnails: Arc<Mutex<HashMap<String, slint::Image>>>,
+    thumbnails: Arc<Mutex<HashMap<String, crate::preview::Thumbnail>>>,
     revision: Arc<AtomicU64>,
     weak: slint::Weak<MainWindow>,
 ) {
@@ -1018,24 +1029,24 @@ fn queue_android_gallery_previews(
             if loaded { continue; }
             let Ok(file) = android_bridge::open_media_file(&app, &item.content_uri) else { continue; };
             let Ok(preview) = crate::preview::from_file(file) else { continue; };
-            let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&preview.rgba, preview.width, preview.height);
             if let Ok(mut cache) = thumbnails.lock() {
-                cache.insert(item.media_store_id.clone(), slint::Image::from_rgba8(pixels));
+                cache.insert(item.media_store_id.clone(), preview);
             }
         }
         if revision.load(Ordering::Relaxed) != request_revision { return; }
-        let selected_snapshot = selected.lock().map(|saved| saved.clone()).unwrap_or_default();
-        let thumbnail_snapshot = thumbnails.lock().map(|saved| saved.clone()).unwrap_or_default();
-        let (rows, total) = rows_for(&items, &tab, &query, &selected_snapshot, &thumbnail_snapshot, limit);
-        let visible_count = rows.len();
         let revision_for_ui = Arc::clone(&revision);
+        let selected_for_ui = Arc::clone(&selected);
+        let thumbnails_for_ui = Arc::clone(&thumbnails);
         let _ = slint::invoke_from_event_loop(move || {
             if revision_for_ui.load(Ordering::Relaxed) != request_revision { return; }
             if let Some(window) = weak.upgrade() {
+                let selected_snapshot = selected_for_ui.lock().map(|saved| saved.clone()).unwrap_or_default();
+                let thumbnail_snapshot = thumbnails_for_ui.lock().map(|saved| saved.clone()).unwrap_or_default();
+                let (rows, total) = rows_for(&items, &tab, &query, &selected_snapshot, &thumbnail_snapshot, limit);
                 window.set_media_items(slint::ModelRc::from(rows.as_slice()));
-                window.set_visible_media_count(visible_count as i32);
+                window.set_visible_media_count(rows.len() as i32);
                 window.set_total_media_count(total as i32);
-                window.set_status_message(format!("Loaded {} of {} {} · previews shown as they become available.", visible_count, total, tab.to_ascii_lowercase()).into());
+                window.set_status_message(format!("Loaded {} of {} {} · previews shown as they become available.", rows.len(), total, tab.to_ascii_lowercase()).into());
             }
         });
     });
