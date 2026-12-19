@@ -949,7 +949,11 @@ fn query_collection<'local>(
                 generation_added,
                 generation_modified,
                 kind: resolved_kind,
-                state: MediaState::New,
+                state: if name.to_ascii_lowercase().starts_with("cleaned-") {
+                    MediaState::CleanedByMetaClean
+                } else {
+                    MediaState::New
+                },
             })
         })?;
 
