@@ -921,8 +921,7 @@ fn is_photo(kind: MediaKind) -> bool {
 
 #[cfg(target_os = "android")]
 fn can_clean_android(item: &MediaItem) -> bool {
-    if item.size_bytes == 0
-        || item.state == MediaState::CleanedByMetaClean
+    if item.state == MediaState::CleanedByMetaClean
         || item.display_name.to_ascii_lowercase().starts_with("cleaned-")
     {
         return false;
@@ -985,7 +984,12 @@ fn rows_for(
                 media_id: item.media_store_id.clone().into(),
                 display_name: item.display_name.clone().into(),
                 media_kind: kind.into(),
-                detail: format!("{} · {} · {}", mime, format_bytes(item.size_bytes), item.relative_path.as_deref().unwrap_or("Media")).into(),
+                detail: format!(
+                    "{} · {} · {}",
+                    mime,
+                    if item.size_bytes == 0 { "size to be verified" .to_string() } else { format_bytes(item.size_bytes) },
+                    item.relative_path.as_deref().unwrap_or("Media")
+                ).into(),
                 state: state.into(),
                 thumbnail: thumbnail.clone().unwrap_or_default(),
                 has_thumbnail: thumbnail.is_some(),
