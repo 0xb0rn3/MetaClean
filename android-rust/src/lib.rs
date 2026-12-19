@@ -70,6 +70,8 @@ fn android_main(app: slint::android::AndroidApp) {
     let lan_host: Arc<Mutex<Option<lan::HostHandle>>> = Arc::new(Mutex::new(None));
     refresh_android_profile_names(&window);
     window.set_source_action_label("Grant gallery access".into());
+    window.set_rewrite_limit_label(format_bytes(processing::max_rewrite_bytes()).into());
+    window.set_activity_summary("No completed operations yet. Select media to inspect or clean it, or run an exact duplicate scan.".into());
     if let Ok(saved_settings) = settings.lock() {
         window.set_remove_content_credentials(saved_settings.remove_content_credentials);
         window.set_notifications_enabled(saved_settings.notifications_enabled);
@@ -146,6 +148,8 @@ fn android_main(app: slint::android::AndroidApp) {
                                     window.set_selected_media_name("".into());
                                     window.set_has_selection(false);
                                     window.set_can_delete_selected(false);
+                                    window.set_can_clean_selected(false);
+                                    window.set_can_edit_identity(false);
                                     window.set_status_message(status.into());
                                 }
                             }) {
@@ -193,6 +197,7 @@ fn android_main(app: slint::android::AndroidApp) {
                 window.set_inspection_summary("Opening the selected MediaStore item and checking its embedded metadata…".into());
                 window.set_can_delete_selected(false);
                 window.set_can_clean_selected(false);
+                window.set_can_edit_identity(false);
 
                 let selected_item = items.lock().ok()
                     .and_then(|saved| saved.iter().find(|item| item.media_store_id == selected_id).cloned());
@@ -207,6 +212,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     extension.as_str(),
                     "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav"
                 ));
+                window.set_can_edit_identity(matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp"));
 
                 let app_for_inspection = bridge_app.clone();
                 let weak_for_inspection = weak_window.clone();
@@ -312,6 +318,7 @@ fn android_main(app: slint::android::AndroidApp) {
                          }
                      }
                  }
+                window.set_activity_summary(format!("Cleaning {} into a separate verified copy…", item.display_name).into());
                 window.set_status_message("Preparing a verified cleaned copy. The source is read-only…".into());
                 let app = bridge_app.clone();
                 let items_after = Arc::clone(&items);
@@ -359,11 +366,13 @@ fn android_main(app: slint::android::AndroidApp) {
                                         "Verified cleaned copy published: {uri}\n{} bytes · {} metadata segments removed. Original unchanged.",
                                         format_bytes(bytes), removed
                                     ).into());
+                                    window.set_activity_summary(format!("Cleaned copy saved: {uri} · {} bytes · {} metadata segments removed. Original unchanged.", format_bytes(bytes), removed).into());
                                     window.set_status_message("Verified gallery copy created. The original was not modified.".into());
                                     window.set_can_delete_selected(false);
                                 }
                                 Err(error) => {
                                     window.set_inspection_summary(error.clone().into());
+                                    window.set_activity_summary(format!("Clean operation failed: {error}. Original unchanged.").into());
                                     window.set_status_message(format!("Clean copy was not published: {error}").into());
                                     window.set_can_delete_selected(false);
                                 }
@@ -494,6 +503,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     .clamp(1, 8)
                     .min(scanned.len().max(1));
                 if let Some(window) = weak_window.upgrade() {
+                    window.set_activity_summary(format!("Running exact duplicate review for {} indexed items…", scanned.len()).into());
                     window.set_status_message(format!(
                         "Hashing {} files with up to {} workers… originals remain untouched.",
                         scanned.len(), workers
@@ -540,7 +550,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     };
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(window) = weak.upgrade() {
-                            window.set_inspection_summary(summary.into());
+                            window.set_activity_summary(summary.into());
                             window.set_status_message(format!("Exact duplicate scan complete · {workers} workers · originals untouched.").into());
                         }
                     });
@@ -745,13 +755,17 @@ fn export_android_identity_copy(
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
                 match result {
-                    Ok(uri) => window.set_status_message(format!(
-                        "Verified identity copy saved to Pictures/MetaClean · {}. Original unchanged; scan again to index the export.",
-                        uri
-                    ).into()),
-                    Err(error) => window.set_status_message(format!(
-                        "Identity export failed: {error}"
-                    ).into()),
+                    Ok(uri) => {
+                        window.set_activity_summary(format!("Identity-profile copy saved: {uri}. Original unchanged.").into());
+                        window.set_status_message(format!(
+                            "Verified identity copy saved to Pictures/MetaClean · {}. Original unchanged; scan again to index the export.",
+                            uri
+                        ).into());
+                    }
+                    Err(error) => {
+                        window.set_activity_summary(format!("Identity-profile export failed: {error}. Original unchanged.").into());
+                        window.set_status_message(format!("Identity export failed: {error}").into());
+                    }
                 }
             }
         });
