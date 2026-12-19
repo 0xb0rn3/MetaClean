@@ -232,6 +232,10 @@ fn rows_for(items: &[DesktopItem], tab: &str, query: &str) -> Vec<MediaRow> {
             }.into(),
             detail: item.detail().into(),
             state: "INDEXED".into(),
+            thumbnail: slint::Image::default(),
+            has_thumbnail: false,
+            selected: false,
+            can_clean: false,
         })
         .collect()
 }
