@@ -487,6 +487,8 @@ fn android_main(app: slint::android::AndroidApp) {
                     let status = format!("Cleaned {success_count}/{total} selected files · originals unchanged.");
                     let items_for_ui = next_items.clone();
                     let cache_for_ui = Arc::clone(&thumbnails_after);
+                    let tab_for_queue = tab_after.clone();
+                    let query_for_queue = query_after.clone();
                     let weak_done = weak.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(window) = weak_done.upgrade() {
@@ -515,7 +517,7 @@ fn android_main(app: slint::android::AndroidApp) {
                         }
                     });
                     queue_android_gallery_previews(
-                        app.clone(), next_items, tab_after, query_after, limit_after,
+                        app.clone(), next_items, tab_for_queue, query_for_queue, limit_after,
                         selected_after, thumbnails_after, revision_after, weak,
                     );
                 });
