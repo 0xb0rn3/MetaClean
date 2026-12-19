@@ -527,6 +527,8 @@ fn spawn_scan(
                         window.set_selected_media_name("".into());
                         window.set_has_selection(false);
                         window.set_can_delete_selected(false);
+                        window.set_can_clean_selected(false);
+                        window.set_can_edit_identity(false);
                     }
                 });
             }
@@ -583,6 +585,8 @@ fn start_folder_monitor(
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = MainWindow::new()?;
     window.set_is_desktop(true);
+    window.set_rewrite_limit_label(format_bytes(crate::processing::max_rewrite_bytes()).into());
+    window.set_activity_summary("No completed operations yet. Choose a library folder, select a file to inspect or clean it, or run an exact duplicate scan.".into());
     window.set_lan_available(true);
     window.set_lan_running(false);
     window.set_source_action_label("Choose library folder".into());
@@ -693,6 +697,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     };
                     window.set_has_selection(true);
                     window.set_can_delete_selected(true);
+                    window.set_can_clean_selected(matches!(item.extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav"));
+                    window.set_can_edit_identity(item.kind == DesktopKind::Photo && matches!(item.extension.as_str(), "jpg" | "jpeg" | "png" | "webp"));
                     window.set_status_message(format!("Inspecting {}…", item.name).into());
                     window.set_inspection_summary("Reading the selected file and calculating its SHA-256 digest…".into());
                     window.set_selected_preview(slint::Image::default());
@@ -825,12 +831,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_clean.upgrade() {
                                 match result {
-                                    Ok(summary) => window.set_status_message(format!(
-                                        "Verified {} · {} bytes · {} metadata segments removed{}",
-                                        summary.output_path.display(), summary.output_bytes, summary.removed_segments,
-                                        if summary.changed { "" } else { " · source already had no supported removable metadata" }
-                                    ).into()),
-                                    Err(error) => window.set_status_message(format!("Clean copy failed: {error}").into()),
+                                    Ok(summary) => {
+                                        let previous = window.get_clean_count().parse::<u64>().unwrap_or(0);
+                                        window.set_clean_count(previous.saturating_add(1).to_string().into());
+                                        let message = format!(
+                                            "Verified {} · {} bytes · {} metadata segments removed{} · original unchanged",
+                                            summary.output_path.display(), summary.output_bytes, summary.removed_segments,
+                                            if summary.changed { "" } else { " · source already had no supported removable metadata" }
+                                        );
+                                        window.set_activity_summary(message.clone().into());
+                                        window.set_status_message(message.into());
+                                    }
+                                    Err(error) => {
+                                        window.set_activity_summary(format!("Clean operation failed: {error}. Original unchanged.").into());
+                                        window.set_status_message(format!("Clean copy failed: {error}").into());
+                                    },
                                 }
                             }
                         });
@@ -961,6 +976,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 "duplicates" | "Activity" => {
                     let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
                     if let Some(window) = weak_window.upgrade() {
+                        window.set_activity_summary(format!("Running exact duplicate review for {} indexed items…", saved.len()).into());
                         window.set_status_message("Hashing the library in parallel… originals remain untouched.".into());
                     }
                     let weak_dupes = weak_window.clone();
@@ -970,10 +986,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             if let Some(window) = weak_dupes.upgrade() {
                                 match result {
                                     Ok(summary) => {
-                                        window.set_inspection_summary(summary.clone().into());
+                                        window.set_activity_summary(summary.clone().into());
                                         window.set_status_message("Exact duplicate scan complete · no files were removed.".into());
                                     }
-                                    Err(error) => window.set_status_message(format!("Duplicate scan failed: {error}").into()),
+                                    Err(error) => {
+                                        window.set_activity_summary(format!("Duplicate scan failed: {error}").into());
+                                        window.set_status_message(format!("Duplicate scan failed: {error}").into());
+                                    }
                                 }
                             }
                         });
