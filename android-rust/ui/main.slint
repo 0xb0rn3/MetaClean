@@ -7,6 +7,7 @@ export struct MediaRow {
     detail: string,
     state: string,
     thumbnail: image,
+    has_thumbnail: bool,
     selected: bool,
     can_clean: bool,
 }
@@ -495,7 +496,7 @@ export component MainWindow inherits Window {
                                 height: 84px;
                                 image-fit: cover;
                             }
-                            if item.thumbnail == image() : Text {
+                            if !item.has_thumbnail : Text {
                                 text: item.media_kind == "Video" ? "▶" : (item.media_kind == "Audio" ? "♫" : "IMG");
                                 color: #A8D8BB;
                                 font-size: 12px;
@@ -570,7 +571,7 @@ export component MainWindow inherits Window {
                     border-radius: 8px;
                     TouchArea {
                         clicked => { root.action("load-more"); }
-                        Text { text: "Load next items · " + (root.total-media-count - root.visible-media-count) + " remaining"; color: #D6E0E4; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: "Load more media"; color: #D6E0E4; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
 
