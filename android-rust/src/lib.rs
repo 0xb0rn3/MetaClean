@@ -906,10 +906,9 @@ fn export_android_identity_copy(
                 match result {
                     Ok(uri) => {
                         window.set_activity_summary(format!("Cleaned copy saved: {uri}. Original unchanged.").into());
-                        window.set_status_message(format!(
-                            "Cleaned copy saved to your gallery. Your original was not changed.",
-                            uri
-                        ).into());
+                        window.set_status_message(
+                            "Cleaned copy saved to your gallery. Your original was not changed.".into()
+                        );
                     }
                     Err(error) => {
                         window.set_activity_summary(format!("Clean copy could not be created: {error}. Original unchanged.").into());
