@@ -1191,6 +1191,8 @@ export component MainWindow inherits Window {
                             height: parent.height;
                             clicked => { root.notifications-enabled = !root.notifications-enabled; root.action("toggle-notifications"); }
                             HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
                                 padding-left: 14px;
                                 padding-right: 14px;
                                 alignment: center;
@@ -1219,6 +1221,8 @@ export component MainWindow inherits Window {
                             height: parent.height;
                             clicked => { root.remove-content-credentials = !root.remove-content-credentials; root.action("toggle-c2pa-removal"); }
                             HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
                                 padding-left: 14px;
                                 padding-right: 14px;
                                 alignment: center;
