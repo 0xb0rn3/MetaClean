@@ -402,7 +402,7 @@ export component MainWindow inherits Window {
             }
         }
 
-        ScrollView {
+        page-scroll := ScrollView {
             vertical-stretch: 1;
             mouse-drag-pan-enabled: true;
             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
@@ -1354,7 +1354,7 @@ export component MainWindow inherits Window {
                     TouchArea {
                         width: parent.width;
                         height: parent.height;
-                        clicked => { root.active-page = "Gallery"; root.action("Gallery"); }
+                        clicked => { root.active-page = "Gallery"; page-scroll.viewport-y = 0px; root.action("Gallery"); }
                         VerticalLayout {
                             alignment: center;
                             Text { text: "Gallery"; color: root.active-page == "Gallery" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
@@ -1368,7 +1368,7 @@ export component MainWindow inherits Window {
                     TouchArea {
                         width: parent.width;
                         height: parent.height;
-                        clicked => { root.active-page = "Activity"; }
+                        clicked => { root.active-page = "Activity"; page-scroll.viewport-y = 0px; }
                         VerticalLayout {
                             alignment: center;
                             Text { text: "Activity"; color: root.active-page == "Activity" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
@@ -1394,7 +1394,7 @@ export component MainWindow inherits Window {
                     TouchArea {
                         width: parent.width;
                         height: parent.height;
-                        clicked => { root.active-page = "Settings"; }
+                        clicked => { root.active-page = "Settings"; page-scroll.viewport-y = 0px; }
                         VerticalLayout {
                             alignment: center;
                             Text { text: "Settings"; color: root.active-page == "Settings" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
