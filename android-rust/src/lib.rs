@@ -277,8 +277,11 @@ fn android_main(app: slint::android::AndroidApp) {
                 let selected_name = window.get_selected_media_name().to_string();
                 window.set_has_selection(true);
                 window.set_show_identity_editor(false);
-                window.set_status_message(format!("Inspecting {selected_name}…").into());
-                window.set_inspection_summary("Opening the selected MediaStore item and checking its embedded metadata…".into());
+                window.set_show_file_details(false);
+                window.set_cleaning_style("Remove".into());
+                window.set_status_message(format!("Checking {selected_name}…").into());
+                window.set_inspection_summary("Checking which details are stored in this file…".into());
+                window.set_file_details_summary("".into());
                 window.set_can_delete_selected(false);
                 window.set_can_clean_selected(false);
                 window.set_can_edit_identity(false);
@@ -320,10 +323,10 @@ fn android_main(app: slint::android::AndroidApp) {
                         if let Some(window) = weak.upgrade() {
                             match result {
                                 Ok((report, sha256, bytes, preview)) => {
-                                    let summary = format_inspection_summary(&report, &sha256, bytes);
-                                    let count = report.findings.len();
-                                    let status = format!("Inspection complete · {count} metadata findings");
+                                    let (summary, details) = format_inspection_summary(&report, &sha256, bytes);
+                                    let status = "File checked. Choose what to do with its details.".to_string();
                                     window.set_inspection_summary(summary.into());
+                                    window.set_file_details_summary(details.into());
                                     if let Some(thumbnail) = preview {
                                         if let Ok(mut cache) = thumbnails_for_inspection.lock() {
                                             cache.insert(selected_item_for_cache.media_store_id.clone(), thumbnail.clone());
@@ -531,10 +534,11 @@ fn android_main(app: slint::android::AndroidApp) {
                     return;
                 };
                 let profile = android_profile_from_window(&window);
+                let remove_content_credentials = window.get_remove_content_credentials();
                 if let Ok(mut current) = saved_profile.lock() {
                     *current = Some(profile.clone());
                 }
-                export_android_identity_copy(bridge_app.clone(), item, profile, weak_window.clone());
+                export_android_identity_copy(bridge_app.clone(), item, profile, remove_content_credentials, weak_window.clone());
             }
             "identity-generic" | "identity-pseudonym" | "identity-remove" => {
                 let Some(window) = weak_window.upgrade() else { return; };
@@ -548,11 +552,12 @@ fn android_main(app: slint::android::AndroidApp) {
                     "identity-pseudonym" => identity::IdentityProfile::pseudonymized(identity::installation_salt()),
                     _ => identity::IdentityProfile::privacy_clean(),
                 };
+                let remove_content_credentials = window.get_remove_content_credentials();
                 populate_android_profile_controls(&window, &profile);
                 if let Ok(mut current) = saved_profile.lock() {
                     *current = Some(profile.clone());
                 }
-                export_android_identity_copy(bridge_app.clone(), item, profile, weak_window.clone());
+                export_android_identity_copy(bridge_app.clone(), item, profile, remove_content_credentials, weak_window.clone());
             }
             "identity-save" => {
                 let Some(window) = weak_window.upgrade() else { return; };
@@ -613,7 +618,8 @@ fn android_main(app: slint::android::AndroidApp) {
                 if let Ok(mut current) = saved_profile.lock() {
                     *current = Some(profile.clone());
                 }
-                export_android_identity_copy(bridge_app.clone(), item, profile, weak_window.clone());
+                let remove_content_credentials = window.get_remove_content_credentials();
+                export_android_identity_copy(bridge_app.clone(), item, profile, remove_content_credentials, weak_window.clone());
             }
             "delete-confirmed" => {
                 let Some(window) = weak_window.upgrade() else { return; };
@@ -789,7 +795,7 @@ fn android_main(app: slint::android::AndroidApp) {
 #[cfg(target_os = "android")]
 fn android_policy(value: String, policy: &str) -> identity::FieldPolicy {
     match policy {
-        "Preserve" => identity::FieldPolicy::Preserve,
+        "Keep" => identity::FieldPolicy::Preserve,
         "Pseudonymize" => identity::FieldPolicy::Pseudonymize,
         "Remove" => identity::FieldPolicy::Remove,
         _ if value.trim().is_empty() => identity::FieldPolicy::Remove,
@@ -826,7 +832,7 @@ fn android_profile_from_window(window: &MainWindow) -> identity::IdentityProfile
 #[cfg(target_os = "android")]
 fn android_policy_label(policy: &identity::FieldPolicy) -> &'static str {
     match policy {
-        identity::FieldPolicy::Preserve => "Preserve",
+        identity::FieldPolicy::Preserve => "Keep",
         identity::FieldPolicy::Remove => "Remove",
         identity::FieldPolicy::Replace(_) => "Replace",
         identity::FieldPolicy::Pseudonymize => "Pseudonymize",
@@ -887,13 +893,14 @@ fn export_android_identity_copy(
     app: slint::android::AndroidApp,
     item: MediaItem,
     profile: identity::IdentityProfile,
+    remove_content_credentials: bool,
     weak: slint::Weak<MainWindow>,
 ) {
     if let Some(window) = weak.upgrade() {
         window.set_status_message(format!("Applying '{}' to a new gallery copy…", profile.name).into());
     }
     std::thread::spawn(move || {
-        let result = android_bridge::export_identity_copy(&app, &item.content_uri, &item.display_name, &profile);
+        let result = android_bridge::export_identity_copy(&app, &item.content_uri, &item.display_name, &profile, remove_content_credentials);
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
                 match result {
@@ -1059,40 +1066,91 @@ fn queue_android_gallery_previews(
 }
 
 #[cfg(target_os = "android")]
-fn format_inspection_summary(report: &metadata::MetadataReport, sha256: &str, bytes: u64) -> String {
-    let mut lines = Vec::new();
-    lines.push(format!("{} · {} bytes", report.format, bytes));
-    lines.push(format!("SHA-256 {}", sha256));
-    if report.findings.is_empty() {
-        lines.push("No recognized metadata fields were found in the inspected structures. This does not prove the file contains no other metadata or pixel-level marks.".to_string());
-        return lines.join("\n");
+fn format_inspection_summary(
+    report: &metadata::MetadataReport,
+    sha256: &str,
+    bytes: u64,
+) -> (String, String) {
+    let mut categories = Vec::<&str>::new();
+    let add = |items: &mut Vec<&str>, label: &'static str| {
+        if !items.contains(&label) { items.push(label); }
+    };
+
+    for finding in &report.findings {
+        let group = finding.group.to_ascii_lowercase();
+        let key = finding.key.to_ascii_lowercase();
+        if group.contains("camera") || group.contains("lens") {
+            add(&mut categories, "Camera and lens details");
+        }
+        if group.contains("creator") || group.contains("owner") || group.contains("copyright")
+            || key.contains("artist") || key.contains("owner") || key.contains("copyright")
+        {
+            add(&mut categories, "Names and creator details");
+        }
+        if group.contains("software") || group.contains("social platform") || group.contains("social identifier") {
+            add(&mut categories, "Editing app and social app details");
+        }
+        if group.contains("capture time") || group.contains("description") || group.contains("image identifier")
+            || group.contains("xmp") || group.contains("iptc") || group.contains("comment")
+            || group.contains("document properties") || group.contains("document information")
+        {
+            add(&mut categories, "Dates, descriptions and tags");
+        }
+        if group.contains("audio") || group.contains("flac") || group.contains("ogg") || group.contains("wav info") {
+            add(&mut categories, "Music tags");
+        }
+        if finding.content_credentials || group.contains("content credentials") {
+            add(&mut categories, "Proof-of-origin details");
+        }
+        if group.contains("document") || group.contains("pdf") || group.contains("ooxml") {
+            add(&mut categories, "Document details");
+        }
     }
 
-    lines.push(format!("{} findings", report.findings.len()));
+    let overview = if categories.is_empty() {
+        format!(
+            "{} · {}\nNo supported details were found by this check. Some hidden or unsupported details may still remain.",
+            report.format,
+            format_bytes(bytes)
+        )
+    } else {
+        format!(
+            "{} · {}\nFound: {}",
+            report.format,
+            format_bytes(bytes),
+            categories.join(" · ")
+        )
+    };
+
+    let mut details = vec![
+        format!("File type: {}", report.format),
+        format!("File size: {}", format_bytes(bytes)),
+        format!("SHA-256: {sha256}"),
+        format!("{} detected entries", report.findings.len()),
+    ];
     let social_markers: Vec<String> = report.findings.iter()
         .filter(|finding| finding.group == "Social platform metadata")
         .map(|finding| finding.key.trim_end_matches(" app marker").to_string())
         .collect();
     if !social_markers.is_empty() {
-        lines.push(format!("Embedded social-app markers: {}", social_markers.join(", ")));
-        lines.push("These are signatures found in file metadata only; they do not prove upload history, account identity, or platform-side detection.".to_string());
-        lines.push("Metadata cleanup is supported for JPEG, PNG, WebP and supported MP4/MOV containers. HEIF/HEIC/AVIF remain inspect-only in this build.".to_string());
+        details.push(format!("Embedded app markers: {}", social_markers.join(", ")));
+        details.push("These are app names found in file details only. They do not prove upload history or account ownership.".into());
     }
-    for finding in report.findings.iter().take(8) {
+    for finding in report.findings.iter().take(20) {
         let value: String = finding.value.chars().take(160).collect();
-        lines.push(format!("{} · {}: {}", finding.group, finding.key, value));
+        details.push(format!("{} · {}: {}", finding.group, finding.key, value));
         for evidence in finding.ai_evidence.iter().take(3) {
-            lines.push(format!("AI evidence · {} · {:?}", evidence.label, evidence.confidence));
+            details.push(format!("Creation clue · {} · {:?}", evidence.label, evidence.confidence));
         }
     }
     let ai_count = report.findings.iter().map(|finding| finding.ai_evidence.len()).sum::<usize>();
     if ai_count > 0 {
-        lines.push(format!("{ai_count} AI-generation evidence markers found in embedded metadata."));
+        details.push(format!("{ai_count} possible AI-creation clues found in embedded details."));
     }
     if report.findings.iter().any(|finding| finding.content_credentials) {
-        lines.push("Content Credentials found. Removing provenance is a separate opt-in.".to_string());
+        details.push("Proof-of-origin information was found. Removing it is optional.".into());
     }
-    lines.join("\n")
+    (overview, details.join("\n"))
 }
 
 #[cfg(target_os = "android")]
