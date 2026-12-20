@@ -159,7 +159,7 @@ export component MainWindow inherits Window {
     in-out property<string> identity-lens-make: "";
     in-out property<string> identity-lens-model: "";
     in-out property<string> identity-lens-serial: "";
-    in property<[string]> identity-policy-options: ["Replace", "Remove", "Pseudonymize", "Preserve"];
+    in property<[string]> identity-policy-options: ["Keep", "Remove", "Pseudonymize", "Replace"];
     in-out property<string> make-policy: "Replace";
     in-out property<string> model-policy: "Replace";
     in-out property<string> software-policy: "Replace";
@@ -176,6 +176,9 @@ export component MainWindow inherits Window {
     in-out property<string> identity-profile-name: "My camera profile";
     in-out property<[string]> profile-names: ["Custom"];
     in-out property<string> selected-profile-name: "Custom";
+    in-out property<string> cleaning-style: "Remove";
+    in-out property<bool> show-file-details: false;
+    in-out property<string> file-details-summary: "";
 
     in-out property<string> status-message: "Grant gallery access to index photos and videos";
     in-out property<string> active-tab: "Photos";
@@ -788,29 +791,126 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                if root.has-selection : Rectangle {
-                    background: #0C0F12;
-                    border-color: #303940;
+                if root.selected-media-id != "" : Rectangle {
+                    background: #0C1112;
+                    border-color: #293530;
                     border-width: 1px;
                     border-radius: 9px;
                     VerticalLayout {
                         padding: 12px;
-                        spacing: 8px;
-                        Text { text: "CLEANING"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
-                        Text {
-                            text: root.can-clean-selected ? "Supported Rust writer available. The original remains read-only." : "This file is indexed for inspection, but no verified Rust writer is available yet.";
-                            color: #B3BDC3; font-size: 11px; wrap: word-wrap;
+                        spacing: 6px;
+                        Text { text: "SELECTED MEDIA · " + root.selected-media-name; color: #A8D8BB; font-size: 10px; }
+                        Image {
+                            source: root.selected-preview;
+                            width: 128px;
+                            height: 128px;
+                            image-fit: contain;
                         }
                         Rectangle {
-                            height: 44px;
+                            height: 34px;
+                            background: #151A1F;
+                            border-radius: 7px;
+                            TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                clicked => { root.show-file-details = !root.show-file-details; }
+                                Text { text: root.show-file-details ? "Hide file details" : "Show file details"; color: #D6E0E4; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        if root.show-file-details : Text { text: root.file-details-summary; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                    }
+                }
+                if root.has-selection : Rectangle {
+                    background: #0C0F12;
+                    border-color: #303940;
+                    border-width: 1px;
+                    border-radius: 10px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        Text { text: "CLEAN METADATA"; color: #8BC9A7; font-size: 11px; font-weight: 700; }
+                        Text { text: root.inspection-summary; color: #D6E0E4; font-size: 12px; wrap: word-wrap; }
+                        if root.can-edit-identity : Text {
+                            text: "How should camera and personal details be handled?";
+                            color: #B3BDC3;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if root.can-edit-identity : HorizontalLayout {
+                            height: 42px;
+                            spacing: 6px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                background: root.cleaning-style == "Remove" ? #20382D : #151A1F;
+                                border-color: root.cleaning-style == "Remove" ? #8BC9A7 : #303940;
+                                border-width: 1px;
+                                border-radius: 8px;
+                                TouchArea {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    clicked => { root.cleaning-style = "Remove"; }
+                                    Text { text: "Remove"; color: root.cleaning-style == "Remove" ? #8BC9A7 : #D6E0E4; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                background: root.cleaning-style == "Pseudonymize" ? #20382D : #151A1F;
+                                border-color: root.cleaning-style == "Pseudonymize" ? #8BC9A7 : #303940;
+                                border-width: 1px;
+                                border-radius: 8px;
+                                TouchArea {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    clicked => { root.cleaning-style = "Pseudonymize"; }
+                                    Text { text: "Pseudonymize"; color: root.cleaning-style == "Pseudonymize" ? #8BC9A7 : #D6E0E4; font-size: 10px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                background: root.cleaning-style == "Generic" ? #20382D : #151A1F;
+                                border-color: root.cleaning-style == "Generic" ? #8BC9A7 : #303940;
+                                border-width: 1px;
+                                border-radius: 8px;
+                                TouchArea {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    clicked => { root.cleaning-style = "Generic"; }
+                                    Text { text: "Generic"; color: root.cleaning-style == "Generic" ? #8BC9A7 : #D6E0E4; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        if root.can-edit-identity : Text {
+                            text: root.cleaning-style == "Remove"
+                                ? "Removes camera, lens and personal identity details."
+                                : (root.cleaning-style == "Pseudonymize"
+                                    ? "Replaces identifying camera and personal details with private aliases."
+                                    : "Replaces camera identity with generic camera details.");
+                            color: #87939A;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Also cleans supported editing app details, dates, descriptions and embedded tags.";
+                            color: #87939A;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        Rectangle {
+                            height: 48px;
                             background: root.can-clean-selected ? #8BC9A7 : #252B30;
-                            border-radius: 8px;
+                            border-radius: 9px;
                             TouchArea {
                                 width: parent.width;
                                 height: parent.height;
                                 enabled: root.can-clean-selected;
-                                clicked => { root.action("clean-copy"); }
-                                Text { text: root.can-clean-selected ? "Create verified cleaned copy" : "Format is currently inspect-only"; color: root.can-clean-selected ? #101B16 : #87939A; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                clicked => {
+                                    root.action(root.can-edit-identity
+                                        ? (root.cleaning-style == "Pseudonymize"
+                                            ? "identity-pseudonym"
+                                            : (root.cleaning-style == "Generic" ? "identity-generic" : "identity-remove"))
+                                        : "clean-copy");
+                                }
+                                Text { text: root.can-clean-selected ? "Clean metadata" : "This file type cannot be cleaned yet"; color: root.can-clean-selected ? #101B16 : #87939A; font-size: 14px; font-weight: 750; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                         Rectangle {
@@ -823,10 +923,10 @@ export component MainWindow inherits Window {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.remove-content-credentials = !root.remove-content-credentials; root.action("toggle-c2pa-removal"); }
-                                Text { text: root.remove-content-credentials ? "✓ Remove embedded Content Credentials (C2PA)" : "Keep embedded Content Credentials (C2PA)"; color: root.remove-content-credentials ? #8BC9A7 : #B3BDC3; font-size: 10px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: root.remove-content-credentials ? "✓ Remove proof-of-origin details" : "Keep proof-of-origin details"; color: root.remove-content-credentials ? #8BC9A7 : #D6E0E4; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
-                        Text { text: "Removing C2PA deletes the embedded provenance record; this choice is separate and off by default."; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                        Text { text: "Optional: removing this also removes embedded information about how the file was created."; color: #87939A; font-size: 10px; wrap: word-wrap; }
                         if root.is-desktop : HoldToConfirm {
                             label: "Hold to replace original · backup retained";
                             enabled: root.can-clean-selected;
@@ -844,7 +944,7 @@ export component MainWindow inherits Window {
                         width: parent.width;
                         height: parent.height;
                         clicked => { root.show-identity-editor = !root.show-identity-editor; }
-                        Text { text: root.show-identity-editor ? "Hide metadata identity editor" : "Edit metadata identity"; color: #A8D8BB; font-size: 12px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: root.show-identity-editor ? "Hide more options" : "More options"; color: #A8D8BB; font-size: 12px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
                 if root.has-selection && root.can-edit-identity && root.show-identity-editor : Rectangle {
@@ -855,10 +955,10 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         padding: 12px;
                         spacing: 8px;
-                        Text { text: "METADATA IDENTITY PROFILE"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
-                        Text { text: "Edit the camera and creator fields for this export. These values are user-supplied metadata, not verified capture provenance."; color: #B3BDC3; font-size: 11px; wrap: word-wrap; }
+                        Text { text: "MORE OPTIONS"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: "Change individual details, add your own values, or save these choices for later."; color: #B3BDC3; font-size: 11px; wrap: word-wrap; }
                         IdentityFieldEditor {
-                            label: "Camera make";
+                            label: "Camera brand";
                             value <=> root.camera-make;
                             policy <=> root.make-policy;
                             options: root.identity-policy-options;
@@ -870,13 +970,13 @@ export component MainWindow inherits Window {
                             options: root.identity-policy-options;
                         }
                         IdentityFieldEditor {
-                            label: "Software";
+                            label: "Editing app";
                             value <=> root.identity-software;
                             policy <=> root.software-policy;
                             options: root.identity-policy-options;
                         }
                         IdentityFieldEditor {
-                            label: "Creator / author";
+                            label: "Name / creator";
                             value <=> root.identity-creator;
                             policy <=> root.creator-policy;
                             options: root.identity-policy-options;
@@ -894,31 +994,31 @@ export component MainWindow inherits Window {
                             options: root.identity-policy-options;
                         }
                         IdentityFieldEditor {
-                            label: "Capture time";
+                            label: "Date taken";
                             value <=> root.identity-capture-time;
                             policy <=> root.capture-time-policy;
                             options: root.identity-policy-options;
                         }
                         IdentityFieldEditor {
-                            label: "Image unique ID";
+                            label: "Photo ID";
                             value <=> root.identity-image-unique-id;
                             policy <=> root.image-unique-id-policy;
                             options: root.identity-policy-options;
                         }
                         IdentityFieldEditor {
-                            label: "Owner name";
+                            label: "Owner";
                             value <=> root.identity-owner-name;
                             policy <=> root.owner-name-policy;
                             options: root.identity-policy-options;
                         }
                         IdentityFieldEditor {
-                            label: "Camera serial";
+                            label: "Camera number";
                             value <=> root.identity-camera-serial;
                             policy <=> root.camera-serial-policy;
                             options: root.identity-policy-options;
                         }
                         IdentityFieldEditor {
-                            label: "Lens make";
+                            label: "Lens brand";
                             value <=> root.identity-lens-make;
                             policy <=> root.lens-make-policy;
                             options: root.identity-policy-options;
@@ -930,20 +1030,20 @@ export component MainWindow inherits Window {
                             options: root.identity-policy-options;
                         }
                         IdentityFieldEditor {
-                            label: "Lens serial";
+                            label: "Lens number";
                             value <=> root.identity-lens-serial;
                             policy <=> root.lens-serial-policy;
                             options: root.identity-policy-options;
                         }
-                        Text { text: "Choose a policy separately for each field. Replace writes your value; Pseudonymize creates a stable local alias."; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                        Text { text: "For each detail, choose Keep, Remove, Pseudonymize or Replace with your own value."; color: #87939A; font-size: 10px; wrap: word-wrap; }
                         HorizontalLayout {
                             spacing: 8px;
-                            Text { text: "Profile name"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            Text { text: "Name these choices"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
                             TextInput { text <=> root.identity-profile-name; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
                         }
                         HorizontalLayout {
                             spacing: 8px;
-                            Text { text: "Saved profiles"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            Text { text: "Saved choices"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
                             ComboBox { model: root.profile-names; current-value <=> root.selected-profile-name; horizontal-stretch: 1; }
                             Rectangle {
                                 width: 78px;
@@ -973,7 +1073,7 @@ export component MainWindow inherits Window {
                                     width: parent.width;
                                     height: parent.height;
                                     clicked => { root.action("identity-save"); }
-                                    Text { text: "Save current profile"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Save these choices"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                             }
                             Rectangle {
@@ -987,7 +1087,7 @@ export component MainWindow inherits Window {
                                     width: parent.width;
                                     height: parent.height;
                                     clicked => { root.action("identity-refresh-profiles"); }
-                                    Text { text: "Refresh saved list"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Refresh list"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                             }
                         }
@@ -1001,7 +1101,7 @@ export component MainWindow inherits Window {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.action("identity-apply-saved"); }
-                                Text { text: "Apply the selected saved profile to a verified copy"; color: #8BC9A7; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: "Use saved choices and clean"; color: #8BC9A7; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                         HorizontalLayout {
@@ -1015,7 +1115,7 @@ export component MainWindow inherits Window {
                                     width: parent.width;
                                     height: parent.height;
                                     clicked => { root.action("identity-custom"); }
-                                    Text { text: "Create profile copy"; color: #101B16; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Clean using these choices"; color: #101B16; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                             }
                             Rectangle {
@@ -1029,7 +1129,7 @@ export component MainWindow inherits Window {
                                     width: parent.width;
                                     height: parent.height;
                                     clicked => { root.action("identity-generic"); }
-                                    Text { text: "Generic camera"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Use generic camera"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                             }
                             Rectangle {
@@ -1057,30 +1157,13 @@ export component MainWindow inherits Window {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.action("identity-remove"); }
-                                Text { text: "Remove camera and creator identity"; color: #D3A0A4; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: "Remove camera and personal details"; color: #D3A0A4; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
-                        Text { text: "Supported custom identity fields: JPEG, PNG and WebP. MP4/MOV identity editing is not yet enabled."; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                        Text { text: "These camera identity choices work with JPEG, PNG and WebP photos. Other file types use the standard clean options."; color: #87939A; font-size: 10px; wrap: word-wrap; }
                     }
                 }
-                if root.selected-media-id != "" : Rectangle {
-                    background: #0C1112;
-                    border-color: #293530;
-                    border-width: 1px;
-                    border-radius: 9px;
-                    VerticalLayout {
-                        padding: 12px;
-                        spacing: 6px;
-                        Text { text: "INSPECTION · " + root.selected-media-name; color: #A8D8BB; font-size: 10px; }
-                        Text { text: root.inspection-summary; color: #B3BDC3; font-size: 11px; wrap: word-wrap; }
-                        Image {
-                            source: root.selected-preview;
-                            width: 128px;
-                            height: 128px;
-                            image-fit: contain;
-                        }
-                    }
-                }
+
                 if root.has-selection : Rectangle {
                     background: #0C0F12;
                     border-color: #49363A;
