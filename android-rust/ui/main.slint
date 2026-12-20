@@ -1104,60 +1104,15 @@ export component MainWindow inherits Window {
                                 Text { text: "Use saved choices and clean"; color: #8BC9A7; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                height: 42px;
-                                background: #8BC9A7;
-                                border-radius: 8px;
-                                TouchArea {
-                                    width: parent.width;
-                                    height: parent.height;
-                                    clicked => { root.action("identity-custom"); }
-                                    Text { text: "Clean using these choices"; color: #101B16; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                                }
-                            }
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                height: 42px;
-                                background: #151A1F;
-                                border-color: #303940;
-                                border-width: 1px;
-                                border-radius: 8px;
-                                TouchArea {
-                                    width: parent.width;
-                                    height: parent.height;
-                                    clicked => { root.action("identity-generic"); }
-                                    Text { text: "Use generic camera"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                                }
-                            }
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                height: 42px;
-                                background: #151A1F;
-                                border-color: #303940;
-                                border-width: 1px;
-                                border-radius: 8px;
-                                TouchArea {
-                                    width: parent.width;
-                                    height: parent.height;
-                                    clicked => { root.action("identity-pseudonym"); }
-                                    Text { text: "Pseudonym"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                                }
-                            }
-                        }
                         Rectangle {
-                            height: 38px;
+                            height: 44px;
+                            background: #8BC9A7;
                             border-radius: 8px;
-                            border-color: #303940;
-                            border-width: 1px;
-                            background: transparent;
                             TouchArea {
                                 width: parent.width;
                                 height: parent.height;
-                                clicked => { root.action("identity-remove"); }
-                                Text { text: "Remove camera and personal details"; color: #D3A0A4; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                clicked => { root.action("identity-custom"); }
+                                Text { text: "Clean using these choices"; color: #101B16; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                         Text { text: "These camera identity choices work with JPEG, PNG and WebP photos. Other file types use the standard clean options."; color: #87939A; font-size: 10px; wrap: word-wrap; }
