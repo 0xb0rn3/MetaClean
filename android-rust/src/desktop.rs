@@ -508,7 +508,7 @@ fn spawn_scan(
             Ok(scanned) => {
                 let photos = scanned.iter().filter(|item| item.kind == DesktopKind::Photo).count();
                 let videos = scanned.len().saturating_sub(photos);
-                let rows = rows_for(&scanned, &tab, &query);
+                let scanned_for_ui = scanned.clone();
                 let summary = format!(
                     "Indexed {} supported media files · {} photos · {} videos. Scanning is read-only.",
                     scanned.len(), photos, videos
@@ -518,14 +518,18 @@ fn spawn_scan(
                 if let Ok(mut saved) = items.lock() {
                     *saved = scanned;
                 }
+                // Slint image handles are UI-thread-only. Build MediaRow (which
+                // contains image values) inside the event-loop callback instead
+                // of moving a Vec<MediaRow> across threads.
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(window) = weak_update.upgrade() {
+                        let rows = rows_for(&scanned_for_ui, &tab, &query);
                         window.set_photo_count(photos.to_string().into());
                         window.set_video_count(videos.to_string().into());
                         window.set_gallery_summary(summary.into());
                         window.set_media_items(slint::ModelRc::from(rows.as_slice()));
                         window.set_active_tab(tab.into());
-                        window.set_root_path(root_text.clone().into());
+                        window.set_root_path(root_text.into());
                         window.set_status_message(status.into());
                         window.set_selected_media_id("".into());
                         window.set_selected_media_name("".into());
