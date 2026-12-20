@@ -122,8 +122,8 @@ export component MainWindow inherits Window {
     // Native Android must use the actual activity viewport. A fixed
     // 892px height can extend below shorter devices and collide with the
     // system navigation area; desktop retains a predictable resizable frame.
-    width: root.is-desktop ? 1180px : 100%;
-    height: root.is-desktop ? 820px : 100%;
+    width: root.is-desktop ? 1180px : 390px;
+    height: root.is-desktop ? 820px : 844px;
     background: #050608;
 
     in property<bool> is-desktop: false;
@@ -391,7 +391,6 @@ export component MainWindow inherits Window {
                 }
                 TextInput {
                     text <=> root.search-query;
-                    placeholder-text: "Search filenames or folders";
                     input-type: text;
                     color: #F1F4F5;
                     font-size: 14px;
