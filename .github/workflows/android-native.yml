@@ -216,7 +216,7 @@ jobs:
           if [[ "${GITHUB_REF_TYPE:-branch}" == "tag" ]]; then
             RELEASE_VERSION="${GITHUB_REF_NAME#v}"
           else
-            RELEASE_VERSION="0.1.0-preview.2"
+            RELEASE_VERSION="0.1.1-preview.1"
           fi
           if [[ "$RELEASE_VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-preview\.([0-9]+)$ ]]; then
             RPM_VERSION="${BASH_REMATCH[1]}"
@@ -361,15 +361,19 @@ jobs:
         shell: bash
         run: |
           {
-            echo "MetaClean ${{ github.ref_name }} is a native Rust preview for Android, Windows and Linux."
+            echo "MetaClean ${{ github.ref_name }} is a refreshed native Rust preview for Android, Windows and Linux."
             echo
             echo "Android: universal debug-signed APK for arm64-v8a, armeabi-v7a and x86_64. The APK uses this build's temporary CI debug signing key. Uninstall an earlier CI APK before installing a new build; uninstalling removes app-local data. No personal signing key or user credential is included."
             echo
             echo "Windows: x86-64 standalone EXE and ZIP installer bundle. The ZIP includes per-user install and uninstall PowerShell scripts."
             echo
+            echo "Android fixes in this build: gallery permission controls open the correct Android permission flow; repeated file hashing rewinds the same descriptor so unchanged MediaStore files do not falsely fail source-stability checks; tab navigation returns each screen to the top; batch failure summaries remain readable."
+            echo
             echo "Linux: x86-64 and ARM64 portable .tar.xz, Debian .deb and RPM .rpm packages. Every downloadable binary/package has a SHA-256 checksum."
             echo
-            echo "The legacy Termux Python/Go implementation remains available while feature parity is completed."
+            echo "Feature set: local media gallery and indexing, readable metadata inspection, verified non-destructive cleaning on supported containers, Remove/Pseudonymize/Generic/custom still-image identity profiles, saved choices, optional proof-of-origin removal, duplicate scanning, and opt-in private LAN transfers on supported desktop builds."
+            echo
+            echo "This preview contains the shared Rust/Slint application and platform-specific Android MediaStore or desktop file-system adapters. The separate Termux local-server edition remains available as a distinct workflow; it is not bundled into the native desktop or Android apps."
           } > release-notes.md
       - name: Publish verified preview assets
         uses: softprops/action-gh-release@v2
