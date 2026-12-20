@@ -735,11 +735,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         return;
                     };
                     window.set_has_selection(true);
+                    window.set_show_file_details(false);
+                    window.set_cleaning_style("Remove".into());
                     window.set_can_delete_selected(true);
                     window.set_can_clean_selected(matches!(item.extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav"));
                     window.set_can_edit_identity(item.kind == DesktopKind::Photo && matches!(item.extension.as_str(), "jpg" | "jpeg" | "png" | "webp"));
                     window.set_status_message(format!("Inspecting {}…", item.name).into());
-                    window.set_inspection_summary("Reading the selected file and calculating its SHA-256 digest…".into());
+                    window.set_inspection_summary("Checking which details are stored in this file…".into());
+                    window.set_file_details_summary("".into());
                     window.set_selected_preview(slint::Image::default());
                     let weak_inspect = weak_window.clone();
                     std::thread::spawn(move || {
@@ -762,9 +765,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                             );
                                             window.set_selected_preview(slint::Image::from_rgba8(pixels));
                                         }
-                                        let count = report.findings.len();
                                         window.set_inspection_summary(report_summary(&report, &hash, bytes).into());
-                                        window.set_status_message(format!("Inspection complete · {count} metadata findings").into());
+                                        window.set_file_details_summary(report_details(&report, &hash, bytes).into());
+                                        window.set_status_message("File checked. Choose what to do with its details.".into());
                                     }
                                     Err(error) => {
                                         window.set_inspection_summary(error.clone().into());
