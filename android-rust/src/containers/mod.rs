@@ -4,12 +4,13 @@ pub mod ooxml;
 pub mod mp4;
 pub mod mp4_stream;
 pub mod png;
+pub mod gif;
 pub mod webp;
 
 use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ContainerKind { Jpeg, Png, WebP, IsoBmff, Audio, Ooxml }
+pub enum ContainerKind { Jpeg, Png, WebP, IsoBmff, Audio, Ooxml, Gif }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CleanResult {
@@ -41,6 +42,10 @@ pub fn clean_metadata(input: &[u8], remove_content_credentials: bool) -> Result<
     if input.starts_with(b"PK\x03\x04") {
         let (output, removed) = ooxml::strip(input)?;
         return finish(output, ContainerKind::Ooxml, removed);
+    }
+    if input.starts_with(b"GIF87a") || input.starts_with(b"GIF89a") {
+        let (output, removed) = gif::strip(input)?;
+        return finish(output, ContainerKind::Gif, removed);
     }
     if input.starts_with(&[0xFF, 0xD8]) {
         let (output, removed) = jpeg::strip(input, remove_content_credentials)?;
