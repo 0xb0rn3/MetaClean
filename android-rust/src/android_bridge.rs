@@ -675,6 +675,8 @@ pub fn export_clean_copy(
         (true, "jpg" | "jpeg") => ("image/jpeg", "Pictures/MetaClean"),
         (true, "png") => ("image/png", "Pictures/MetaClean"),
         (true, "webp") => ("image/webp", "Pictures/MetaClean"),
+        (true, "gif") => ("image/gif", "Pictures/MetaClean"),
+        (false, "m4a" | "m4b") if is_audio => ("audio/mp4", "Music/MetaClean"),
         (false, "mp4" | "m4v") => ("video/mp4", "Movies/MetaClean"),
         (false, "mov") => ("video/quicktime", "Movies/MetaClean"),
         (false, "mp3") if is_audio => ("audio/mpeg", "Music/MetaClean"),

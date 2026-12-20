@@ -23,7 +23,7 @@ pub fn is_supported_video(input: &[u8]) -> bool {
     let supported = [
         b"isom", b"iso2", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1",
         b"qt  ", b"M4V ", b"3gp4", b"3gp5", b"3gp6", b"3g2a", b"dash",
-        b"MSNV",
+        b"MSNV", b"M4A ", b"M4B ",
     ];
     supported.iter().any(|brand| brand.as_slice() == major)
         || compatible.as_chunks::<4>().0.iter().any(|candidate| {
@@ -205,6 +205,12 @@ mod tests {
         assert_eq!(removed, 1);
         assert!(!out.windows(8).any(|w| w == b"manifest"));
     }
+    #[test]
+    fn m4a_brand_is_accepted_as_iso_bmff_audio() {
+        let m4a = box_bytes(b"ftyp", b"M4A \0\0\0\0M4A isom");
+        assert!(is_supported_video(&m4a));
+    }
+
     #[test]
     fn heif_and_avif_brands_are_not_written_by_the_video_cleaner() {
         let heic = box_bytes(b"ftyp", b"heic\0\0\0\0mif1heic");

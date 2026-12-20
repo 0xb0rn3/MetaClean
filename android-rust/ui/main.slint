@@ -17,6 +17,105 @@ export struct LanLink {
     url: string,
 }
 
+global Theme {
+    out property<color> bg: #050708;
+    out property<color> surface: #0C1112;
+    out property<color> raised: #131A1A;
+    out property<color> text: #ECF2EF;
+    out property<color> muted: #A2B0A9;
+    out property<color> dim: #7C8B83;
+    out property<color> line: #293530;
+    out property<color> accent: #A8D8BB;
+    out property<color> accent-ink: #102019;
+    out property<color> warn: #E9C17C;
+    out property<color> danger: #E68C8C;
+}
+
+component Btn inherits Rectangle {
+    in property<string> label;
+    in property<bool> primary: false;
+    in property<bool> quiet: false;
+    in property<bool> enabled: true;
+    callback clicked();
+    min-height: 48px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    border-width: (root.primary || root.quiet) ? 0px : 1px;
+    border-color: Theme.line;
+    background: root.primary ? Theme.accent : (touch.pressed ? Theme.raised : transparent);
+    opacity: !root.enabled ? 0.4 : (root.primary && touch.pressed ? 0.8 : 1);
+    Text {
+        text: root.label;
+        color: root.primary ? Theme.accent-ink : (root.quiet ? Theme.accent : Theme.text);
+        font-size: 14px;
+        font-weight: 650;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+component Seg inherits Rectangle {
+    in property<string> label;
+    in property<bool> active: false;
+    in property<bool> flat: false;
+    callback clicked();
+    min-height: 48px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    border-width: root.flat ? 0px : 1px;
+    border-color: root.active ? Theme.accent : Theme.line;
+    background: root.active ? Theme.raised : (touch.pressed ? Theme.raised : transparent);
+    Text {
+        text: root.label;
+        color: root.active ? Theme.accent : Theme.muted;
+        font-size: 14px;
+        font-weight: 650;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+component ToggleRow inherits Rectangle {
+    in property<string> label;
+    in property<bool> on: false;
+    callback toggled();
+    min-height: 56px;
+    background: Theme.surface;
+    border-color: Theme.line;
+    border-width: 1px;
+    border-radius: 8px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        Text { text: root.label; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 48px;
+                height: 28px;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: root.on ? Theme.accent : Theme.line;
+                background: root.on ? Theme.accent : Theme.raised;
+                Rectangle {
+                    y: 4px;
+                    x: root.on ? 24px : 4px;
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: root.on ? Theme.accent-ink : Theme.dim;
+                    animate x { duration: 150ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+    TouchArea { clicked => { root.toggled(); } }
+}
+
 component HoldToConfirm inherits Rectangle {
     in property<string> label: "Delete selected media";
     in property<bool> enabled: false;
@@ -26,8 +125,8 @@ component HoldToConfirm inherits Rectangle {
     callback confirmed();
 
     height: 60px;
-    background: root.enabled ? #171114 : #151719;
-    border-color: touch.pressed ? #B15A61 : #5A3539;
+    background: root.enabled ? Theme.surface : Theme.surface;
+    border-color: touch.pressed ? Theme.danger : Theme.danger;
     border-width: 1px;
     border-radius: 10px;
     clip: true;
@@ -37,8 +136,8 @@ component HoldToConfirm inherits Rectangle {
         y: 0px;
         height: parent.height;
         width: parent.width * (root.hold-progress-ms * 1.0 / root.hold-duration-ms);
-        background: #67353B;
-        opacity: root.enabled ? 0.78 : 0;
+        background: Theme.danger;
+        opacity: root.enabled ? 0.3 : 0;
     }
 
     VerticalLayout {
@@ -46,14 +145,14 @@ component HoldToConfirm inherits Rectangle {
         spacing: 3px;
         Text {
             text: root.hold-complete ? "Hold confirmed" : root.label;
-            color: root.enabled ? #F1F4F5 : #8B9690;
+            color: root.enabled ? Theme.text : Theme.dim;
             font-size: 14px;
             font-weight: 650;
             horizontal-alignment: center;
         }
         Text {
             text: root.hold-complete ? "Awaiting the selected media action" : "Press and hold for 0.9 seconds · release to cancel";
-            color: root.enabled ? #D0B9BC : #7C8B83;
+            color: root.enabled ? Theme.danger : Theme.dim;
             font-size: 11px;
             horizontal-alignment: center;
         }
@@ -98,14 +197,14 @@ component IdentityFieldEditor inherits HorizontalLayout {
     spacing: 8px;
     Text {
         text: root.label;
-        color: #87939A;
+        color: Theme.dim;
         width: 112px;
         vertical-alignment: center;
         font-size: 11px;
     }
     TextInput {
         text <=> root.value;
-        color: #F1F4F5;
+        color: Theme.text;
         font-size: 12px;
         horizontal-stretch: 1;
     }
@@ -122,9 +221,9 @@ export component MainWindow inherits Window {
     // Native Android must use the actual activity viewport. A fixed
     // 892px height can extend below shorter devices and collide with the
     // system navigation area; desktop retains a predictable resizable frame.
-    width: root.is-desktop ? 1180px : 390px;
-    height: root.is-desktop ? 820px : 844px;
-    background: #050608;
+    preferred-width: root.is-desktop ? 1180px : 390px;
+    preferred-height: root.is-desktop ? 820px : 844px;
+    background: Theme.bg;
 
     in property<bool> is-desktop: false;
     in-out property<string> active-page: "Gallery";
@@ -204,200 +303,83 @@ export component MainWindow inherits Window {
         spacing: 0px;
 
         Rectangle {
-            background: #050608;
-            height: 64px;
+            background: Theme.bg;
+            height: 56px;
             HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                alignment: center;
-                spacing: 10px;
-                Rectangle {
-                    width: 30px;
-                    height: 30px;
-                    border-radius: 8px;
-                    background: #D6E0E4;
-                    Text {
-                        text: "M";
-                        color: #11171B;
-                        font-size: 19px;
-                        font-weight: 800;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 8px;
+                        background: Theme.accent;
+                        Text { text: "M"; color: Theme.accent-ink; font-size: 18px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
-                VerticalLayout {
-                    spacing: 0px;
-                    Text { text: "MetaClean"; color: #F1F4F5; font-size: 20px; font-weight: 700; }
-                    Text { text: root.is-desktop ? "DESKTOP LIBRARY" : "MEDIA LIBRARY"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
-                }
-                Rectangle { horizontal-stretch: 1; background: transparent; }
-                Text { text: "LOCAL"; color: #8BC9A7; font-size: 11px; }
+                Text { text: "MetaClean"; color: Theme.text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: root.active-page; color: Theme.dim; font-size: 13px; vertical-alignment: center; }
             }
         }
 
-        Rectangle {
-            background: #0C0F12;
-            height: 88px;
-            border-color: #303940;
-            border-width: 1px;
-            VerticalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                padding-top: 14px;
-                spacing: 8px;
-                Text { text: root.active-page == "Activity" ? "Activity" : (root.active-page == "Settings" ? "Settings" : (root.is-desktop ? "Media library" : "Your gallery")); color: #F1F4F5; font-size: 23px; font-weight: 700; }
-                Text { text: root.active-page == "Activity" ? "Review local scan and cleaning results." : (root.active-page == "Settings" ? "Preferences are stored locally on this device." : "Browse your media, inspect files and clean verified copies."); color: #B3BDC3; font-size: 13px; }
-            }
-        }
-
-        if root.active-page == "Gallery" : HorizontalLayout {
-            height: 70px;
-            padding-left: 18px;
-            padding-right: 18px;
-            spacing: 10px;
-            Rectangle {
-                horizontal-stretch: 1;
-                background: #151A1F;
-                border-radius: 10px;
-                border-color: #303940;
-                border-width: 1px;
-                VerticalLayout {
-                    padding-left: 13px;
-                    padding-top: 10px;
-                    spacing: 3px;
-                    Text { text: root.photo-count; color: #F1F4F5; font-size: 21px; font-weight: 700; }
-                    Text { text: "PHOTOS"; color: #87939A; font-size: 10px; }
-                }
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-                background: #151A1F;
-                border-radius: 10px;
-                border-color: #303940;
-                border-width: 1px;
-                VerticalLayout {
-                    padding-left: 13px;
-                    padding-top: 10px;
-                    spacing: 3px;
-                    Text { text: root.video-count; color: #F1F4F5; font-size: 21px; font-weight: 700; }
-                    Text { text: "VIDEOS"; color: #87939A; font-size: 10px; }
-                }
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-                background: #151A1F;
-                border-radius: 10px;
-                border-color: #303940;
-                border-width: 1px;
-                VerticalLayout {
-                    padding-left: 13px;
-                    padding-top: 10px;
-                    spacing: 3px;
-                    Text { text: root.clean-count; color: #8BC9A7; font-size: 21px; font-weight: 700; }
-                    Text { text: "CLEANED"; color: #87939A; font-size: 10px; }
-                }
-            }
-        }
-
-        if root.active-page == "Gallery" : HorizontalLayout {
-            height: 50px;
-            padding-left: 18px;
-            padding-right: 18px;
-            spacing: 7px;
-            Rectangle {
-                horizontal-stretch: 1;
-                background: root.active-tab == "Photos" ? #202830 : #0C0F12;
-                border-radius: 9px;
-                border-width: 1px;
-                border-color: root.active-tab == "Photos" ? #65747D : #303940;
-                TouchArea {
-                    width: parent.width;
-                    height: parent.height;
-                    clicked => { root.active-tab = "Photos"; root.action("Photos"); }
-                    Text { text: "Photos"; color: root.active-tab == "Photos" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                }
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-                background: root.active-tab == "Videos" ? #202830 : #0C0F12;
-                border-radius: 9px;
-                border-width: 1px;
-                border-color: root.active-tab == "Videos" ? #65747D : #303940;
-                TouchArea {
-                    width: parent.width;
-                    height: parent.height;
-                    clicked => { root.active-tab = "Videos"; root.action("Videos"); }
-                    Text { text: "Videos"; color: root.active-tab == "Videos" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                }
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-                background: root.active-tab == "Audio" ? #202830 : #0C0F12;
-                border-radius: 9px;
-                border-width: 1px;
-                border-color: root.active-tab == "Audio" ? #65747D : #303940;
-                TouchArea {
-                    width: parent.width;
-                    height: parent.height;
-                    clicked => { root.active-tab = "Audio"; root.action("Audio"); }
-                    Text { text: "Audio"; color: root.active-tab == "Audio" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                }
-            }
-            if root.is-desktop : Rectangle {
-                horizontal-stretch: 1;
-                background: root.active-tab == "Documents" ? #202830 : #0C0F12;
-                border-radius: 9px;
-                border-width: 1px;
-                border-color: root.active-tab == "Documents" ? #65747D : #303940;
-                TouchArea {
-                    width: parent.width;
-                    height: parent.height;
-                    clicked => { root.active-tab = "Documents"; root.action("Documents"); }
-                    Text { text: "Docs"; color: root.active-tab == "Documents" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                }
-            }
-            if root.is-desktop : Rectangle {
-                horizontal-stretch: 1;
-                background: root.active-tab == "Other" ? #202830 : #0C0F12;
-                border-radius: 9px;
-                border-width: 1px;
-                border-color: root.active-tab == "Other" ? #65747D : #303940;
-                TouchArea {
-                    width: parent.width;
-                    height: parent.height;
-                    clicked => { root.active-tab = "Other"; root.action("Other"); }
-                    Text { text: "Other"; color: root.active-tab == "Other" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                }
-            }
-        }
         if root.active-page == "Gallery" : Rectangle {
-            height: 46px;
-            clip: true;
-            background: #0C0F12;
-            border-color: #303940;
-            border-width: 1px;
-            border-radius: 10px;
-            HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 12px;
-                alignment: center;
-                spacing: 12px;
-                Text {
-                    text: "SEARCH";
-                    color: #8BC9A7;
-                    font-size: 10px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
+            height: 28px;
+            Text {
+                x: 16px;
+                width: parent.width - 32px;
+                text: root.photo-count + " photos · " + root.video-count + " videos · " + root.clean-count + " cleaned";
+                color: Theme.muted;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        if root.active-page == "Gallery" : HorizontalLayout {
+            height: 60px;
+            padding: 6px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 8px;
+            Seg { label: "Photos"; active: root.active-tab == "Photos"; clicked => { root.active-tab = "Photos"; root.action("Photos"); } }
+            Seg { label: "Videos"; active: root.active-tab == "Videos"; clicked => { root.active-tab = "Videos"; root.action("Videos"); } }
+            Seg { label: "Audio"; active: root.active-tab == "Audio"; clicked => { root.active-tab = "Audio"; root.action("Audio"); } }
+            if root.is-desktop : Seg { label: "Docs"; active: root.active-tab == "Documents"; clicked => { root.active-tab = "Documents"; root.action("Documents"); } }
+            if root.is-desktop : Seg { label: "Other"; active: root.active-tab == "Other"; clicked => { root.active-tab = "Other"; root.action("Other"); } }
+        }
+
+        if root.active-page == "Gallery" : HorizontalLayout {
+            height: 56px;
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 8px;
+            Rectangle {
+                background: Theme.surface;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.line;
+                clip: true;
                 TextInput {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    height: parent.height;
                     text <=> root.search-query;
                     input-type: text;
-                    color: #F1F4F5;
-                    font-size: 14px;
-                    horizontal-stretch: 1;
-                    height: 40px;
+                    color: Theme.text;
+                    font-size: 16px;
                     vertical-alignment: center;
                     edited => { root.action("search"); }
+                }
+                if root.search-query == "" : Text {
+                    x: 14px;
+                    height: parent.height;
+                    text: "Search by name";
+                    color: Theme.dim;
+                    font-size: 16px;
+                    vertical-alignment: center;
                 }
             }
         }
@@ -411,322 +393,214 @@ export component MainWindow inherits Window {
                 padding: 16px;
                 if root.active-page == "Gallery" : VerticalLayout {
                 vertical-stretch: 0;
+                spacing: 12px;
                 HorizontalLayout {
-                    height: 44px;
                     spacing: 8px;
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        background: #D6E0E4;
-                        border-radius: 9px;
-                        TouchArea {
-                            width: parent.width;
-                            height: parent.height;
-                            clicked => { root.action("grant-media-access"); }
-                            Text {
-                                text: root.source-action-label;
-                                color: #11171B;
+                    Btn { primary: true; label: root.source-action-label; clicked => { root.action("grant-media-access"); } }
+                    Btn { label: root.is-desktop ? "Refresh index" : "Scan media"; clicked => { root.action("scan"); } }
+                }
+                Text { text: root.gallery-summary; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                if root.status-message != "" : Text { text: root.status-message; color: Theme.accent; font-size: 13px; wrap: word-wrap; }
+                if !root.is-desktop && root.total-media-count > 0 : HorizontalLayout {
+                    spacing: 8px;
+                    Btn { label: "Select all supported"; quiet: true; clicked => { root.action("select-all-supported"); } }
+                    Btn { label: root.selection-summary == "0 selected" ? "Nothing selected" : "Clear selection"; quiet: true; enabled: root.selection-summary != "0 selected"; clicked => { root.action("clear-selection"); } }
+                }
+                if root.media-items.length == 0 : Rectangle {
+                    height: 108px;
+                    background: Theme.surface;
+                    border-color: Theme.line;
+                    border-width: 1px;
+                    border-radius: 10px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 5px;
+                        Text { text: "No indexed media yet"; color: Theme.text; font-size: 15px; font-weight: 650; }
+                        Text { text: root.is-desktop ? "Choose a library folder, then scan. Files are indexed locally." : "Grant access, then scan. Android may limit the gallery to items you select."; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+                for item in root.media-items : Rectangle {
+                    height: 80px;
+                    background: item.selected ? Theme.raised : Theme.surface;
+                    border-color: item.selected ? Theme.accent : (root.selected-media-id == item.media_id ? Theme.dim : Theme.line);
+                    border-width: 1px;
+                    border-radius: 8px;
+                    HorizontalLayout {
+                        padding: 8px;
+                        spacing: 10px;
+                        if !root.is-desktop : Rectangle {
+                            width: 44px;
+                            Rectangle {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: 24px;
+                                height: 24px;
+                                border-radius: 4px;
+                                border-width: 2px;
+                                border-color: item.selected ? Theme.accent : Theme.dim;
+                                background: item.selected ? Theme.accent : transparent;
+                                Text { text: item.selected ? "✓" : ""; color: Theme.accent-ink; font-size: 16px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                            TouchArea { clicked => { root.action("toggle-select:" + item.media_id); } }
+                        }
+                        Rectangle {
+                            width: 64px;
+                            height: 64px;
+                            border-radius: 8px;
+                            background: Theme.raised;
+                            clip: true;
+                            Image { source: item.thumbnail; width: 64px; height: 64px; image-fit: cover; }
+                            if !item.has_thumbnail : Text {
+                                text: item.media_kind == "Video" ? "VID" : (item.media_kind == "Audio" ? "AUD" : "IMG");
+                                color: Theme.dim;
                                 font-size: 12px;
                                 font-weight: 700;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
                         }
-                    }
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        background: #151A1F;
-                        border-color: #3A474E;
-                        border-width: 1px;
-                        border-radius: 9px;
-                        TouchArea {
-                            width: parent.width;
-                            height: parent.height;
-                            clicked => { root.action("scan"); }
-                            Text {
-                                text: root.is-desktop ? "Refresh index" : "Scan media";
-                                color: #F1F4F5;
-                                font-size: 12px;
-                                font-weight: 650;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                }
-                spacing: 10px;
-                Text { text: root.is-desktop ? "INDEXED MEDIA" : "MEDIA ON THIS DEVICE"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
-                Text { text: root.gallery-summary; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
-                Text { text: root.status-message; color: #A8D8BB; font-size: 11px; wrap: word-wrap; }
-                if !root.is-desktop && root.total-media-count > 0 : HorizontalLayout {
-                    height: 42px;
-                    spacing: 7px;
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        background: #17231D;
-                        border-color: #3B5949;
-                        border-width: 1px;
-                        border-radius: 8px;
-                        TouchArea {
-                            width: parent.width;
-                            height: parent.height;
-                            clicked => { root.action("select-all-supported"); }
-                            Text { text: "Select all supported"; color: #8BC9A7; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
-                        }
-                    }
-                    Rectangle {
-                        width: 58px;
-                        background: #151A1F;
-                        border-color: #303940;
-                        border-width: 1px;
-                        border-radius: 8px;
-                        TouchArea {
-                            width: parent.width;
-                            height: parent.height;
-                            clicked => { root.action("clear-selection"); }
-                            Text { text: "Clear"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
-                        }
-                    }
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        background: #8BC9A7;
-                        border-radius: 8px;
-                        TouchArea {
-                            width: parent.width;
-                            height: parent.height;
-                            enabled: root.selection-summary != "0 selected";
-                            clicked => { root.action("clean-selected"); }
-                            Text { text: "Clean selected"; color: #101B16; font-size: 11px; font-weight: 750; horizontal-alignment: center; vertical-alignment: center; }
-                        }
-                    }
-                }
-                if root.total-media-count > 0 : Text {
-                    text: root.selection-summary + " · Tap + to select a file, or Clean to process it immediately.";
-                    color: #87939A;
-                    font-size: 10px;
-                    wrap: word-wrap;
-                }
-                if root.media-items.length == 0 : Rectangle {
-                    height: 108px;
-                    background: #0C0F12;
-                    border-color: #303940;
-                    border-width: 1px;
-                    border-radius: 10px;
-                    VerticalLayout {
-                        padding: 14px;
-                        spacing: 5px;
-                        Text { text: "No indexed media yet"; color: #F1F4F5; font-size: 15px; font-weight: 650; }
-                        Text { text: root.is-desktop ? "Choose a library folder, then scan. Files are indexed locally." : "Grant access, then scan. Android may limit the gallery to items you select."; color: #87939A; font-size: 12px; wrap: word-wrap; }
-                    }
-                }
-                for item in root.media-items : Rectangle {
-                    height: 104px;
-                    background: item.selected ? #17231D : (root.selected-media-id == item.media_id ? #202830 : #0C0F12);
-                    border-color: item.selected ? #3B5949 : (root.selected-media-id == item.media_id ? #65747D : #303940);
-                    border-width: 1px;
-                    border-radius: 10px;
-                    HorizontalLayout {
-                        padding: 8px;
-                        spacing: 8px;
                         Rectangle {
-                            width: 84px;
-                            height: 84px;
-                            border-radius: 7px;
-                            background: #171F20;
-                            clip: true;
-                            Image {
-                                source: item.thumbnail;
-                                width: 84px;
-                                height: 84px;
-                                image-fit: cover;
-                            }
-                            if !item.has_thumbnail : Text {
-                                text: item.media_kind == "Video" ? "▶" : (item.media_kind == "Audio" ? "♫" : "IMG");
-                                color: #A8D8BB;
-                                font-size: 12px;
-                                font-weight: 750;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            TouchArea {
-                                width: parent.width;
-                                height: parent.height;
-                                clicked => {
-                                    root.selected-media-id = item.media_id;
-                                    root.selected-media-name = item.display_name;
-                                    root.action("select-media");
-                                }
-                            }
-                        }
-                        VerticalLayout {
                             horizontal-stretch: 1;
-                            alignment: center;
-                            spacing: 4px;
-                            Text { text: item.display_name; color: #ECF2EF; font-size: 12px; font-weight: 650; overflow: elide; }
-                            Text { text: item.detail; color: #87939A; font-size: 10px; overflow: elide; }
-                            Text { text: item.state; color: item.can_clean ? #8BC9A7 : #87939A; font-size: 9px; }
-                        }
-                        if !root.is-desktop : VerticalLayout {
-                            alignment: center;
-                            spacing: 6px;
-                            Rectangle {
-                                width: 34px;
-                                height: 30px;
-                                background: item.selected ? #8BC9A7 : #151A1F;
-                                border-color: item.selected ? #8BC9A7 : #46535B;
-                                border-width: 1px;
-                                border-radius: 7px;
-                                TouchArea {
-                                    width: parent.width;
-                                    height: parent.height;
-                                    clicked => { root.action("toggle-select:" + item.media_id); }
-                                    Text { text: item.selected ? "✓" : "+"; color: item.selected ? #101B16 : #D6E0E4; font-size: 15px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                                }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text { text: item.display_name; color: Theme.text; font-size: 14px; font-weight: 650; overflow: elide; }
+                                Text { text: item.detail; color: Theme.muted; font-size: 12px; overflow: elide; }
+                                Text { text: item.state; color: item.can_clean ? Theme.accent : Theme.dim; font-size: 12px; overflow: elide; }
                             }
-                            Rectangle {
-                                width: 62px;
-                                height: 34px;
-                                background: item.can_clean ? #8BC9A7 : #202830;
-                                border-radius: 7px;
-                                TouchArea {
-                                    width: parent.width;
-                                    height: parent.height;
-                                    enabled: item.can_clean;
-                                    clicked => { root.action("clean-item:" + item.media_id); }
-                                    Text { text: item.can_clean ? "Clean" : "View"; color: item.can_clean ? #101B16 : #87939A; font-size: 11px; font-weight: 750; horizontal-alignment: center; vertical-alignment: center; }
-                                }
-                            }
-                        }
-                        if root.is-desktop : Rectangle {
-                            width: 64px;
-                            height: 34px;
-                            background: #202830;
-                            border-radius: 7px;
                             TouchArea {
-                                width: parent.width;
-                                height: parent.height;
                                 clicked => {
                                     root.selected-media-id = item.media_id;
                                     root.selected-media-name = item.display_name;
                                     root.action("select-media");
                                 }
-                                Text { text: "Inspect"; color: #D6E0E4; font-size: 10px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        if root.is-desktop : Btn {
+                            horizontal-stretch: 0;
+                            min-width: 96px;
+                            label: "Inspect";
+                            clicked => {
+                                root.selected-media-id = item.media_id;
+                                root.selected-media-name = item.display_name;
+                                root.action("select-media");
                             }
                         }
                     }
                 }
                 if root.visible-media-count < root.total-media-count : Rectangle {
                     height: 42px;
-                    background: #151A1F;
-                    border-color: #303940;
+                    background: Theme.raised;
+                    border-color: Theme.line;
                     border-width: 1px;
                     border-radius: 8px;
                     TouchArea {
                         width: parent.width;
                         height: parent.height;
                         clicked => { root.action("load-more"); }
-                        Text { text: "Load more media"; color: #D6E0E4; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: "Load more media"; color: Theme.accent; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
 
                 if root.is-desktop : Rectangle {
-                    background: #0C0F12;
-                    border-color: #303940;
+                    background: Theme.surface;
+                    border-color: Theme.line;
                     border-width: 1px;
                     border-radius: 9px;
                     VerticalLayout {
                         padding: 12px;
                         spacing: 7px;
-                        Text { text: "LIBRARY MONITOR"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
-                        Text { text: root.monitor-summary; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
+                        Text { text: "LIBRARY MONITOR"; color: Theme.accent; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: root.monitor-summary; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
                         Rectangle {
                             height: 44px;
-                            background: #151A1F;
+                            background: Theme.raised;
                             border-radius: 8px;
-                            border-color: #303940;
+                            border-color: Theme.line;
                             border-width: 1px;
                             TouchArea {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.action("monitor-toggle"); }
-                                Text { text: "Enable / stop automatic new-file cleaning"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: "Enable / stop automatic new-file cleaning"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
-                        Text { text: "When enabled, newly added or modified supported files are cleaned to a separate verified copy. Existing files are not bulk processed."; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                        Text { text: "When enabled, newly added or modified supported files are cleaned to a separate verified copy. Existing files are not bulk processed."; color: Theme.dim; font-size: 10px; wrap: word-wrap; }
                     }
                 }
                 if root.is-desktop : Rectangle {
-                    background: #0C0F12;
-                    border-color: #303940;
+                    background: Theme.surface;
+                    border-color: Theme.line;
                     border-width: 1px;
                     border-radius: 9px;
                     VerticalLayout {
                         padding: 12px;
                         spacing: 7px;
-                        Text { text: "DUPLICATE REVIEW"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
-                        Text { text: "Exact duplicate analysis compares SHA-256. Visual matching compares image similarity only; it is review-only and never deletes automatically."; color: #B3BDC3; font-size: 11px; wrap: word-wrap; }
+                        Text { text: "DUPLICATE REVIEW"; color: Theme.accent; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: "Exact duplicate analysis compares SHA-256. Visual matching compares image similarity only; it is review-only and never deletes automatically."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
                         Rectangle {
                             height: 44px;
-                            background: #151A1F;
+                            background: Theme.raised;
                             border-radius: 8px;
-                            border-color: #303940;
+                            border-color: Theme.line;
                             border-width: 1px;
                             TouchArea {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.action("visual-duplicates"); }
-                                Text { text: "Scan for visually similar photos"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: "Scan for visually similar photos"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                     }
                 }
                 if root.is-desktop : Rectangle {
-                    background: #0C0F12;
-                    border-color: #303940;
+                    background: Theme.surface;
+                    border-color: Theme.line;
                     border-width: 1px;
                     border-radius: 9px;
                     VerticalLayout {
                         padding: 12px;
                         spacing: 7px;
-                        Text { text: "COMPLETION NOTIFICATIONS"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: "COMPLETION NOTIFICATIONS"; color: Theme.accent; font-size: 10px; letter-spacing: 1px; }
                         Text {
                             text: root.notifications-enabled ? "Notifications are enabled for finished clean and monitor operations." : "Notifications are disabled. The app remains fully usable.";
-                            color: #B3BDC3; font-size: 11px; wrap: word-wrap;
+                            color: Theme.muted; font-size: 11px; wrap: word-wrap;
                         }
                         Rectangle {
                             height: 42px;
-                            background: #151A1F;
+                            background: Theme.raised;
                             border-radius: 8px;
-                            border-color: #303940;
+                            border-color: Theme.line;
                             border-width: 1px;
                             TouchArea {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.notifications-enabled = !root.notifications-enabled; root.action("toggle-notifications"); }
-                                Text { text: root.notifications-enabled ? "Turn notifications off" : "Turn notifications on"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: root.notifications-enabled ? "Turn notifications off" : "Turn notifications on"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                     }
                 }
                 if !root.is-desktop : Text {
                     text: "Notifications, privacy and media permissions are managed in Settings.";
-                    color: #87939A;
+                    color: Theme.dim;
                     font-size: 10px;
                     wrap: word-wrap;
                 }
                 if root.lan-available : Rectangle {
-                    background: #0C0F12;
-                    border-color: #303940;
+                    background: Theme.surface;
+                    border-color: Theme.line;
                     border-width: 1px;
                     border-radius: 10px;
                     VerticalLayout {
                         padding: 12px;
                         spacing: 9px;
-                        Text { text: "PRIVATE NETWORK LINKS"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
-                        Text { text: root.lan-summary; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
+                        Text { text: "PRIVATE NETWORK LINKS"; color: Theme.accent; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: root.lan-summary; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
                         for link in root.lan-links : Rectangle {
                             height: 62px;
-                            background: #151A1F;
-                            border-color: #303940;
+                            background: Theme.raised;
+                            border-color: Theme.line;
                             border-width: 1px;
                             border-radius: 8px;
                             HorizontalLayout {
@@ -736,14 +610,14 @@ export component MainWindow inherits Window {
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     alignment: center;
-                                    Text { text: link.label; color: #D6E0E4; font-size: 12px; font-weight: 650; overflow: elide; }
-                                    Text { text: "PRIVATE UPLOAD ADDRESS"; color: #87939A; font-size: 8px; letter-spacing: 0.5px; }
+                                    Text { text: link.label; color: Theme.accent; font-size: 12px; font-weight: 650; overflow: elide; }
+                                    Text { text: "PRIVATE UPLOAD ADDRESS"; color: Theme.dim; font-size: 8px; letter-spacing: 0.5px; }
                                 }
                                 Rectangle {
                                     width: 54px;
                                     height: 36px;
-                                    background: #202830;
-                                    border-color: #46535B;
+                                    background: Theme.raised;
+                                    border-color: Theme.line;
                                     border-width: 1px;
                                     border-radius: 7px;
                                     TouchArea {
@@ -753,14 +627,14 @@ export component MainWindow inherits Window {
                                             root.selected-lan-link = link.url;
                                             root.action("open-lan-link");
                                         }
-                                        Text { text: "Open"; color: #F1F4F5; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                                        Text { text: "Open"; color: Theme.text; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                                     }
                                 }
                                 Rectangle {
                                     width: 54px;
                                     height: 36px;
-                                    background: #17231D;
-                                    border-color: #3B5949;
+                                    background: Theme.raised;
+                                    border-color: Theme.line;
                                     border-width: 1px;
                                     border-radius: 7px;
                                     TouchArea {
@@ -770,35 +644,35 @@ export component MainWindow inherits Window {
                                             root.selected-lan-link = link.url;
                                             root.action("copy-lan-link");
                                         }
-                                        Text { text: "Copy"; color: #8BC9A7; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                                        Text { text: "Copy"; color: Theme.accent; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                                     }
                                 }
                             }
                         }
                         Rectangle {
                             height: 44px;
-                            background: #151A1F;
+                            background: Theme.raised;
                             border-radius: 8px;
-                            border-color: #303940;
+                            border-color: Theme.line;
                             border-width: 1px;
                             TouchArea {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.action("LAN"); }
-                                Text { text: root.lan-running ? "Stop private LAN host" : "Start private LAN host"; color: #F1F4F5; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: root.lan-running ? "Stop private LAN host" : "Start private LAN host"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                     }
                 }
                 if root.selected-media-id != "" : Rectangle {
-                    background: #0C1112;
-                    border-color: #293530;
+                    background: Theme.surface;
+                    border-color: Theme.line;
                     border-width: 1px;
                     border-radius: 9px;
                     VerticalLayout {
                         padding: 12px;
                         spacing: 6px;
-                        Text { text: "SELECTED MEDIA · " + root.selected-media-name; color: #A8D8BB; font-size: 10px; }
+                        Text { text: "SELECTED MEDIA · " + root.selected-media-name; color: Theme.accent; font-size: 10px; }
                         Image {
                             source: root.selected-preview;
                             width: 128px;
@@ -807,32 +681,32 @@ export component MainWindow inherits Window {
                         }
                         Rectangle {
                             height: 34px;
-                            background: #151A1F;
+                            background: Theme.raised;
                             border-radius: 7px;
                             TouchArea {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.show-file-details = !root.show-file-details; }
-                                Text { text: root.show-file-details ? "Hide file details" : "Show file details"; color: #D6E0E4; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: root.show-file-details ? "Hide file details" : "Show file details"; color: Theme.accent; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
-                        if root.show-file-details : Text { text: root.file-details-summary; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                        if root.show-file-details : Text { text: root.file-details-summary; color: Theme.dim; font-size: 10px; wrap: word-wrap; }
                     }
                 }
                 if root.has-selection : Rectangle {
-                    background: #0C0F12;
-                    border-color: #303940;
+                    background: Theme.surface;
+                    border-color: Theme.line;
                     border-width: 1px;
                     border-radius: 10px;
                     VerticalLayout {
                         padding: 14px;
                         spacing: 10px;
-                        Text { text: "CLEAN METADATA"; color: #8BC9A7; font-size: 11px; font-weight: 700; }
-                        Text { text: "DETAILS FOUND IN THIS FILE"; color: #87939A; font-size: 10px; letter-spacing: 0.7px; }
-                        Text { text: root.inspection-summary; color: #D6E0E4; font-size: 12px; wrap: word-wrap; }
+                        Text { text: "CLEAN METADATA"; color: Theme.accent; font-size: 11px; font-weight: 700; }
+                        Text { text: "DETAILS FOUND IN THIS FILE"; color: Theme.dim; font-size: 10px; letter-spacing: 0.7px; }
+                        Text { text: root.inspection-summary; color: Theme.accent; font-size: 12px; wrap: word-wrap; }
                         if root.can-edit-identity : Text {
                             text: "How should camera and personal details be handled?";
-                            color: #B3BDC3;
+                            color: Theme.muted;
                             font-size: 12px;
                             wrap: word-wrap;
                         }
@@ -841,41 +715,41 @@ export component MainWindow inherits Window {
                             spacing: 6px;
                             Rectangle {
                                 horizontal-stretch: 1;
-                                background: root.cleaning-style == "Remove" ? #20382D : #151A1F;
-                                border-color: root.cleaning-style == "Remove" ? #8BC9A7 : #303940;
+                                background: root.cleaning-style == "Remove" ? Theme.raised : Theme.raised;
+                                border-color: root.cleaning-style == "Remove" ? Theme.accent : Theme.line;
                                 border-width: 1px;
                                 border-radius: 8px;
                                 TouchArea {
                                     width: parent.width;
                                     height: parent.height;
                                     clicked => { root.cleaning-style = "Remove"; }
-                                    Text { text: "Remove"; color: root.cleaning-style == "Remove" ? #8BC9A7 : #D6E0E4; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Remove"; color: root.cleaning-style == "Remove" ? Theme.accent : Theme.accent; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                             }
                             Rectangle {
                                 horizontal-stretch: 1;
-                                background: root.cleaning-style == "Pseudonymize" ? #20382D : #151A1F;
-                                border-color: root.cleaning-style == "Pseudonymize" ? #8BC9A7 : #303940;
+                                background: root.cleaning-style == "Pseudonymize" ? Theme.raised : Theme.raised;
+                                border-color: root.cleaning-style == "Pseudonymize" ? Theme.accent : Theme.line;
                                 border-width: 1px;
                                 border-radius: 8px;
                                 TouchArea {
                                     width: parent.width;
                                     height: parent.height;
                                     clicked => { root.cleaning-style = "Pseudonymize"; }
-                                    Text { text: "Pseudonymize"; color: root.cleaning-style == "Pseudonymize" ? #8BC9A7 : #D6E0E4; font-size: 10px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Pseudonymize"; color: root.cleaning-style == "Pseudonymize" ? Theme.accent : Theme.accent; font-size: 10px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                             }
                             Rectangle {
                                 horizontal-stretch: 1;
-                                background: root.cleaning-style == "Generic" ? #20382D : #151A1F;
-                                border-color: root.cleaning-style == "Generic" ? #8BC9A7 : #303940;
+                                background: root.cleaning-style == "Generic" ? Theme.raised : Theme.raised;
+                                border-color: root.cleaning-style == "Generic" ? Theme.accent : Theme.line;
                                 border-width: 1px;
                                 border-radius: 8px;
                                 TouchArea {
                                     width: parent.width;
                                     height: parent.height;
                                     clicked => { root.cleaning-style = "Generic"; }
-                                    Text { text: "Generic"; color: root.cleaning-style == "Generic" ? #8BC9A7 : #D6E0E4; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Generic"; color: root.cleaning-style == "Generic" ? Theme.accent : Theme.accent; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                             }
                         }
@@ -885,19 +759,19 @@ export component MainWindow inherits Window {
                                 : (root.cleaning-style == "Pseudonymize"
                                     ? "Replaces identifying camera and personal details with private aliases."
                                     : "Replaces camera identity with generic camera details.");
-                            color: #87939A;
+                            color: Theme.dim;
                             font-size: 11px;
                             wrap: word-wrap;
                         }
                         Text {
                             text: "Also removes supported editing app details, hidden location details, dates, descriptions and embedded tags.";
-                            color: #87939A;
+                            color: Theme.dim;
                             font-size: 11px;
                             wrap: word-wrap;
                         }
                         Rectangle {
                             height: 48px;
-                            background: root.can-clean-selected ? #8BC9A7 : #252B30;
+                            background: root.can-clean-selected ? Theme.accent : Theme.raised;
                             border-radius: 9px;
                             TouchArea {
                                 width: parent.width;
@@ -910,23 +784,23 @@ export component MainWindow inherits Window {
                                             : (root.cleaning-style == "Generic" ? "identity-generic" : "identity-remove"))
                                         : "clean-copy");
                                 }
-                                Text { text: root.can-clean-selected ? "Clean metadata" : "This file type cannot be cleaned yet"; color: root.can-clean-selected ? #101B16 : #87939A; font-size: 14px; font-weight: 750; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: root.can-clean-selected ? "Clean metadata" : "This file type cannot be cleaned yet"; color: root.can-clean-selected ? Theme.accent-ink : Theme.dim; font-size: 14px; font-weight: 750; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                         Rectangle {
                             height: 40px;
-                            background: root.remove-content-credentials ? #17231D : #151A1F;
+                            background: root.remove-content-credentials ? Theme.raised : Theme.raised;
                             border-radius: 8px;
-                            border-color: #303940;
+                            border-color: Theme.line;
                             border-width: 1px;
                             TouchArea {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.remove-content-credentials = !root.remove-content-credentials; root.action("toggle-c2pa-removal"); }
-                                Text { text: root.remove-content-credentials ? "✓ Remove proof-of-origin details" : "Keep proof-of-origin details"; color: root.remove-content-credentials ? #8BC9A7 : #D6E0E4; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: root.remove-content-credentials ? "✓ Remove proof-of-origin details" : "Keep proof-of-origin details"; color: root.remove-content-credentials ? Theme.accent : Theme.accent; font-size: 11px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
-                        Text { text: "Optional: removing this also removes embedded information about how the file was created."; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                        Text { text: "Optional: removing this also removes embedded information about how the file was created."; color: Theme.dim; font-size: 10px; wrap: word-wrap; }
                         if root.is-desktop : HoldToConfirm {
                             label: "Hold to replace original · backup retained";
                             enabled: root.can-clean-selected;
@@ -936,27 +810,27 @@ export component MainWindow inherits Window {
                 }
                 if root.has-selection && root.can-edit-identity : Rectangle {
                     height: 42px;
-                    background: #151A1F;
-                    border-color: #303940;
+                    background: Theme.raised;
+                    border-color: Theme.line;
                     border-width: 1px;
                     border-radius: 8px;
                     TouchArea {
                         width: parent.width;
                         height: parent.height;
                         clicked => { root.show-identity-editor = !root.show-identity-editor; }
-                        Text { text: root.show-identity-editor ? "Hide more options" : "More options"; color: #A8D8BB; font-size: 12px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: root.show-identity-editor ? "Hide more options" : "More options"; color: Theme.accent; font-size: 12px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
                 if root.has-selection && root.can-edit-identity && root.show-identity-editor : Rectangle {
-                    background: #0C0F12;
-                    border-color: #303940;
+                    background: Theme.surface;
+                    border-color: Theme.line;
                     border-width: 1px;
                     border-radius: 9px;
                     VerticalLayout {
                         padding: 12px;
                         spacing: 8px;
-                        Text { text: "MORE OPTIONS"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
-                        Text { text: "Change individual details, add your own values, or save these choices for later."; color: #B3BDC3; font-size: 11px; wrap: word-wrap; }
+                        Text { text: "MORE OPTIONS"; color: Theme.accent; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: "Change individual details, add your own values, or save these choices for later."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
                         IdentityFieldEditor {
                             label: "Camera brand";
                             value <=> root.camera-make;
@@ -1035,28 +909,28 @@ export component MainWindow inherits Window {
                             policy <=> root.lens-serial-policy;
                             options: root.identity-policy-options;
                         }
-                        Text { text: "For each detail, choose Keep, Remove, Pseudonymize or Replace with your own value."; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                        Text { text: "For each detail, choose Keep, Remove, Pseudonymize or Replace with your own value."; color: Theme.dim; font-size: 10px; wrap: word-wrap; }
                         HorizontalLayout {
                             spacing: 8px;
-                            Text { text: "Name these choices"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
-                            TextInput { text <=> root.identity-profile-name; color: #F1F4F5; font-size: 12px; horizontal-stretch: 1; }
+                            Text { text: "Name these choices"; color: Theme.dim; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            TextInput { text <=> root.identity-profile-name; color: Theme.text; font-size: 12px; horizontal-stretch: 1; }
                         }
                         HorizontalLayout {
                             spacing: 8px;
-                            Text { text: "Saved choices"; color: #87939A; width: 100px; vertical-alignment: center; font-size: 11px; }
+                            Text { text: "Saved choices"; color: Theme.dim; width: 100px; vertical-alignment: center; font-size: 11px; }
                             ComboBox { model: root.profile-names; current-value <=> root.selected-profile-name; horizontal-stretch: 1; }
                             Rectangle {
                                 width: 78px;
                                 height: 36px;
-                                background: #151A1F;
-                                border-color: #303940;
+                                background: Theme.raised;
+                                border-color: Theme.line;
                                 border-width: 1px;
                                 border-radius: 8px;
                                 TouchArea {
                                     width: parent.width;
                                     height: parent.height;
                                     clicked => { root.action("identity-load-saved"); }
-                                    Text { text: "Load"; color: #F1F4F5; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Load"; color: Theme.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                             }
                         }
@@ -1065,69 +939,69 @@ export component MainWindow inherits Window {
                             Rectangle {
                                 horizontal-stretch: 1;
                                 height: 38px;
-                                background: #151A1F;
-                                border-color: #303940;
+                                background: Theme.raised;
+                                border-color: Theme.line;
                                 border-width: 1px;
                                 border-radius: 8px;
                                 TouchArea {
                                     width: parent.width;
                                     height: parent.height;
                                     clicked => { root.action("identity-save"); }
-                                    Text { text: "Save these choices"; color: #F1F4F5; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Save these choices"; color: Theme.text; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                             }
                             Rectangle {
                                 horizontal-stretch: 1;
                                 height: 38px;
-                                background: #151A1F;
-                                border-color: #303940;
+                                background: Theme.raised;
+                                border-color: Theme.line;
                                 border-width: 1px;
                                 border-radius: 8px;
                                 TouchArea {
                                     width: parent.width;
                                     height: parent.height;
                                     clicked => { root.action("identity-refresh-profiles"); }
-                                    Text { text: "Refresh list"; color: #B3BDC3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Refresh list"; color: Theme.muted; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                             }
                         }
                         Rectangle {
                             height: 40px;
-                            background: #17231D;
-                            border-color: #3B5949;
+                            background: Theme.raised;
+                            border-color: Theme.line;
                             border-width: 1px;
                             border-radius: 8px;
                             TouchArea {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.action("identity-apply-saved"); }
-                                Text { text: "Use saved choices and clean"; color: #8BC9A7; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: "Use saved choices and clean"; color: Theme.accent; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                         Rectangle {
                             height: 44px;
-                            background: #8BC9A7;
+                            background: Theme.accent;
                             border-radius: 8px;
                             TouchArea {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.action("identity-custom"); }
-                                Text { text: "Clean using these choices"; color: #101B16; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: "Clean using these choices"; color: Theme.accent-ink; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
-                        Text { text: "These camera identity choices work with JPEG, PNG and WebP photos. Other file types use the standard clean options."; color: #87939A; font-size: 10px; wrap: word-wrap; }
+                        Text { text: "These camera identity choices work with JPEG, PNG and WebP photos. Other file types use the standard clean options."; color: Theme.dim; font-size: 10px; wrap: word-wrap; }
                     }
                 }
 
                 if root.has-selection : Rectangle {
-                    background: #0C0F12;
-                    border-color: #49363A;
+                    background: Theme.surface;
+                    border-color: Theme.danger;
                     border-width: 1px;
                     border-radius: 10px;
                     VerticalLayout {
                         padding: 12px;
                         spacing: 8px;
-                        Text { text: "DESTRUCTIVE ACTIONS"; color: #D3A0A4; font-size: 10px; letter-spacing: 1px; }
+                        Text { text: "DESTRUCTIVE ACTIONS"; color: Theme.danger; font-size: 10px; letter-spacing: 1px; }
                         HoldToConfirm {
                             label: root.can-delete-selected ? "Delete selected original" : "Delete unavailable until verification";
                             enabled: root.can-delete-selected;
@@ -1142,194 +1016,106 @@ export component MainWindow inherits Window {
                     Rectangle {
                         height: 132px;
                         vertical-stretch: 0;
-                        background: #0C0F12;
-                        border-color: #303940;
+                        background: Theme.surface;
+                        border-color: Theme.line;
                         border-width: 1px;
                         border-radius: 10px;
                         VerticalLayout {
                             padding: 14px;
                             spacing: 7px;
-                            Text { text: "LOCAL ACTIVITY"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
-                            Text { text: "Your cleaning and scan history"; color: #F1F4F5; font-size: 16px; font-weight: 650; }
-                            Text { text: "See what MetaClean inspected, cleaned or skipped. All processing stays on this device."; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
+                            Text { text: "LOCAL ACTIVITY"; color: Theme.accent; font-size: 10px; letter-spacing: 1px; }
+                            Text { text: "Your cleaning and scan history"; color: Theme.text; font-size: 16px; font-weight: 650; }
+                            Text { text: "See what MetaClean inspected, cleaned or skipped. All processing stays on this device."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
                         }
                     }
-                    Text { text: "LATEST RESULT"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
+                    Text { text: "LATEST RESULT"; color: Theme.dim; font-size: 10px; letter-spacing: 1px; }
                     Rectangle {
                         height: 104px;
                         vertical-stretch: 0;
-                        background: #0C0F12;
-                        border-color: #303940;
+                        background: Theme.surface;
+                        border-color: Theme.line;
                         border-width: 1px;
                         border-radius: 9px;
                         VerticalLayout {
                             padding: 14px;
                             alignment: center;
-                            Text { text: root.activity-summary; color: #D6E0E4; font-size: 12px; wrap: word-wrap; }
+                            Text { text: root.activity-summary; color: Theme.accent; font-size: 12px; wrap: word-wrap; }
                         }
                     }
                     Rectangle {
                         height: 48px;
                         vertical-stretch: 0;
-                        background: #8BC9A7;
+                        background: Theme.accent;
                         border-radius: 8px;
                         TouchArea {
                             width: parent.width;
                             height: parent.height;
                             clicked => { root.action("Activity"); }
-                            Text { text: "Find duplicate files"; color: #101B16; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { text: "Find duplicate files"; color: Theme.accent-ink; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
                     if root.is-desktop : Rectangle {
                         height: 46px;
                         vertical-stretch: 0;
-                        background: #151A1F;
-                        border-color: #303940;
+                        background: Theme.raised;
+                        border-color: Theme.line;
                         border-width: 1px;
                         border-radius: 8px;
                         TouchArea {
                             width: parent.width;
                             height: parent.height;
                             clicked => { root.action("visual-duplicates"); }
-                            Text { text: "Review visually similar photos"; color: #F1F4F5; font-size: 12px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { text: "Review visually similar photos"; color: Theme.text; font-size: 12px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
                     Text {
                         text: "Duplicate review compares file contents. It never deletes or changes your originals.";
-                        color: #87939A;
+                        color: Theme.dim;
                         font-size: 11px;
                         wrap: word-wrap;
                     }
                 }
                 if root.active-page == "Settings" : VerticalLayout {
                     vertical-stretch: 0;
-                    spacing: 10px;
-                    Rectangle {
-                        height: 126px;
-                        vertical-stretch: 0;
-                        background: #0C0F12;
-                        border-color: #303940;
-                        border-width: 1px;
-                        border-radius: 10px;
-                        VerticalLayout {
-                            padding: 14px;
-                            spacing: 6px;
-                            Text { text: "APP PREFERENCES"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
-                            Text { text: "Privacy and app behaviour"; color: #F1F4F5; font-size: 16px; font-weight: 650; }
-                            Text { text: "These choices are stored locally. Cleaning creates verified copies and leaves original files unchanged."; color: #B3BDC3; font-size: 12px; wrap: word-wrap; }
-                        }
+                    spacing: 12px;
+                    Text { text: "Cleaning always writes a verified copy. Original files are never changed."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    Text { text: "PREFERENCES"; color: Theme.dim; font-size: 12px; letter-spacing: 1px; }
+                    ToggleRow {
+                        label: "Completion notifications";
+                        on: root.notifications-enabled;
+                        toggled => { root.notifications-enabled = !root.notifications-enabled; root.action("toggle-notifications"); }
                     }
-                    Text { text: "PREFERENCES"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
-                    Rectangle {
-                        height: 54px;
-                        vertical-stretch: 0;
-                        background: #151A1F;
-                        border-color: #303940;
-                        border-width: 1px;
-                        border-radius: 9px;
-                        TouchArea {
-                            width: parent.width;
-                            height: parent.height;
-                            clicked => { root.notifications-enabled = !root.notifications-enabled; root.action("toggle-notifications"); }
-                            HorizontalLayout {
-                                width: parent.width;
-                                height: parent.height;
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                alignment: center;
-                                spacing: 8px;
-                                Text { text: "Completion notifications"; color: #F1F4F5; font-size: 13px; font-weight: 600; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; background: transparent; }
-                                Rectangle {
-                                    width: 54px;
-                                    height: 28px;
-                                    background: root.notifications-enabled ? #20382D : #242A30;
-                                    border-radius: 14px;
-                                    Text { text: root.notifications-enabled ? "ON" : "OFF"; color: root.notifications-enabled ? #8BC9A7 : #B3BDC3; font-size: 10px; font-weight: 750; horizontal-alignment: center; vertical-alignment: center; }
-                                }
-                            }
-                        }
-                    }
-                    Rectangle {
-                        height: 62px;
-                        vertical-stretch: 0;
-                        background: #151A1F;
-                        border-color: #303940;
-                        border-width: 1px;
-                        border-radius: 9px;
-                        TouchArea {
-                            width: parent.width;
-                            height: parent.height;
-                            clicked => { root.remove-content-credentials = !root.remove-content-credentials; root.action("toggle-c2pa-removal"); }
-                            HorizontalLayout {
-                                width: parent.width;
-                                height: parent.height;
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                alignment: center;
-                                spacing: 8px;
-                                Text { text: "Remove proof-of-origin details"; color: #F1F4F5; font-size: 13px; font-weight: 600; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; background: transparent; }
-                                Rectangle {
-                                    width: 54px;
-                                    height: 28px;
-                                    background: root.remove-content-credentials ? #20382D : #242A30;
-                                    border-radius: 14px;
-                                    Text { text: root.remove-content-credentials ? "ON" : "OFF"; color: root.remove-content-credentials ? #8BC9A7 : #B3BDC3; font-size: 10px; font-weight: 750; horizontal-alignment: center; vertical-alignment: center; }
-                                }
-                            }
-                        }
+                    ToggleRow {
+                        label: "Remove proof-of-origin details";
+                        on: root.remove-content-credentials;
+                        toggled => { root.remove-content-credentials = !root.remove-content-credentials; root.action("toggle-c2pa-removal"); }
                     }
                     Text {
                         text: root.remove-content-credentials
-                            ? "On: cleaned copies will remove embedded information about how the file was created."
-                            : "Off: information about how the file was created will be kept.";
-                        color: #87939A;
-                        font-size: 11px;
+                            ? "On: cleaned copies remove embedded information about how the file was created."
+                            : "Off: information about how the file was created is kept.";
+                        color: Theme.dim;
+                        font-size: 13px;
                         wrap: word-wrap;
                     }
-                    Text { text: "MEDIA ACCESS"; color: #87939A; font-size: 10px; letter-spacing: 1px; }
-                    Rectangle {
-                        height: 48px;
-                        vertical-stretch: 0;
-                        background: #151A1F;
-                        border-color: #303940;
-                        border-width: 1px;
-                        border-radius: 8px;
-                        TouchArea {
-                            width: parent.width;
-                            height: parent.height;
-                            clicked => { root.action(root.is-desktop ? "grant-media-access" : "manage-media-access"); }
-                            Text { text: root.is-desktop ? "Choose a library folder" : "Manage photo and video access"; color: #F1F4F5; font-size: 13px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
-                        }
+                    Text { text: "MEDIA ACCESS"; color: Theme.dim; font-size: 12px; letter-spacing: 1px; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Btn { label: root.is-desktop ? "Choose library folder" : "Manage access"; clicked => { root.action(root.is-desktop ? "grant-media-access" : "manage-media-access"); } }
+                        Btn { label: root.is-desktop ? "Refresh index" : "Scan again"; clicked => { root.action("scan"); } }
                     }
+                    Text { text: "LIMITS"; color: Theme.dim; font-size: 12px; letter-spacing: 1px; }
                     Rectangle {
-                        height: 48px;
                         vertical-stretch: 0;
-                        background: #151A1F;
-                        border-color: #303940;
+                        background: Theme.surface;
+                        border-color: Theme.line;
                         border-width: 1px;
-                        border-radius: 8px;
-                        TouchArea {
-                            width: parent.width;
-                            height: parent.height;
-                            clicked => { root.action("scan"); }
-                            Text { text: root.is-desktop ? "Refresh library index" : "Scan media again"; color: #F1F4F5; font-size: 13px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
-                        }
-                    }
-                    Rectangle {
-                        height: 110px;
-                        vertical-stretch: 0;
-                        background: #0C0F12;
-                        border-color: #303940;
-                        border-width: 1px;
-                        border-radius: 9px;
+                        border-radius: 12px;
                         VerticalLayout {
-                            padding: 12px;
-                            spacing: 7px;
-                            Text { text: "CLEANING LIMIT"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
-                            Text { text: "Maximum file size per clean: " + root.rewrite-limit-label; color: #B3BDC3; font-size: 12px; }
-                            Text { text: "Some file types can be viewed but cannot be cleaned yet. MetaClean never changes a file unless it knows how to clean it safely."; color: #87939A; font-size: 11px; wrap: word-wrap; }
+                            padding: 16px;
+                            spacing: 8px;
+                            Text { text: "Maximum file size per clean: " + root.rewrite-limit-label; color: Theme.text; font-size: 14px; wrap: word-wrap; }
+                            Text { text: "Some file types can be viewed but not cleaned yet. MetaClean only writes a copy when it can clean the file safely."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
                         }
                     }
                 }
@@ -1338,69 +1124,31 @@ export component MainWindow inherits Window {
         }
 
 
-        Rectangle {
-            height: 58px;
-            background: #0C0F12;
-            border-color: #303940;
+        if !root.is-desktop && root.active-page == "Gallery" && root.selection-summary != "0 selected" : Rectangle {
+            height: 72px;
+            background: Theme.surface;
+            border-color: Theme.line;
             border-width: 1px;
             HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
+                padding: 12px;
+                spacing: 8px;
+                Btn { label: "Clear"; horizontal-stretch: 0; min-width: 96px; clicked => { root.action("clear-selection"); } }
+                Btn { primary: true; label: "Clean " + root.selection-summary; clicked => { root.action("clean-selected"); } }
+            }
+        }
+
+        Rectangle {
+            height: 64px;
+            background: Theme.surface;
+            border-color: Theme.line;
+            border-width: 1px;
+            HorizontalLayout {
+                padding: 8px;
                 spacing: 4px;
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: root.active-page == "Gallery" ? #202830 : transparent;
-                    border-radius: 7px;
-                    TouchArea {
-                        width: parent.width;
-                        height: parent.height;
-                        clicked => { root.active-page = "Gallery"; page-scroll.viewport-y = 0px; root.action("Gallery"); }
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: "Gallery"; color: root.active-page == "Gallery" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
-                        }
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: root.active-page == "Activity" ? #202830 : transparent;
-                    border-radius: 7px;
-                    TouchArea {
-                        width: parent.width;
-                        height: parent.height;
-                        clicked => { root.active-page = "Activity"; page-scroll.viewport-y = 0px; }
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: "Activity"; color: root.active-page == "Activity" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
-                        }
-                    }
-                }
-                if root.is-desktop : Rectangle {
-                    horizontal-stretch: 1;
-                    TouchArea {
-                        width: parent.width;
-                        height: parent.height;
-                        clicked => { root.action("LAN"); }
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: "LAN"; color: #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
-                        }
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: root.active-page == "Settings" ? #202830 : transparent;
-                    border-radius: 7px;
-                    TouchArea {
-                        width: parent.width;
-                        height: parent.height;
-                        clicked => { root.active-page = "Settings"; page-scroll.viewport-y = 0px; }
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: "Settings"; color: root.active-page == "Settings" ? #F1F4F5 : #B3BDC3; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
-                        }
-                    }
-                }
+                Seg { flat: true; label: "Gallery"; active: root.active-page == "Gallery"; clicked => { root.active-page = "Gallery"; page-scroll.content-y = 0px; root.action("Gallery"); } }
+                Seg { flat: true; label: "Activity"; active: root.active-page == "Activity"; clicked => { root.active-page = "Activity"; page-scroll.content-y = 0px; } }
+                if root.is-desktop : Seg { flat: true; label: "LAN"; clicked => { root.action("LAN"); } }
+                Seg { flat: true; label: "Settings"; active: root.active-page == "Settings"; clicked => { root.active-page = "Settings"; page-scroll.content-y = 0px; } }
             }
         }
     }
