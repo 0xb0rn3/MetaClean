@@ -538,6 +538,7 @@ pub fn export_identity_copy(
     content_uri: &str,
     original_name: &str,
     profile: &IdentityProfile,
+    remove_content_credentials: bool,
 ) -> Result<String, String> {
     if !content_uri.starts_with("content://media/external/images/media/") {
         return Err("Camera identity editing currently supports still images only. Video originals were left untouched.".into());
@@ -562,7 +563,7 @@ pub fn export_identity_copy(
     let source_hash = crate::hash::hex_digest(&digest.sha256);
     // SAFETY: read-only mapping; the source descriptor remains alive for this scope.
     let mapped = unsafe { MmapOptions::new().map(&source).map_err(|error| error.to_string())? };
-    let output = crate::identity::rewrite_image(&mapped, profile, false, &source_hash)
+    let output = crate::identity::rewrite_image(&mapped, profile, remove_content_credentials, &source_hash)
         .map_err(|error| format!("Identity profile failed verification: {error}"))?;
     drop(mapped);
 
