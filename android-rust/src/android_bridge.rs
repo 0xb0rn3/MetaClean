@@ -552,14 +552,13 @@ pub fn export_identity_copy(
         _ => return Err("Identity profiles currently support JPEG, PNG and WebP images.".into()),
     };
 
-    let source = open_media_file(app, content_uri)?;
+    let mut source = open_media_file(app, content_uri)?;
     let size = source.metadata().map_err(|error| error.to_string())?.len();
     let limit = crate::processing::max_rewrite_bytes();
     if size == 0 || size > limit || size > isize::MAX as u64 {
         return Err(format!("Image is empty or exceeds the current per-file rewrite limit ({} bytes).", limit));
     }
-    let digest_file = source.try_clone().map_err(|error| error.to_string())?;
-    let digest = crate::hash::sha256_reader(digest_file).map_err(|error| error.to_string())?;
+    let digest = crate::hash::sha256_seekable(&mut source).map_err(|error| error.to_string())?;
     let source_hash = crate::hash::hex_digest(&digest.sha256);
     // SAFETY: read-only mapping; the source descriptor remains alive for this scope.
     let mapped = unsafe { MmapOptions::new().map(&source).map_err(|error| error.to_string())? };
@@ -583,8 +582,8 @@ pub fn export_identity_copy(
     }
 
     let verification = (|| -> Result<(), String> {
-        let read_back = open_media_file(app, &destination_uri)?;
-        let read_hash = crate::hash::sha256_reader(read_back.try_clone().map_err(|error| error.to_string())?)
+        let mut read_back = open_media_file(app, &destination_uri)?;
+        let read_hash = crate::hash::sha256_seekable(&mut read_back)
             .map_err(|error| error.to_string())?;
         let expected = crate::hash::sha256_reader(std::io::Cursor::new(&output))
             .map_err(|error| error.to_string())?;
@@ -635,13 +634,13 @@ pub fn export_clean_copy(
         _ => return Err("This container is indexed but does not yet have a verified Rust writer. The source was not changed.".into()),
     };
 
-    let source = open_media_file(app, content_uri)?;
+    let mut source = open_media_file(app, content_uri)?;
     let source_size = source.metadata().map_err(|error| error.to_string())?.len();
     let limit = crate::processing::max_rewrite_bytes();
     if source_size == 0 || source_size > limit || source_size > isize::MAX as u64 {
         return Err(format!("Media is empty or exceeds the per-file rewrite limit ({} bytes).", limit));
     }
-    let before = crate::hash::sha256_reader(source.try_clone().map_err(|error| error.to_string())?)
+    let before = crate::hash::sha256_seekable(&mut source)
         .map_err(|error| error.to_string())?;
     // SAFETY: read-only mapping; source remains open for the lifetime of this mapping.
     let mapped = unsafe { MmapOptions::new().map(&source).map_err(|error| error.to_string())? };
@@ -656,7 +655,7 @@ pub fn export_clean_copy(
         Err(error) => return Err(format!("No safe cleaned copy was produced: {error}")),
     };
     drop(mapped);
-    let after = crate::hash::sha256_reader(source.try_clone().map_err(|error| error.to_string())?)
+    let after = crate::hash::sha256_seekable(&mut source)
         .map_err(|error| error.to_string())?;
     if before.sha256 != after.sha256 || before.bytes_read != after.bytes_read {
         return Err("The source changed during inspection. No output was published.".into());
@@ -691,8 +690,8 @@ pub fn export_clean_copy(
     }
 
     let verification = (|| -> Result<(), String> {
-        let read_back = open_media_file(app, &destination_uri)?;
-        let digest = crate::hash::sha256_reader(read_back.try_clone().map_err(|error| error.to_string())?)
+        let mut read_back = open_media_file(app, &destination_uri)?;
+        let digest = crate::hash::sha256_seekable(&mut read_back)
             .map_err(|error| error.to_string())?;
         if digest.sha256 != expected.sha256 || digest.bytes_read != expected.bytes_read {
             return Err("The gallery copy did not match its staged SHA-256 digest.".into());
