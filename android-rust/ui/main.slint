@@ -1222,7 +1222,7 @@ export component MainWindow inherits Window {
                             width: parent.width;
                             height: parent.height;
                             clicked => { root.action("Activity"); }
-                            Text { text: "Run exact duplicate scan"; color: #101B16; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { text: "Find duplicate files"; color: #101B16; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
                     if root.is-desktop : Rectangle {
@@ -1240,7 +1240,7 @@ export component MainWindow inherits Window {
                         }
                     }
                     Text {
-                        text: "Duplicate review compares file hashes. It never deletes or modifies originals.";
+                        text: "Duplicate review compares file contents. It never deletes or changes your originals.";
                         color: #87939A;
                         font-size: 11px;
                         wrap: word-wrap;
@@ -1313,7 +1313,7 @@ export component MainWindow inherits Window {
                                 padding-right: 14px;
                                 alignment: center;
                                 spacing: 8px;
-                                Text { text: "Remove Content Credentials"; color: #F1F4F5; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                                Text { text: "Remove proof-of-origin details"; color: #F1F4F5; font-size: 13px; font-weight: 600; vertical-alignment: center; }
                                 Rectangle { horizontal-stretch: 1; background: transparent; }
                                 Rectangle {
                                     width: 54px;
@@ -1327,8 +1327,8 @@ export component MainWindow inherits Window {
                     }
                     Text {
                         text: root.remove-content-credentials
-                            ? "Enabled: cleaned copies will discard embedded provenance records. This cannot be restored in the output."
-                            : "Off: embedded Content Credentials are preserved in cleaned copies.";
+                            ? "On: cleaned copies will remove embedded information about how the file was created."
+                            : "Off: information about how the file was created will be kept.";
                         color: #87939A;
                         font-size: 11px;
                         wrap: word-wrap;
@@ -1372,9 +1372,9 @@ export component MainWindow inherits Window {
                         VerticalLayout {
                             padding: 12px;
                             spacing: 7px;
-                            Text { text: "PROCESSING LIMIT"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
-                            Text { text: "Maximum rewrite size per file: " + root.rewrite-limit-label; color: #B3BDC3; font-size: 12px; }
-                            Text { text: "Unsupported formats are inspection-only. MetaClean never silently rewrites an unknown container."; color: #87939A; font-size: 11px; wrap: word-wrap; }
+                            Text { text: "CLEANING LIMIT"; color: #8BC9A7; font-size: 10px; letter-spacing: 1px; }
+                            Text { text: "Maximum file size per clean: " + root.rewrite-limit-label; color: #B3BDC3; font-size: 12px; }
+                            Text { text: "Some file types can be viewed but cannot be cleaned yet. MetaClean never changes a file unless it knows how to clean it safely."; color: #87939A; font-size: 11px; wrap: word-wrap; }
                         }
                     }
                 }
