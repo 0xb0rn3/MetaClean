@@ -240,28 +240,59 @@ fn rows_for(items: &[DesktopItem], tab: &str, query: &str) -> Vec<MediaRow> {
         .collect()
 }
 
-fn report_summary(report: &MetadataReport, sha256: &str, bytes: u64) -> String {
-    let mut lines = vec![
-        format!("{} · {}", report.format, format_bytes(bytes)),
-        format!("SHA-256 {sha256}"),
-    ];
-    if report.findings.is_empty() {
-        lines.push("No recognized metadata fields were found in the supported structures. This does not prove the file contains no other metadata or pixel-level marks.".into());
-        return lines.join("\n");
+fn report_summary(report: &MetadataReport, _sha256: &str, bytes: u64) -> String {
+    let mut categories = Vec::<&str>::new();
+    let mut add = |label: &'static str| {
+        if !categories.contains(&label) { categories.push(label); }
+    };
+    for finding in &report.findings {
+        let group = finding.group.to_ascii_lowercase();
+        let key = finding.key.to_ascii_lowercase();
+        if group.contains("camera") || group.contains("lens") { add("Camera and lens details"); }
+        if group.contains("creator") || group.contains("owner") || group.contains("copyright")
+            || key.contains("artist") || key.contains("owner") || key.contains("copyright")
+        { add("Names and creator details"); }
+        if group.contains("software") || group.contains("social platform") || group.contains("social identifier") {
+            add("Editing app and social app details");
+        }
+        if group.contains("capture time") || group.contains("description") || group.contains("image identifier")
+            || group.contains("xmp") || group.contains("iptc") || group.contains("comment")
+            || group.contains("document properties") || group.contains("document information")
+        { add("Dates, descriptions and tags"); }
+        if group.contains("audio") || group.contains("flac") || group.contains("ogg") || group.contains("wav info") {
+            add("Music tags");
+        }
+        if finding.content_credentials || group.contains("content credentials") { add("Proof-of-origin details"); }
+        if group.contains("document") || group.contains("pdf") || group.contains("ooxml") { add("Document details"); }
     }
-    lines.push(format!("{} metadata findings", report.findings.len()));
+    if categories.is_empty() {
+        format!(
+            "{} · {}\nNo supported details were found by this check. Some hidden or unsupported details may still remain.",
+            report.format, format_bytes(bytes)
+        )
+    } else {
+        format!("{} · {}\nFound: {}", report.format, format_bytes(bytes), categories.join(" · "))
+    }
+}
+
+fn report_details(report: &MetadataReport, sha256: &str, bytes: u64) -> String {
+    let mut lines = vec![
+        format!("File type: {}", report.format),
+        format!("File size: {}", format_bytes(bytes)),
+        format!("SHA-256: {sha256}"),
+    ];
     for finding in report.findings.iter().take(40) {
         let value: String = finding.value.chars().take(240).collect();
         lines.push(format!("{} · {}: {}", finding.group, finding.key, value));
         for evidence in finding.ai_evidence.iter().take(3) {
-            lines.push(format!("AI metadata evidence · {} · {:?}", evidence.label, evidence.confidence));
+            lines.push(format!("Creation clue · {} · {:?}", evidence.label, evidence.confidence));
         }
         if finding.content_credentials {
-            lines.push("Content Credentials are present. Removing provenance is a separate opt-in.".into());
+            lines.push("Proof-of-origin details are present. Removing them is optional.".into());
         }
     }
     if report.findings.len() > 40 {
-        lines.push(format!("… {} more findings not shown", report.findings.len() - 40));
+        lines.push(format!("… {} more details not shown", report.findings.len() - 40));
     }
     lines.join("\n")
 }
@@ -941,7 +972,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             if let Ok(mut saved) = loaded_profile.lock() {
                                 *saved = Some(profile.clone());
                             }
-                            window.set_status_message(format!("Saved reusable metadata profile '{}'.", profile.name).into());
+                            window.set_status_message(format!("Saved these cleaning choices as '{}'.", profile.name).into());
                         }
                         Err(error) => window.set_status_message(format!("Profile could not be saved: {error}").into()),
                     }
@@ -983,7 +1014,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
-                    start_profile_copy(item, profile, weak_window.clone());
+                    start_profile_copy(item, profile, window.get_remove_content_credentials(), weak_window.clone());
                 }
                 "duplicates" | "Activity" => {
                     let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
