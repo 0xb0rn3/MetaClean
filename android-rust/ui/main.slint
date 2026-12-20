@@ -132,7 +132,7 @@ export component MainWindow inherits Window {
     in-out property<string> rewrite-limit-label: "512 MiB";
     in-out property<bool> can-edit-identity: false;
     in-out property<string> root-path: "";
-    in-out property<string> source-action-label: "Grant gallery access";
+    in-out property<string> source-action-label: "Photo & video access";
     in-out property<string> lan-summary: "LAN hosting is off.";
     in-out property<bool> lan-available: false;
     in-out property<bool> lan-running: false;
@@ -1299,7 +1299,7 @@ export component MainWindow inherits Window {
                         TouchArea {
                             width: parent.width;
                             height: parent.height;
-                            clicked => { root.action("grant-media-access"); }
+                            clicked => { root.action(root.is-desktop ? "grant-media-access" : "manage-media-access"); }
                             Text { text: root.is-desktop ? "Choose a library folder" : "Manage photo and video access"; color: #F1F4F5; font-size: 13px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
