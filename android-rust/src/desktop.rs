@@ -452,7 +452,7 @@ fn populate_profile_controls(window: &MainWindow, profile: &IdentityProfile) {
 
 fn start_profile_copy(item: DesktopItem, profile: IdentityProfile, remove_content_credentials: bool, weak: slint::Weak<MainWindow>) {
     if let Some(window) = weak.upgrade() {
-        window.set_status_message(format!("Applying '{}' and verifying a separate copy…", profile.name).into());
+        window.set_status_message(format!("Preparing a cleaned copy using '{}'…", profile.name).into());
     }
     std::thread::spawn(move || {
         let destination = clean_copy_destination(&item.path);
@@ -477,7 +477,7 @@ fn start_profile_copy(item: DesktopItem, profile: IdentityProfile, remove_conten
 fn start_profile_replace(item: DesktopItem, profile: IdentityProfile, remove_content_credentials: bool, weak: slint::Weak<MainWindow>) {
     if let Some(window) = weak.upgrade() {
         window.set_status_message(format!(
-            "Applying '{}' · staging and verifying output before replacement…",
+            "Preparing to replace the original using '{}'…",
             profile.name
         ).into());
     }
@@ -838,9 +838,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let _ = saved_settings.save(&settings_path);
                     }
                     window.set_status_message(if enabled {
-                        "Content Credentials will be removed from supported outputs. Provenance will be lost.".into()
+                        "Proof-of-origin details will be removed from the new copy.".into()
                     } else {
-                        "Content Credentials will be preserved.".into()
+                        "Proof-of-origin details will be kept.".into()
                     });
                 }
                 "clean-copy" => {
@@ -983,7 +983,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 "identity-refresh-profiles" => {
                     if let Some(window) = weak_window.upgrade() {
                         refresh_profile_names(&window);
-                        window.set_status_message("Saved metadata profiles refreshed.".into());
+                        window.set_status_message("Saved choices refreshed.".into());
                     }
                 }
                 "identity-load-saved" => {
@@ -995,7 +995,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             if let Ok(mut saved) = loaded_profile.lock() {
                                 *saved = Some(profile.clone());
                             }
-                            window.set_status_message(format!("Loaded profile '{}'. Use Apply saved profile to preserve all its field policies.", profile.name).into());
+                            window.set_status_message(format!("Loaded saved choices '{}'.", profile.name).into());
                         }
                         Err(error) => window.set_status_message(format!("Could not load saved profile: {error}").into()),
                     }
