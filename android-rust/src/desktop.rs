@@ -324,7 +324,7 @@ fn duplicate_summary(items: &[DesktopItem]) -> Result<String, String> {
 
 fn profile_field(value: String, policy: &str) -> FieldPolicy {
     match policy {
-        "Preserve" => FieldPolicy::Preserve,
+        "Keep" => FieldPolicy::Preserve,
         "Pseudonymize" => FieldPolicy::Pseudonymize,
         "Remove" => FieldPolicy::Remove,
         _ if value.trim().is_empty() => FieldPolicy::Remove,
@@ -334,7 +334,7 @@ fn profile_field(value: String, policy: &str) -> FieldPolicy {
 
 fn policy_label(policy: &FieldPolicy) -> &'static str {
     match policy {
-        FieldPolicy::Preserve => "Preserve",
+        FieldPolicy::Preserve => "Keep",
         FieldPolicy::Remove => "Remove",
         FieldPolicy::Replace(_) => "Replace",
         FieldPolicy::Pseudonymize => "Pseudonymize",
@@ -419,13 +419,13 @@ fn populate_profile_controls(window: &MainWindow, profile: &IdentityProfile) {
     window.set_lens_serial_policy(policy(IdentityField::LensSerialNumber).into());
 }
 
-fn start_profile_copy(item: DesktopItem, profile: IdentityProfile, weak: slint::Weak<MainWindow>) {
+fn start_profile_copy(item: DesktopItem, profile: IdentityProfile, remove_content_credentials: bool, weak: slint::Weak<MainWindow>) {
     if let Some(window) = weak.upgrade() {
         window.set_status_message(format!("Applying '{}' and verifying a separate copy…", profile.name).into());
     }
     std::thread::spawn(move || {
         let destination = clean_copy_destination(&item.path);
-        let result = clean_to_copy_with_profile(&item.path, &destination, &profile, false);
+        let result = clean_to_copy_with_profile(&item.path, &destination, &profile, remove_content_credentials);
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
                 match result {
@@ -443,7 +443,7 @@ fn start_profile_copy(item: DesktopItem, profile: IdentityProfile, weak: slint::
     });
 }
 
-fn start_profile_replace(item: DesktopItem, profile: IdentityProfile, weak: slint::Weak<MainWindow>) {
+fn start_profile_replace(item: DesktopItem, profile: IdentityProfile, remove_content_credentials: bool, weak: slint::Weak<MainWindow>) {
     if let Some(window) = weak.upgrade() {
         window.set_status_message(format!(
             "Applying '{}' · staging and verifying output before replacement…",
@@ -451,7 +451,7 @@ fn start_profile_replace(item: DesktopItem, profile: IdentityProfile, weak: slin
         ).into());
     }
     std::thread::spawn(move || {
-        let result = clean_and_replace_with_profile(&item.path, &profile, false);
+        let result = clean_and_replace_with_profile(&item.path, &profile, remove_content_credentials);
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
                 match result {
@@ -874,23 +874,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.set_status_message("Selected saved profile could not be loaded; original left unchanged.".into());
                         return;
                     };
-                    start_profile_replace(item, profile, weak_window.clone());
+                    start_profile_replace(item, profile, window.get_remove_content_credentials(), weak_window.clone());
                 }
                 "identity-custom" => {
                     let Some(window) = weak_window.upgrade() else { return; };
                     let id = window.get_selected_media_id().to_string();
                     let Some(item) = selected_item(&items, &id) else { return; };
                     let profile = profile_from_controls(&window);
+                    let remove_content_credentials = window.get_remove_content_credentials();
                     window.set_selected_profile_name("Custom".into());
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
-                    start_profile_copy(item, profile, weak_window.clone());
+                    start_profile_copy(item, profile, remove_content_credentials, weak_window.clone());
                 }
                 "identity-generic" => {
                     let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
                     let Some(item) = selected_item(&items, &id) else { return; };
                     let profile = IdentityProfile::generic_camera();
+                    let remove_content_credentials = weak_window.upgrade().map(|window| window.get_remove_content_credentials()).unwrap_or(false);
                     if let Some(window) = weak_window.upgrade() {
                         window.set_selected_profile_name("Custom".into());
                         window.set_identity_profile_name(profile.name.clone().into());
@@ -898,12 +900,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
-                    start_profile_copy(item, profile, weak_window.clone());
+                    start_profile_copy(item, profile, remove_content_credentials, weak_window.clone());
                 }
                 "identity-pseudonym" => {
                     let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
                     let Some(item) = selected_item(&items, &id) else { return; };
                     let profile = IdentityProfile::pseudonymized(local_installation_salt());
+                    let remove_content_credentials = weak_window.upgrade().map(|window| window.get_remove_content_credentials()).unwrap_or(false);
                     if let Some(window) = weak_window.upgrade() {
                         window.set_selected_profile_name("Custom".into());
                         window.set_identity_profile_name(profile.name.clone().into());
@@ -911,12 +914,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
-                    start_profile_copy(item, profile, weak_window.clone());
+                    start_profile_copy(item, profile, remove_content_credentials, weak_window.clone());
                 }
                 "identity-remove" => {
                     let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
                     let Some(item) = selected_item(&items, &id) else { return; };
                     let profile = IdentityProfile::privacy_clean();
+                    let remove_content_credentials = weak_window.upgrade().map(|window| window.get_remove_content_credentials()).unwrap_or(false);
                     if let Some(window) = weak_window.upgrade() {
                         window.set_selected_profile_name("Custom".into());
                         window.set_identity_profile_name(profile.name.clone().into());
@@ -924,7 +928,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
-                    start_profile_copy(item, profile, weak_window.clone());
+                    start_profile_copy(item, profile, remove_content_credentials, weak_window.clone());
                 }
                 "identity-save" => {
                     let Some(window) = weak_window.upgrade() else { return; };
