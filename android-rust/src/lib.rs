@@ -381,9 +381,9 @@ fn android_main(app: slint::android::AndroidApp) {
                     }
                 }
                 window.set_status_message(if enabled {
-                    "Content Credentials will be removed from supported outputs. Provenance will be lost.".into()
+                    "Proof-of-origin details will be removed from the new copy.".into()
                 } else {
-                    "Content Credentials will be preserved.".into()
+                    "Proof-of-origin details will be kept.".into()
                 });
             }
             _ if action.as_str() == "clean-copy"
@@ -570,7 +570,7 @@ fn android_main(app: slint::android::AndroidApp) {
                         if let Ok(mut current) = saved_profile.lock() {
                             *current = Some(profile.clone());
                         }
-                        window.set_status_message(format!("Saved private identity profile '{}'.", profile.name).into());
+                        window.set_status_message(format!("Saved cleaning choices '{}'.", profile.name).into());
                     }
                     Err(error) => window.set_status_message(format!("Profile could not be saved: {error}").into()),
                 }
@@ -578,7 +578,7 @@ fn android_main(app: slint::android::AndroidApp) {
             "identity-refresh-profiles" => {
                 if let Some(window) = weak_window.upgrade() {
                     refresh_android_profile_names(&window);
-                    window.set_status_message("Saved identity profiles refreshed.".into());
+                    window.set_status_message("Saved choices refreshed.".into());
                 }
             }
             "identity-load-saved" => {
@@ -590,7 +590,7 @@ fn android_main(app: slint::android::AndroidApp) {
                         if let Ok(mut current) = saved_profile.lock() {
                             *current = Some(profile.clone());
                         }
-                        window.set_status_message(format!("Loaded identity profile '{}'.", profile.name).into());
+                        window.set_status_message(format!("Loaded saved choices '{}'.", profile.name).into());
                     }
                     Err(error) => window.set_status_message(format!("Could not load profile: {error}").into()),
                 }
@@ -897,7 +897,7 @@ fn export_android_identity_copy(
     weak: slint::Weak<MainWindow>,
 ) {
     if let Some(window) = weak.upgrade() {
-        window.set_status_message(format!("Applying '{}' to a new gallery copy…", profile.name).into());
+        window.set_status_message("Preparing a cleaned copy…".into());
     }
     std::thread::spawn(move || {
         let result = android_bridge::export_identity_copy(&app, &item.content_uri, &item.display_name, &profile, remove_content_credentials);
@@ -905,15 +905,15 @@ fn export_android_identity_copy(
             if let Some(window) = weak.upgrade() {
                 match result {
                     Ok(uri) => {
-                        window.set_activity_summary(format!("Identity-profile copy saved: {uri}. Original unchanged.").into());
+                        window.set_activity_summary(format!("Cleaned copy saved: {uri}. Original unchanged.").into());
                         window.set_status_message(format!(
-                            "Verified identity copy saved to Pictures/MetaClean · {}. Original unchanged; scan again to index the export.",
+                            "Cleaned copy saved to your gallery. Your original was not changed.",
                             uri
                         ).into());
                     }
                     Err(error) => {
-                        window.set_activity_summary(format!("Identity-profile export failed: {error}. Original unchanged.").into());
-                        window.set_status_message(format!("Identity export failed: {error}").into());
+                        window.set_activity_summary(format!("Clean copy could not be created: {error}. Original unchanged.").into());
+                        window.set_status_message(format!("Clean copy failed: {error}").into());
                     }
                 }
             }
