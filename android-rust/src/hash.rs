@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 
 const BUFFER_SIZE: usize = 128 * 1024;
 
@@ -7,6 +7,14 @@ const BUFFER_SIZE: usize = 128 * 1024;
 pub struct StreamDigest {
     pub sha256: [u8; 32],
     pub bytes_read: u64,
+}
+
+/// Hash a seekable file from its beginning without cloning its file descriptor.
+/// Cloned Unix file descriptors share an offset, which can make a second hash
+/// incorrectly read zero bytes. Rewinding the same descriptor avoids that trap.
+pub fn sha256_seekable(reader: &mut (impl Read + Seek)) -> io::Result<StreamDigest> {
+    reader.seek(SeekFrom::Start(0))?;
+    sha256_reader(reader)
 }
 
 /// Hashes any readable stream in bounded memory. Media is never buffered in full.
@@ -55,6 +63,15 @@ mod tests {
         let sample = sha256_reader(Cursor::new(b"abc")).unwrap();
         assert_eq!(sample.bytes_read, 3);
         assert_eq!(hex_digest(&sample.sha256), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    #[test]
+    fn repeated_seekable_hashes_start_at_the_beginning() {
+        let mut stream = Cursor::new(b"same media bytes".to_vec());
+        let first = sha256_seekable(&mut stream).unwrap();
+        let second = sha256_seekable(&mut stream).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(second.bytes_read, b"same media bytes".len() as u64);
     }
 
     #[test]
