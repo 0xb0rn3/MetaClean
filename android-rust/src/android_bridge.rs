@@ -170,6 +170,55 @@ pub fn request_gallery_permissions(app: AndroidApp) {
     }));
 }
 
+/// Open Android's app-details screen so users can change full or selected
+/// photo/video access after the initial permission choice has already been made.
+pub fn open_app_permission_settings(app: AndroidApp) {
+    let task_app = app.clone();
+    app.run_on_java_main_thread(Box::new(move || {
+        let result = with_activity(&task_app, |env, activity| {
+            let action = env.new_string("android.settings.APPLICATION_DETAILS_SETTINGS")?;
+            let intent = env.new_object(
+                jni::jni_str!("android/content/Intent"),
+                jni::jni_sig!("(Ljava/lang/String;)V"),
+                &[JValue::Object(&action)],
+            )?;
+            let package_name = env.call_method(
+                activity,
+                jni::jni_str!("getPackageName"),
+                jni::jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?.l()?;
+            let scheme = env.new_string("package")?;
+            let uri = env.call_static_method(
+                jni::jni_str!("android/net/Uri"),
+                jni::jni_str!("fromParts"),
+                jni::jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;"),
+                &[
+                    JValue::Object(&scheme),
+                    JValue::Object(&package_name),
+                    JValue::Object(&JObject::null()),
+                ],
+            )?.l()?;
+            env.call_method(
+                &intent,
+                jni::jni_str!("setData"),
+                jni::jni_sig!("(Landroid/net/Uri;)Landroid/content/Intent;"),
+                &[JValue::Object(&uri)],
+            )?;
+            env.call_method(
+                activity,
+                jni::jni_str!("startActivity"),
+                jni::jni_sig!("(Landroid/content/Intent;)V"),
+                &[JValue::Object(&intent)],
+            )?;
+            Ok(())
+        });
+        if let Err(error) = result {
+            eprintln!("MetaClean could not open Android app permission settings: {error}");
+        }
+    }));
+}
+
 /// Request Android 13+ notification permission after the user explicitly enables
 /// completion notifications in MetaClean settings.
 pub fn request_notification_permission(app: AndroidApp) {
