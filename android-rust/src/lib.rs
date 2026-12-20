@@ -76,7 +76,7 @@ fn android_main(app: slint::android::AndroidApp) {
     #[cfg(feature = "lan")]
     let lan_host: Arc<Mutex<Option<lan::HostHandle>>> = Arc::new(Mutex::new(None));
     refresh_android_profile_names(&window);
-    window.set_source_action_label("Grant gallery access".into());
+    window.set_source_action_label("Photo & video access".into());
     window.set_rewrite_limit_label(format_bytes(processing::max_rewrite_bytes()).into());
     window.set_activity_summary("No completed operations yet. Select media to inspect or clean it, or run an exact duplicate scan.".into());
     if let Ok(saved_settings) = settings.lock() {
@@ -499,11 +499,14 @@ fn android_main(app: slint::android::AndroidApp) {
                     let photos = next_items.iter().filter(|item| is_photo(item.kind)).count();
                     let videos = next_items.iter().filter(|item| item.kind == MediaKind::Video).count();
                     let failures = failed.len();
-                    let first_errors = failed.iter().take(4).cloned().collect::<Vec<_>>().join("\n");
+                    let common_error = failed.first()
+                        .and_then(|entry| entry.rsplit_once(": ").map(|(_, reason)| reason))
+                        .unwrap_or("Some files could not be cleaned");
+                    let short_error: String = common_error.chars().take(112).collect();
                     let summary = if failures == 0 {
                         format!("Batch cleaning complete · {success_count} verified copies · {} metadata segments removed · {} bytes. Originals unchanged.", removed_total, format_bytes(bytes_total))
                     } else {
-                        format!("Cleaning finished · {success_count} copies created · {failures} failed. Originals unchanged.\n{first_errors}")
+                        format!("Cleaning finished · {success_count} copies created · {failures} failed. {short_error}. Originals unchanged.")
                     };
                     let status = format!("Cleaned {success_count}/{total} selected files · originals unchanged.");
                     let items_for_ui = next_items.clone();
