@@ -106,11 +106,29 @@ fn android_main(app: slint::android::AndroidApp) {
         let lan_host = Arc::clone(&lan_host);
         move |action| match action.as_str() {
             "grant-media-access" => {
-                if let Some(window) = weak_window.upgrade() {
-                    window.set_status_message("Opening Android photo and video permissions…".into());
-                    window.set_gallery_summary("Choose full or selected media access in the Android permission dialog.".into());
+                let has_photo_video_access = android_bridge::gallery_access(&bridge_app)
+                    .map(|access| access.images || access.videos || access.selected_media)
+                    .unwrap_or(false);
+                if has_photo_video_access {
+                    if let Some(window) = weak_window.upgrade() {
+                        window.set_status_message("Opening Android app permissions…".into());
+                        window.set_gallery_summary("Change photo and video access in Android settings, then return and scan media again.".into());
+                    }
+                    android_bridge::open_app_permission_settings(bridge_app.clone());
+                } else {
+                    if let Some(window) = weak_window.upgrade() {
+                        window.set_status_message("Requesting photo and video access…".into());
+                        window.set_gallery_summary("Choose which photos and videos MetaClean can access. Return and scan media to refresh the gallery.".into());
+                    }
+                    android_bridge::request_gallery_permissions(bridge_app.clone());
                 }
-                android_bridge::request_gallery_permissions(bridge_app.clone());
+            }
+            "manage-media-access" => {
+                if let Some(window) = weak_window.upgrade() {
+                    window.set_status_message("Opening Android app permissions…".into());
+                    window.set_gallery_summary("Change photo and video access in Android settings, then return and scan media again.".into());
+                }
+                android_bridge::open_app_permission_settings(bridge_app.clone());
             }
             "scan" => {
                 if let Some(window) = weak_window.upgrade() {
