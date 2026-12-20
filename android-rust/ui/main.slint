@@ -119,8 +119,11 @@ component IdentityFieldEditor inherits HorizontalLayout {
 export component MainWindow inherits Window {
     title: "MetaClean";
     icon: @image-url("../../packaging/metaclean.svg");
-    width: root.is-desktop ? 1180px : 412px;
-    height: root.is-desktop ? 820px : 892px;
+    // Native Android must use the actual activity viewport. A fixed
+    // 892px height can extend below shorter devices and collide with the
+    // system navigation area; desktop retains a predictable resizable frame.
+    width: root.is-desktop ? 1180px : 100%;
+    height: root.is-desktop ? 820px : 100%;
     background: #050608;
 
     in property<bool> is-desktop: false;
