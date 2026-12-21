@@ -455,7 +455,7 @@ fn insert_pending_media(
             &[JValue::Object(&collection_string)],
         )?.l()?;
         let values = env.new_object(jni::jni_str!("android/content/ContentValues"), jni::jni_sig!("()V"), &[])?;
-        values_put_string(env, &values, "display_name", display_name)?;
+        values_put_string(env, &values, "_display_name", display_name)?;
         values_put_string(env, &values, "mime_type", mime_type)?;
         values_put_string(env, &values, "relative_path", relative_path)?;
         values_put_int(env, &values, "is_pending", 1)?;
