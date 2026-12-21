@@ -784,7 +784,7 @@ fn android_main(app: slint::android::AndroidApp) {
                 let group_id = window.get_selected_duplicate_group_id().to_string();
                 let keep_id = window.get_selected_duplicate_keep_id().to_string();
                 if group_id.is_empty() || keep_id.is_empty() {
-                    window.setDuplicateActionEnabled(false);
+                    window.set_duplicate_action_enabled(false);
                     window.set_status_message("Choose a duplicate group and the copy to keep first.".into());
                     return;
                 }
