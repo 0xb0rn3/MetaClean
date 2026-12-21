@@ -477,7 +477,7 @@ fn android_main(app: slint::android::AndroidApp) {
                                 removed_total += removed;
                                 bytes_total = bytes_total.saturating_add(bytes);
                             }
-                            Err(error) => failed.push(format!("{}: {}", item.display_name, error)),
+                            Err(error) => failed.push(format!("{}: {}", item.display_name, error.lines().next().unwrap_or("Unknown error"))),
                         }
                     }
                     if success_count > 0 {

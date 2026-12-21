@@ -53,10 +53,16 @@ jobs:
           bash -n ../scripts/build-android.sh
           bash -n ../scripts/build-linux.sh
 
+  application-tests:
+    name: Application, Go scanner and installer regression tests
+    uses: ./.github/workflows/pull-request-validation.yml
+    permissions:
+      contents: read
+
   android-apk:
     name: Verify Android source build (not a public release)
     runs-on: ubuntu-latest
-    needs: host-tests
+    needs: [host-tests, application-tests]
     steps:
       - uses: actions/checkout@v4
       - name: Install host font metadata headers for Slint compilation
@@ -151,7 +157,7 @@ jobs:
   desktop-build:
     name: Build native desktop app (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    needs: host-tests
+    needs: [host-tests, application-tests]
     strategy:
       fail-fast: false
       matrix:
@@ -326,9 +332,9 @@ jobs:
 
   publish-release:
     name: Publish verified Android and desktop binaries
-    if: startsWith(github.ref, 'refs/tags/') && needs.desktop-build.result == 'success' && needs.android-apk.result == 'success'
+    if: startsWith(github.ref, 'refs/tags/') && needs.host-tests.result == 'success' && needs.application-tests.result == 'success' && needs.desktop-build.result == 'success' && needs.android-apk.result == 'success'
     runs-on: ubuntu-latest
-    needs: [android-apk, desktop-build]
+    needs: [host-tests, application-tests, android-apk, desktop-build]
     permissions:
       contents: write
     steps:
@@ -367,7 +373,7 @@ jobs:
             echo
             echo "Windows: x86-64 standalone EXE and ZIP installer bundle. The ZIP includes per-user install and uninstall PowerShell scripts."
             echo
-            echo "Android fixes in this build: gallery permission controls open the correct Android permission flow; repeated file hashing rewinds the same descriptor so unchanged MediaStore files do not falsely fail source-stability checks; tab navigation returns each screen to the top; batch failure summaries remain readable."
+            echo "Android fixes in this build: MediaStore inserts use the platform _display_name column; batch errors show the exception name and message; gallery permission controls open the correct Android permission flow; repeated file hashing rewinds the same descriptor; tab navigation returns each screen to the top."
             echo
             echo "Linux: x86-64 and ARM64 portable .tar.xz, Debian .deb and RPM .rpm packages. Every downloadable binary/package has a SHA-256 checksum."
             echo
