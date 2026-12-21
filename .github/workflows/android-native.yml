@@ -408,3 +408,38 @@ jobs:
             release-assets/MetaClean-windows-x86_64.zip.sha256
             release-assets/MetaClean-android-universal-debug.apk
             release-assets/MetaClean-android-universal-debug.apk.sha256
+
+      - name: Check out the public site from main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: site-update
+          token: ${{ github.token }}
+      - name: Update download page after release publication
+        working-directory: site-update
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/update-download-page.py --tag "$RELEASE_TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/download.html
+          if git diff --cached --quiet; then
+            echo "Download page already points to $RELEASE_TAG."
+            exit 0
+          fi
+          git commit -m "site: publish $RELEASE_TAG downloads"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git rebase origin/main
+            if git push origin HEAD:main; then
+              echo "Public download page updated to $RELEASE_TAG."
+              exit 0
+            fi
+            echo "main advanced during site publish attempt $attempt; retrying."
+            sleep "$((attempt * 2))"
+          done
+          echo "::error::Could not push the updated download page after five attempts."
+          exit 1
