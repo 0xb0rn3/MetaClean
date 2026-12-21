@@ -21,7 +21,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: metaclean-pr-${{ github.event.pull_request.number }}
+  # A workflow_call from the release pipeline must not cancel the standalone PR check.
+  group: metaclean-pr-${{ github.event.pull_request.number || github.ref }}-${{ github.workflow }}
   cancel-in-progress: true
 
 jobs:
