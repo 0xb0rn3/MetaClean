@@ -26,8 +26,8 @@ def update_page(source: str, tag: str, asset_count: int = 18) -> str:
         count=1,
         flags=re.DOTALL,
     )
-    if removed != 1:
-        raise ValueError("Could not locate the temporary candidate-download section.")
+    if removed > 1:
+        raise ValueError("Found more than one temporary candidate-download section.")
 
     page = re.sub(
         r'<meta name="description" content="[^"]*">',
