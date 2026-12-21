@@ -102,6 +102,24 @@ jobs:
             fi
           fi
 
+
+          # Validate the release-page updater before allowing a merge. It must
+          # remove temporary CI artifact links and update every platform URL.
+          python - <<'PY'
+          import importlib.util
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("update_download_page", "scripts/update-download-page.py")
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          source = Path("site/download.html").read_text(encoding="utf-8")
+          rendered = module.update_page(source, "v0.1.1-preview.999")
+          assert "v0.1.1-preview.999" in rendered
+          assert "preview3-candidate" not in rendered
+          assert "50844077922" not in rendered
+          assert "/releases/download/v0.1.1-preview.999/" in rendered
+          print("Automated download page generation passed.")
+          PY
+
           # The expected SHA prevents merging a branch that changed after CI completed.
           MERGE="$(gh api --method PUT "repos/$REPOSITORY/pulls/$PR_NUMBER/merge" \
             -f merge_method=squash \
