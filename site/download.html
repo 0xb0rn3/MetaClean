@@ -20,16 +20,16 @@
     <div class="header-tools"><span class="build-state"><span class="state-dot" aria-hidden="true"></span> Native preview</span><button class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false" data-theme-toggle><span aria-hidden="true">◐</span></button></div>
   </header>
   <main id="main" class="page-shell">
-    <p class="eyebrow"><span>NATIVE APPS</span><span class="eyebrow-rule"></span><span>VERIFIED DOWNLOADS V0.1.0-PREVIEW.5</span></p>
+    <p class="eyebrow"><span>NATIVE APPS</span><span class="eyebrow-rule"></span><span>VERIFIED DOWNLOADS V0.1.1-PREVIEW.1</span></p>
     <h1>Platform downloads</h1>
-    <p class="page-intro">The recommended downloads remain MetaClean v0.1.0-preview.5. Preview.6 has been built, but device feedback exposed a cleaning verification bug and a non-working route for changing media permissions. A corrected build is being validated before it replaces these downloads.</p>
-    <div class="page-meta"><span>Recommended: preview.5</span><span>Preview.6 held for fixes</span><span>Local-first processing</span></div>
+    <p class="page-intro">MetaClean v0.1.1-preview.2 is the current release candidate, built from the latest successful main-branch build. Its tag-triggered release checks are running now. Downloadable installers below remain on v0.1.1-preview.1 until Preview 2 has passed its own platform and checksum verification.</p>
+    <div class="page-meta"><span>Current candidate: preview.2</span><span>Available downloads: preview.1</span><span>Local-first processing</span></div>
 
     <section class="page-panel" id="release-status" aria-labelledby="release-status-title">
-      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Preview 6 · held back for fixes</span>
-      <h2 id="release-status-title">Keep using the verified downloads</h2>
-      <p>Preview.6 has all 18 platform files attached, but it is not being promoted because device testing exposed the cleaning and media-permission issues above. The fixes are committed to the main branch and are being rebuilt. The direct download links below intentionally remain on preview.5 until the corrected build passes its checks.</p>
-      <p><a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.6">Preview 6 files (not recommended)</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.5">Download verified preview 5</a></p>
+      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Preview 2 · release build running</span>
+      <h2 id="release-status-title">Preview 2 is being packaged</h2>
+      <p>Preview 2 targets the latest main commit, including the refreshed interface and GIF/M4A support. Its release workflow must finish Android, Windows and both Linux builds and verify their SHA-256 files before these download links are switched. Preview 1 remains downloadable in the meantime.</p>
+      <p><a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.2">Preview 2 release status</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.1">Download verified preview 1</a></p>
     </section>
 
     <section class="page-panel" id="android-downloads" aria-labelledby="android-release-state">
@@ -37,7 +37,7 @@
       <h2 id="android-release-state">Android · Universal debug APK</h2>
       <p>Install the APK on Android 8.0 or newer. It includes Rust libraries for arm64-v8a, armeabi-v7a and x86_64. The APK is signed with a temporary CI debug key, not a personal release key.</p>
       <ul>
-        <li><strong>Android APK:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-android-universal-debug.apk">Download APK</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-android-universal-debug.apk.sha256">SHA-256</a></li>
+        <li><strong>Android APK:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-android-universal-debug.apk">Download APK</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-android-universal-debug.apk.sha256">SHA-256</a></li>
       </ul>
       <p><strong>Reinstall note:</strong> each CI build uses a new temporary signing key. Before installing a newer APK, uninstall the previous CI build. Android removes the app's local data during uninstall, so export anything you want to keep first. The source build scripts still support a personal keystore for users who need a stable signing identity across updates.</p>
     </section>
@@ -47,8 +47,8 @@
       <h2 id="windows-release-state">Windows · x86-64</h2>
       <p>Download the standalone native executable or the ZIP bundle. The ZIP includes per-user install and uninstall PowerShell scripts; administrator rights are not required.</p>
       <ul>
-        <li><strong>Standalone executable:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-windows-x86_64.exe">Download EXE</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-windows-x86_64.exe.sha256">SHA-256</a></li>
-        <li><strong>Installer bundle:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-windows-x86_64.zip">Download ZIP</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-windows-x86_64.zip.sha256">SHA-256</a></li>
+        <li><strong>Standalone executable:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-windows-x86_64.exe">Download EXE</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-windows-x86_64.exe.sha256">SHA-256</a></li>
+        <li><strong>Installer bundle:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-windows-x86_64.zip">Download ZIP</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-windows-x86_64.zip.sha256">SHA-256</a></li>
       </ul>
     </section>
 
@@ -57,8 +57,8 @@
       <h2 id="desktop-release-state">Linux · x86-64 and ARM64</h2>
       <p>Choose the package matching your distribution and CPU architecture. Portable archives, Debian packages and RPM packages are built from the same native Rust desktop application.</p>
       <ul>
-        <li><strong>Linux x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-x86_64.tar.xz">Portable archive</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-x86_64.tar.xz.sha256">SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-x86_64.deb">DEB</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-x86_64.deb.sha256">DEB SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-x86_64.rpm">RPM</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-x86_64.rpm.sha256">RPM SHA-256</a></li>
-        <li><strong>Linux ARM64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-aarch64.tar.xz">Portable archive</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-aarch64.tar.xz.sha256">SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-aarch64.deb">DEB</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-aarch64.deb.sha256">DEB SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-aarch64.rpm">RPM</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.0-preview.5/MetaClean-linux-aarch64.rpm.sha256">RPM SHA-256</a></li>
+        <li><strong>Linux x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-x86_64.tar.xz">Portable archive</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-x86_64.tar.xz.sha256">SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-x86_64.deb">DEB</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-x86_64.deb.sha256">DEB SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-x86_64.rpm">RPM</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-x86_64.rpm.sha256">RPM SHA-256</a></li>
+        <li><strong>Linux ARM64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-aarch64.tar.xz">Portable archive</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-aarch64.tar.xz.sha256">SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-aarch64.deb">DEB</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-aarch64.deb.sha256">DEB SHA-256</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-aarch64.rpm">RPM</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.1/MetaClean-linux-aarch64.rpm.sha256">RPM SHA-256</a></li>
       </ul>
       <p>Linux packages target mainstream glibc distributions and require a graphical X11 or Wayland session plus compatible system runtime libraries. They are not universal static binaries.</p>
     </section>
@@ -104,7 +104,7 @@ cd MetaClean</code></pre>
     <p><strong>Windows:</strong> extract the ZIP, then run <code>install-windows.ps1</code> in PowerShell. <strong>Linux:</strong> extract the matching architecture archive, then run <code>sh install-linux.sh</code>. Android: enable installation from your browser or file manager when prompted, then open the downloaded APK.</p>
 
     <h2>Release and source</h2>
-    <p><a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.0-preview.5">Open MetaClean v0.1.0-preview.5 on GitHub</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean">Source repository</a>.</p>
+    <p><a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.1">Open MetaClean v0.1.1-preview.1 on GitHub</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean">Source repository</a>.</p>
   </main>
   <footer class="site-footer"><div class="shell footer-top"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M</span><span class="brand-name">MetaClean</span></a><p>Media metadata, made visible.</p><nav aria-label="Footer navigation"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="cookies.html">Cookies</a><a href="./">Home</a><a href="https://github.com/0xb0rn3/MetaClean">GitHub ↗</a></nav></div><div class="shell footer-bottom"><span>© 2026 MetaClean project</span><span>Android · Windows · Linux downloads available</span></div></footer>
 </body>
