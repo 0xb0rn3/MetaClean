@@ -376,7 +376,7 @@ fn move_duplicates_to_review(
     if !group.media.iter().any(|member| member.media_store_id == keep_id) {
         return Err("Choose a copy from this duplicate group to keep.".into());
     }
-    let review_folder = root.join(".metaclean-duplicate-review");
+    let review_folder = root.join("MetaClean Duplicate Review");
     fs::create_dir_all(&review_folder)
         .map_err(|error| format!("Could not create the review folder: {error}"))?;
     let mut moved = 0usize;
