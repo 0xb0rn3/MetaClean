@@ -1,7 +1,7 @@
 //! Native Linux and Windows adapter for the shared MetaClean Rust core.
 
 use std::error::Error;
-use std::fs::File;
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -13,13 +13,13 @@ use rayon::ThreadPoolBuilder;
 use walkdir::WalkDir;
 use slint::ComponentHandle;
 
-use crate::duplicates::{exact_groups, HashedMedia};
+use crate::duplicates::{exact_groups, DuplicateGroup, HashedMedia};
 use crate::hash::{hex_digest, sha256_reader};
 use crate::lan::{start_host, HostHandle};
 use crate::metadata::{self, MetadataReport};
 use crate::identity::{FieldPolicy, IdentityField, IdentityProfile};
 use crate::processing::{clean_to_copy, clean_and_replace_with_profile, clean_to_copy_with_profile};
-use crate::{LanLink, MainWindow, MediaRow};
+use crate::{DuplicateGroupRow, DuplicateMemberRow, LanLink, MainWindow, MediaRow};
 
 fn open_external_url(url: &str) -> Result<(), String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
@@ -155,6 +155,7 @@ fn scan_library(root: &Path) -> Result<Vec<DesktopItem>, String> {
         .follow_links(false)
         .max_open(64)
         .into_iter()
+        .filter_entry(|entry| entry.depth() == 0 || entry.file_name().to_string_lossy() != "MetaClean Duplicate Review")
     {
         let entry = match entry {
             Ok(entry) => entry,
@@ -305,7 +306,7 @@ fn worker_count() -> usize {
         .clamp(1, 64)
 }
 
-fn duplicate_summary(items: &[DesktopItem]) -> Result<String, String> {
+fn find_duplicate_groups(items: &[DesktopItem]) -> Result<Vec<DuplicateGroup>, String> {
     let pool = ThreadPoolBuilder::new()
         .num_threads(worker_count())
         .build()
@@ -322,35 +323,142 @@ fn duplicate_summary(items: &[DesktopItem]) -> Result<String, String> {
             })
         }).collect()
     });
-    let groups = exact_groups(hashed);
-    if groups.is_empty() {
-        return Ok(format!(
-            "Duplicate scan complete. {} supported files were hashed in parallel; no exact duplicate groups were found.",
-            items.len()
-        ));
-    }
-    let reclaimed = groups.iter().map(|group| group.reclaimable_bytes).sum::<u64>();
-    let mut lines = vec![
-        format!("{} exact duplicate groups · {} potential reclaimable", groups.len(), format_bytes(reclaimed)),
-        "Files are compared by content hash and size; filenames are not used as proof.".into(),
-    ];
-    for (index, group) in groups.iter().take(30).enumerate() {
-        lines.push(format!(
-            "{}. {} copies · {} each · {} reclaimable",
-            index + 1,
-            group.media.len(),
-            format_bytes(group.size_bytes),
-            format_bytes(group.reclaimable_bytes)
-        ));
-        for member in group.media.iter().take(6) {
-            lines.push(format!("   • {}", member.display_name));
+    Ok(exact_groups(hashed))
+}
+
+fn duplicate_group_rows(groups: &[DuplicateGroup], selected_id: &str) -> Vec<DuplicateGroupRow> {
+    groups.iter().take(500).enumerate().map(|(index, group)| DuplicateGroupRow {
+        group_id: group.sha256.clone().into(),
+        title: format!("Group {} · {} identical copies", index + 1, group.media.len()).into(),
+        detail: format!("{} each · {} potentially reclaimable", format_bytes(group.size_bytes), format_bytes(group.reclaimable_bytes)).into(),
+        selected: group.sha256 == selected_id,
+    }).collect()
+}
+
+fn duplicate_member_rows(group: &DuplicateGroup, keep_id: &str) -> Vec<DuplicateMemberRow> {
+    group.media.iter().map(|member| {
+        let path = PathBuf::from(&member.media_store_id);
+        let parent = path.parent().map(|path| path.display().to_string()).unwrap_or_default();
+        DuplicateMemberRow {
+            member_id: member.media_store_id.clone().into(),
+            display_name: member.display_name.clone().into(),
+            detail: format!("{} · {}", format_bytes(member.size_bytes), parent).into(),
+            selected_to_keep: member.media_store_id == keep_id,
         }
+    }).collect()
+}
+
+fn duplicate_review_destination(folder: &Path, source: &Path) -> PathBuf {
+    let filename = source.file_name().unwrap_or_default().to_string_lossy();
+    let mut candidate = folder.join(filename.as_ref());
+    let mut suffix = 2u32;
+    while candidate.exists() {
+        let stem = source.file_stem().unwrap_or_default().to_string_lossy();
+        let extension = source.extension().and_then(|value| value.to_str()).unwrap_or("");
+        let name = if extension.is_empty() {
+            format!("{stem} ({suffix})")
+        } else {
+            format!("{stem} ({suffix}).{extension}")
+        };
+        candidate = folder.join(name);
+        suffix = suffix.saturating_add(1);
     }
-    if groups.len() > 30 {
-        lines.push(format!("… {} additional groups", groups.len() - 30));
+    candidate
+}
+
+/// Move only hash-verified duplicate copies to a reversible review folder.
+/// The chosen keeper is never touched and an existing destination is never overwritten.
+fn move_duplicates_to_review(
+    root: &Path,
+    group: &DuplicateGroup,
+    keep_id: &str,
+) -> Result<(usize, Vec<String>, PathBuf), String> {
+    if !group.media.iter().any(|member| member.media_store_id == keep_id) {
+        return Err("Choose a copy from this duplicate group to keep.".into());
     }
-    lines.push("No files were deleted. Review each group before taking action.".into());
-    Ok(lines.join("\n"))
+    let review_folder = root.join("MetaClean Duplicate Review");
+    fs::create_dir_all(&review_folder)
+        .map_err(|error| format!("Could not create the review folder: {error}"))?;
+    let mut moved = 0usize;
+    let mut skipped = Vec::new();
+
+    for member in group.media.iter().filter(|member| member.media_store_id != keep_id) {
+        let source = PathBuf::from(&member.media_store_id);
+        if !source.starts_with(root) || source.starts_with(&review_folder) {
+            skipped.push(format!("{} · outside the selected library", member.display_name));
+            continue;
+        }
+        let metadata = match fs::symlink_metadata(&source) {
+            Ok(metadata) if metadata.file_type().is_file() => metadata,
+            _ => {
+                skipped.push(format!("{} · no longer a regular file", member.display_name));
+                continue;
+            }
+        };
+        if metadata.len() != member.size_bytes {
+            skipped.push(format!("{} · size changed since the scan", member.display_name));
+            continue;
+        }
+        let digest = match File::open(&source).and_then(sha256_reader) {
+            Ok(digest) => digest,
+            Err(error) => {
+                skipped.push(format!("{} · could not verify: {error}", member.display_name));
+                continue;
+            }
+        };
+        if digest.bytes_read != member.size_bytes || hex_digest(&digest.sha256) != group.sha256 {
+            skipped.push(format!("{} · contents changed since the scan", member.display_name));
+            continue;
+        }
+        let destination = duplicate_review_destination(&review_folder, &source);
+        // Prefer an atomic hard link (same filesystem, no overwrite). If the
+        // filesystem does not support hard links, fall back to an exclusive copy.
+        let linked = fs::hard_link(&source, &destination).is_ok();
+        if !linked {
+            // Reserve the path exclusively before copying. In particular, never
+            // remove a destination that belonged to another file when a
+            // hard-link attempt failed because the name was already taken.
+            let output = match OpenOptions::new().write(true).create_new(true).open(&destination) {
+                Ok(output) => output,
+                Err(error) => {
+                    skipped.push(format!("{} · could not reserve a new review filename: {error}", member.display_name));
+                    continue;
+                }
+            };
+            let copy_result = (|| -> std::io::Result<()> {
+                let mut input = File::open(&source)?;
+                let mut output = output;
+                std::io::copy(&mut input, &mut output)?;
+                output.sync_all()?;
+                fs::set_permissions(&destination, metadata.permissions())?;
+                Ok(())
+            })();
+            if let Err(error) = copy_result {
+                let _ = fs::remove_file(&destination);
+                skipped.push(format!("{} · could not create a safe review copy: {error}", member.display_name));
+                continue;
+            }
+        }
+
+        let destination_matches = File::open(&destination)
+            .and_then(sha256_reader)
+            .is_ok_and(|after| after.bytes_read == member.size_bytes && hex_digest(&after.sha256) == group.sha256);
+        let source_still_matches = File::open(&source)
+            .and_then(sha256_reader)
+            .is_ok_and(|after| after.bytes_read == member.size_bytes && hex_digest(&after.sha256) == group.sha256);
+        if !destination_matches || !source_still_matches {
+            let _ = fs::remove_file(&destination);
+            skipped.push(format!("{} · contents changed during the move; original was left in place", member.display_name));
+            continue;
+        }
+        if let Err(error) = fs::remove_file(&source) {
+            let _ = fs::remove_file(&destination);
+            skipped.push(format!("{} · could not finish the move: {error}", member.display_name));
+            continue;
+        }
+        moved += 1;
+    }
+    Ok((moved, skipped, review_folder))
 }
 
 fn profile_field(value: String, policy: &str) -> FieldPolicy {
@@ -626,6 +734,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.set_is_desktop(true);
     window.set_rewrite_limit_label(format_bytes(crate::processing::max_rewrite_bytes()).into());
     window.set_activity_summary("No completed operations yet. Choose a library folder, select a file to inspect or clean it, or run an exact duplicate scan.".into());
+    window.set_duplicate_action_label("Move extra copies to review folder".into());
     window.set_lan_available(true);
     window.set_lan_running(false);
     window.set_source_action_label("Choose library folder".into());
@@ -649,6 +758,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     let settings: Arc<Mutex<crate::settings::AppSettings>> = Arc::new(Mutex::new(initial_settings));
     let items: Arc<Mutex<Vec<DesktopItem>>> = Arc::new(Mutex::new(Vec::new()));
+    let duplicate_groups: Arc<Mutex<Vec<DuplicateGroup>>> = Arc::new(Mutex::new(Vec::new()));
     let root: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(root_value));
     let host: Arc<Mutex<Option<HostHandle>>> = Arc::new(Mutex::new(None));
     let monitor: Arc<Mutex<Option<crate::monitor::MonitorHandle>>> = Arc::new(Mutex::new(None));
@@ -658,6 +768,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     window.on_action({
         let items = Arc::clone(&items);
+        let duplicate_groups = Arc::clone(&duplicate_groups);
         let root = Arc::clone(&root);
         let host = Arc::clone(&host);
         let monitor = Arc::clone(&monitor);
@@ -1021,23 +1132,136 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
                 "duplicates" | "Activity" => {
                     let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
+                    let groups_store = Arc::clone(&duplicate_groups);
                     if let Some(window) = weak_window.upgrade() {
+                        window.set_duplicate_groups(slint::ModelRc::from(Vec::<DuplicateGroupRow>::new().as_slice()));
+                        window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
+                        window.set_selected_duplicate_group_id("".into());
+                        window.set_selected_duplicate_keep_id("".into());
+                        window.set_duplicate_action_enabled(false);
+                        window.set_duplicate_action_label("Move extra copies to review folder".into());
                         window.set_activity_summary(format!("Running exact duplicate review for {} indexed items…", saved.len()).into());
                         window.set_status_message("Hashing the library in parallel… originals remain untouched.".into());
                     }
                     let weak_dupes = weak_window.clone();
                     std::thread::spawn(move || {
-                        let result = duplicate_summary(&saved);
+                        let result = find_duplicate_groups(&saved);
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_dupes.upgrade() {
                                 match result {
-                                    Ok(summary) => {
-                                        window.set_activity_summary(summary.clone().into());
-                                        window.set_status_message("Exact duplicate scan complete · no files were removed.".into());
+                                    Ok(groups) => {
+                                        let reclaimable = groups.iter().map(|group| group.reclaimable_bytes).sum::<u64>();
+                                        let summary = if groups.is_empty() {
+                                            format!("{} indexed files checked. No exact duplicate groups were found.", saved.len())
+                                        } else {
+                                            format!("{} exact duplicate groups · {} potentially reclaimable. Choose one copy to keep in each group; extras can be moved to a review folder.", groups.len(), format_bytes(reclaimable))
+                                        };
+                                        if let Ok(mut current) = groups_store.lock() {
+                                            *current = groups.clone();
+                                        }
+                                        let rows = duplicate_group_rows(&groups, "");
+                                        window.set_duplicate_groups(slint::ModelRc::from(rows.as_slice()));
+                                        window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
+                                        window.set_activity_summary(summary.into());
+                                        window.set_status_message("Exact duplicate scan complete · originals untouched. Select a group to review it.".into());
                                     }
                                     Err(error) => {
                                         window.set_activity_summary(format!("Duplicate scan failed: {error}").into());
                                         window.set_status_message(format!("Duplicate scan failed: {error}").into());
+                                    }
+                                }
+                            }
+                        });
+                    });
+                }
+                "duplicate-select-group" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let group_id = window.get_selected_duplicate_group_id().to_string();
+                    let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
+                    let Some(group) = groups.iter().find(|group| group.sha256 == group_id) else {
+                        window.set_status_message("That duplicate group is no longer available. Run the scan again.".into());
+                        return;
+                    };
+                    let group_rows = duplicate_group_rows(&groups, &group_id);
+                    let member_rows = duplicate_member_rows(group, "");
+                    window.set_duplicate_groups(slint::ModelRc::from(group_rows.as_slice()));
+                    window.set_duplicate_members(slint::ModelRc::from(member_rows.as_slice()));
+                    window.set_selected_duplicate_keep_id("".into());
+                    window.set_duplicate_action_enabled(false);
+                    window.set_status_message(format!("Choose which copy of this {}-file group to keep.", group.media.len()).into());
+                }
+                "duplicate-select-keep" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let group_id = window.get_selected_duplicate_group_id().to_string();
+                    let keep_id = window.get_selected_duplicate_keep_id().to_string();
+                    let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
+                    let Some(group) = groups.iter().find(|group| group.sha256 == group_id) else {
+                        window.set_duplicate_action_enabled(false);
+                        window.set_status_message("That duplicate group is no longer available. Run the scan again.".into());
+                        return;
+                    };
+                    if !group.media.iter().any(|member| member.media_store_id == keep_id) {
+                        window.set_duplicate_action_enabled(false);
+                        window.set_status_message("Choose one of the listed copies to keep.".into());
+                        return;
+                    }
+                    let member_rows = duplicate_member_rows(group, &keep_id);
+                    window.set_duplicate_members(slint::ModelRc::from(member_rows.as_slice()));
+                    window.set_duplicate_action_enabled(group.media.len() > 1);
+                    window.set_status_message("Keeper selected. The other exact matches can be moved into the review folder.".into());
+                }
+                "duplicate-apply" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let group_id = window.get_selected_duplicate_group_id().to_string();
+                    let keep_id = window.get_selected_duplicate_keep_id().to_string();
+                    if group_id.is_empty() || keep_id.is_empty() {
+                        window.set_duplicate_action_enabled(false);
+                        window.set_status_message("Choose a duplicate group and the copy to keep first.".into());
+                        return;
+                    }
+                    let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
+                    let Some(group) = groups.into_iter().find(|group| group.sha256 == group_id) else {
+                        window.set_duplicate_action_enabled(false);
+                        window.set_status_message("That duplicate group is no longer available. Run the scan again.".into());
+                        return;
+                    };
+                    let selected_root = root.lock().ok().and_then(|value| value.clone());
+                    let Some(selected_root) = selected_root else {
+                        window.set_duplicate_action_enabled(false);
+                        window.set_status_message("Choose a library folder again before moving duplicate copies.".into());
+                        return;
+                    };
+                    window.set_duplicate_action_enabled(false);
+                    window.set_status_message("Verifying duplicate contents before moving the extra copies…".into());
+                    let weak_move = weak_window.clone();
+                    let groups_store = Arc::clone(&duplicate_groups);
+                    std::thread::spawn(move || {
+                        let result = move_duplicates_to_review(&selected_root, &group, &keep_id);
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak_move.upgrade() {
+                                match result {
+                                    Ok((moved, skipped, folder)) => {
+                                        if let Ok(mut current) = groups_store.lock() {
+                                            current.clear();
+                                        }
+                                        window.set_duplicate_groups(slint::ModelRc::from(Vec::<DuplicateGroupRow>::new().as_slice()));
+                                        window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
+                                        window.set_selected_duplicate_group_id("".into());
+                                        window.set_selected_duplicate_keep_id("".into());
+                                        window.set_duplicate_action_enabled(false);
+                                        window.set_activity_summary(format!(
+                                            "Moved {moved} extra copies to the review folder. {} item(s) were left untouched because they changed or could not be moved. Run the scan again to refresh the remaining groups.",
+                                            skipped.len()
+                                        ).into());
+                                        let detail = if skipped.is_empty() {
+                                            format!("Moved {moved} duplicate copies. You can restore them from {}.", folder.display())
+                                        } else {
+                                            format!("Moved {moved}; skipped: {}. Review folder: {}", skipped.iter().take(3).cloned().collect::<Vec<_>>().join("; "), folder.display())
+                                        };
+                                        window.set_status_message(detail.into());
+                                    }
+                                    Err(error) => {
+                                        window.set_status_message(format!("No duplicate copies were moved: {error}").into());
                                     }
                                 }
                             }
@@ -1263,3 +1487,111 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod duplicate_review_tests {
+    use super::*;
+    use crate::hash::{hex_digest, sha256_reader};
+
+    #[test]
+    fn moves_only_non_keeper_to_review_folder_and_excludes_it_from_rescan() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Pictures");
+        fs::create_dir_all(&root).unwrap();
+        let keeper = root.join("camera.jpg");
+        let extra = root.join("messenger-copy.jpg");
+        let bytes = b"identical image payload";
+        fs::write(&keeper, bytes).unwrap();
+        fs::write(&extra, bytes).unwrap();
+        let digest = sha256_reader(&bytes[..]).unwrap();
+        let group = DuplicateGroup {
+            sha256: hex_digest(&digest.sha256),
+            size_bytes: digest.bytes_read,
+            media: vec![
+                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "camera.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+                HashedMedia { media_store_id: extra.display().to_string(), display_name: "messenger-copy.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+            ],
+            reclaimable_bytes: digest.bytes_read,
+        };
+
+        let (moved, skipped, review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
+        assert_eq!(moved, 1);
+        assert!(skipped.is_empty());
+        assert!(keeper.exists(), "the selected keeper must remain in place");
+        assert!(!extra.exists(), "only the extra copy should be moved");
+        let reviewed = review_folder.join("messenger-copy.jpg");
+        assert_eq!(fs::read(reviewed).unwrap(), bytes);
+        // The CI temporary root itself contains a "tmp" path component,
+        // which is intentionally excluded by the scanner. Test the review
+        // directory rule directly rather than asserting a full scan under /tmp.
+        assert!(
+            crate::library::is_noise_path(Path::new("Pictures/MetaClean Duplicate Review/messenger-copy.jpg")),
+            "the review folder must be excluded from future indexing"
+        );
+        assert!(
+            !crate::library::is_noise_path(Path::new("Pictures/camera.jpg")),
+            "an ordinary library path must remain indexable"
+        );
+    }
+
+    #[test]
+    fn does_not_overwrite_existing_review_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Pictures");
+        let review = root.join("MetaClean Duplicate Review");
+        fs::create_dir_all(&review).unwrap();
+        let keeper = root.join("same.jpg");
+        let extra = root.join("same-copy.jpg");
+        let bytes = b"the duplicate payload";
+        fs::write(&keeper, bytes).unwrap();
+        fs::write(&extra, bytes).unwrap();
+        fs::write(review.join("same-copy.jpg"), b"pre-existing review file").unwrap();
+        let digest = sha256_reader(&bytes[..]).unwrap();
+        let group = DuplicateGroup {
+            sha256: hex_digest(&digest.sha256),
+            size_bytes: digest.bytes_read,
+            media: vec![
+                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "same.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+                HashedMedia { media_store_id: extra.display().to_string(), display_name: "same-copy.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+            ],
+            reclaimable_bytes: digest.bytes_read,
+        };
+
+        let (moved, skipped, review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
+        assert_eq!(moved, 1);
+        assert!(skipped.is_empty());
+        assert!(keeper.exists());
+        assert!(!extra.exists());
+        assert_eq!(fs::read(review_folder.join("same-copy.jpg")).unwrap(), b"pre-existing review file");
+        assert_eq!(fs::read(review_folder.join("same-copy (2).jpg")).unwrap(), bytes);
+    }
+
+    #[test]
+    fn changed_duplicate_is_not_moved() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Pictures");
+        fs::create_dir_all(&root).unwrap();
+        let keeper = root.join("keeper.jpg");
+        let extra = root.join("extra.jpg");
+        let expected = b"original bytes";
+        fs::write(&keeper, expected).unwrap();
+        fs::write(&extra, b"changed after scan").unwrap();
+        let digest = sha256_reader(&expected[..]).unwrap();
+        let group = DuplicateGroup {
+            sha256: hex_digest(&digest.sha256),
+            size_bytes: digest.bytes_read,
+            media: vec![
+                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "keeper.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+                HashedMedia { media_store_id: extra.display().to_string(), display_name: "extra.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+            ],
+            reclaimable_bytes: digest.bytes_read,
+        };
+
+        let (moved, skipped, _review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
+        assert_eq!(moved, 0);
+        assert_eq!(skipped.len(), 1);
+        assert!(keeper.exists());
+        assert_eq!(fs::read(&extra).unwrap(), b"changed after scan");
+    }
+}
+

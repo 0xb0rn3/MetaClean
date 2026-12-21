@@ -17,6 +17,20 @@ export struct LanLink {
     url: string,
 }
 
+export struct DuplicateGroupRow {
+    group_id: string,
+    title: string,
+    detail: string,
+    selected: bool,
+}
+
+export struct DuplicateMemberRow {
+    member_id: string,
+    display_name: string,
+    detail: string,
+    selected_to_keep: bool,
+}
+
 global Theme {
     out property<color> bg: #050708;
     out property<color> surface: #0C1112;
@@ -228,6 +242,12 @@ export component MainWindow inherits Window {
     in property<bool> is-desktop: false;
     in-out property<string> active-page: "Gallery";
     in-out property<string> activity-summary: "No completed operations yet. Run an exact duplicate scan or clean a selected file to see the result here.";
+    in-out property<[DuplicateGroupRow]> duplicate-groups: [];
+    in-out property<[DuplicateMemberRow]> duplicate-members: [];
+    in-out property<string> selected-duplicate-group-id: "";
+    in-out property<string> selected-duplicate-keep-id: "";
+    in-out property<bool> duplicate-action-enabled: false;
+    in-out property<string> duplicate-action-label: "Move extra copies to the review folder";
     in-out property<string> rewrite-limit-label: "512 MiB";
     in-out property<bool> can-edit-identity: false;
     in-out property<string> root-path: "";
@@ -1040,6 +1060,93 @@ export component MainWindow inherits Window {
                             padding: 14px;
                             alignment: center;
                             Text { text: root.activity-summary; color: Theme.accent; font-size: 12px; wrap: word-wrap; }
+                        }
+                    }
+                    Text { text: "EXACT DUPLICATE GROUPS"; color: Theme.dim; font-size: 10px; letter-spacing: 1px; }
+                    if root.duplicate-groups.length == 0 : Text {
+                        text: "Run a scan to list byte-identical copies here. You decide what stays and what happens to the extras.";
+                        color: Theme.muted;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    for group in root.duplicate-groups : Rectangle {
+                        height: 70px;
+                        vertical-stretch: 0;
+                        background: group.selected ? Theme.raised : Theme.surface;
+                        border-color: group.selected ? Theme.accent : Theme.line;
+                        border-width: 1px;
+                        border-radius: 9px;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 4px;
+                            Text { text: group.title; color: Theme.text; font-size: 13px; font-weight: 650; }
+                            Text { text: group.detail; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                        }
+                        TouchArea {
+                            width: parent.width;
+                            height: parent.height;
+                            clicked => {
+                                root.selected-duplicate-group-id = group.group_id;
+                                root.selected-duplicate-keep-id = "";
+                                root.action("duplicate-select-group");
+                            }
+                        }
+                    }
+                    if root.selected-duplicate-group-id != "" : Rectangle {
+                        vertical-stretch: 0;
+                        background: Theme.surface;
+                        border-color: Theme.line;
+                        border-width: 1px;
+                        border-radius: 9px;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            Text { text: "CHOOSE THE COPY TO KEEP"; color: Theme.accent; font-size: 10px; letter-spacing: 1px; }
+                            Text { text: "Select the original you want to keep. MetaClean will only act on the other exact matches in this group."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                            for member in root.duplicate-members : Rectangle {
+                                height: 64px;
+                                vertical-stretch: 0;
+                                background: member.selected_to_keep ? Theme.raised : Theme.bg;
+                                border-color: member.selected_to_keep ? Theme.accent : Theme.line;
+                                border-width: 1px;
+                                border-radius: 8px;
+                                HorizontalLayout {
+                                    padding: 8px;
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 3px;
+                                        Text { text: member.display_name; color: Theme.text; font-size: 12px; font-weight: 600; overflow: elide; }
+                                        Text { text: member.detail; color: Theme.dim; font-size: 10px; overflow: elide; }
+                                    }
+                                    Btn {
+                                        width: 108px;
+                                        horizontal-stretch: 0;
+                                        min-height: 40px;
+                                        primary: member.selected_to_keep;
+                                        label: member.selected_to_keep ? "KEEPING" : "Keep this one";
+                                        clicked => {
+                                            root.selected-duplicate-keep-id = member.member_id;
+                                            root.action("duplicate-select-keep");
+                                        }
+                                    }
+                                }
+                            }
+                            Btn {
+                                primary: true;
+                                enabled: root.duplicate-action-enabled;
+                                label: root.duplicate-action-label;
+                                clicked => { root.action("duplicate-apply"); }
+                            }
+                            Text {
+                                text: root.is-desktop
+                                    ? "Extras are moved into a hidden review folder inside your chosen library. You can restore them from your file manager."
+                                    : "Extras are sent to Android Trash. Android asks for permission before moving anything; you can cancel in that system prompt.";
+                                color: Theme.dim;
+                                font-size: 10px;
+                                wrap: word-wrap;
+                            }
                         }
                     }
                     Rectangle {
