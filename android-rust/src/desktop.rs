@@ -327,7 +327,7 @@ fn find_duplicate_groups(items: &[DesktopItem]) -> Result<Vec<DuplicateGroup>, S
 }
 
 fn duplicate_group_rows(groups: &[DuplicateGroup], selected_id: &str) -> Vec<DuplicateGroupRow> {
-    groups.iter().take(100).enumerate().map(|(index, group)| DuplicateGroupRow {
+    groups.iter().take(500).enumerate().map(|(index, group)| DuplicateGroupRow {
         group_id: group.sha256.clone().into(),
         title: format!("Group {} · {} identical copies", index + 1, group.media.len()).into(),
         detail: format!("{} each · {} potentially reclaimable", format_bytes(group.size_bytes), format_bytes(group.reclaimable_bytes)).into(),
