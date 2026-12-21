@@ -1,0 +1,151 @@
+name: Auto-merge and publish opted-in pull requests
+
+on:
+  workflow_run:
+    workflows:
+      - MetaClean native Android
+      - MetaClean pull request validation
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: metaclean-auto-release-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  merge-and-tag:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out trusted default-branch workflow code and tags
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Verify opted-in PR and every required CI run, then merge and dispatch release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          OWNER: ${{ github.repository_owner }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Do not process tag builds, branch pushes, forks, or failed workflow runs.
+          if [[ "$RUN_EVENT" != "pull_request" || "$RUN_CONCLUSION" != "success" || "$HEAD_REPOSITORY" != "$REPOSITORY" ]]; then
+            echo "Not an eligible same-repository PR workflow run; skipping."
+            exit 0
+          fi
+
+          PRS="$(gh api "repos/$REPOSITORY/commits/$HEAD_SHA/pulls?per_page=100")"
+          PR="$(jq -c --arg repo "$REPOSITORY" --arg sha "$HEAD_SHA" --arg owner "$OWNER" '
+            [.[] | select(
+              .state == "open" and
+              .draft == false and
+              .base.ref == "main" and
+              .head.sha == $sha and
+              .head.repo.full_name == $repo and
+              .user.login == $owner and
+              ((.body // "") | contains("<!-- metaclean-auto-release -->"))
+            )] | first // empty
+          ' <<< "$PRS")"
+
+          if [[ -z "$PR" ]]; then
+            echo "No open, same-repository PR explicitly opted into auto-release for $HEAD_SHA."
+            exit 0
+          fi
+
+          PR_NUMBER="$(jq -r '.number' <<< "$PR")"
+          echo "Eligible PR: #$PR_NUMBER ($HEAD_SHA)"
+
+          # A successful native workflow includes Rust/Clippy, application regression,
+          # Android APK, Windows and both Linux architecture builds.
+          RUNS="$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$HEAD_SHA&per_page=100")"
+          LATEST_NATIVE="$(jq -c --arg sha "$HEAD_SHA" '
+            [.workflow_runs[] | select(
+              .name == "MetaClean native Android" and
+              .event == "pull_request" and
+              .head_sha == $sha
+            )] | sort_by(.created_at) | last // empty
+          ' <<< "$RUNS")"
+
+          if [[ -z "$LATEST_NATIVE" || "$(jq -r '.status' <<< "$LATEST_NATIVE")" != "completed" || "$(jq -r '.conclusion' <<< "$LATEST_NATIVE")" != "success" ]]; then
+            echo "The latest full native build is not successful yet. Leaving PR open."
+            exit 0
+          fi
+
+          # The standalone PR validation is required when that path-filtered workflow ran.
+          LATEST_VALIDATION="$(jq -c --arg sha "$HEAD_SHA" '
+            [.workflow_runs[] | select(
+              .name == "MetaClean pull request validation" and
+              .event == "pull_request" and
+              .head_sha == $sha
+            )] | sort_by(.created_at) | last // empty
+          ' <<< "$RUNS")"
+
+          if [[ -n "$LATEST_VALIDATION" ]]; then
+            if [[ "$(jq -r '.status' <<< "$LATEST_VALIDATION")" != "completed" || "$(jq -r '.conclusion' <<< "$LATEST_VALIDATION")" != "success" ]]; then
+              echo "Standalone PR validation is not successful yet. Leaving PR open."
+              exit 0
+            fi
+          fi
+
+          # The expected SHA prevents merging a branch that changed after CI completed.
+          MERGE="$(gh api --method PUT "repos/$REPOSITORY/pulls/$PR_NUMBER/merge" \
+            -f merge_method=squash \
+            -f sha="$HEAD_SHA")"
+          if [[ "$(jq -r '.merged' <<< "$MERGE")" != "true" ]]; then
+            echo "::error::GitHub did not confirm the PR merge."
+            exit 1
+          fi
+          MERGE_SHA="$(jq -r '.sha' <<< "$MERGE")"
+          echo "Merged PR #$PR_NUMBER at $MERGE_SHA"
+
+          # Increment the numeric preview suffix from the latest published preview tag.
+          git fetch --force --tags origin
+          LATEST_TAG="$(git tag --list 'v*-preview.*' --sort=-version:refname | head -n 1)"
+          if [[ ! "$LATEST_TAG" =~ ^v([0-9]+\\.[0-9]+\\.[0-9]+)-preview\\.([0-9]+)$ ]]; then
+            echo "::error::Could not determine the next preview version from tag: $LATEST_TAG"
+            exit 1
+          fi
+          VERSION_BASE="${BASH_REMATCH[1]}"
+          PREVIEW_NUMBER=$((BASH_REMATCH[2] + 1))
+          RELEASE_TAG="v${VERSION_BASE}-preview.${PREVIEW_NUMBER}"
+
+          EXISTING_SHA="$(git rev-parse -q --verify "refs/tags/$RELEASE_TAG^{commit}" || true)"
+          if [[ -n "$EXISTING_SHA" && "$EXISTING_SHA" != "$MERGE_SHA" ]]; then
+            echo "::error::Tag $RELEASE_TAG already exists on a different commit."
+            exit 1
+          fi
+          if [[ -z "$EXISTING_SHA" ]]; then
+            gh api --method POST "repos/$REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$RELEASE_TAG" \
+              -f "sha=$MERGE_SHA" >/dev/null
+          fi
+
+          # GITHUB_TOKEN-created tags do not fan out ordinary push workflows.
+          # Explicit workflow_dispatch is the supported hand-off to the existing
+          # tag-gated matrix builder and GitHub Release publisher.
+          gh api --method POST "repos/$REPOSITORY/actions/workflows/android-native.yml/dispatches" \
+            -f "ref=$RELEASE_TAG"
+
+          {
+            echo "### Automated release started"
+            echo
+            echo "- PR: #$PR_NUMBER"
+            echo "- Merge commit: `$MERGE_SHA`"
+            echo "- Release tag: `$RELEASE_TAG`"
+            echo "- Next: Android, Windows, Linux x86-64 and Linux ARM64 builds; checksum verification; GitHub prerelease publication."
+          } >> "$GITHUB_STEP_SUMMARY"
