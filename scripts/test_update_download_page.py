@@ -24,7 +24,7 @@ class DownloadPageReleaseTests(unittest.TestCase):
 
     def assert_release_links(self, page: str, tag: str) -> None:
         urls = re.findall(
-            r'href="(https://github\\.com/0xb0rn3/MetaClean/releases/download/[^"]+)"',
+            r'href="(https://github\.com/0xb0rn3/MetaClean/releases/download/[^"]+)"',
             page,
         )
         self.assertEqual(len(urls), 18, "all 18 binary/checksum links must remain")
