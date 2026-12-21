@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light"><meta name="theme-color" content="#050708">
-  <meta name="description" content="Download MetaClean for Android, Windows x86-64, Linux x86-64 and Linux ARM64. Public binaries include SHA-256 checksums.">
+  <meta name="description" content="Download the latest verified MetaClean Preview 3 candidate builds for Android, Windows and Linux, plus the latest tagged public release.">
   <link rel="canonical" href="https://metaclean-29n.pages.dev/download.html">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <meta property="og:title" content="MetaClean · Platform downloads">
@@ -20,16 +20,30 @@
     <div class="header-tools"><span class="build-state"><span class="state-dot" aria-hidden="true"></span> Native preview</span><button class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false" data-theme-toggle><span aria-hidden="true">◐</span></button></div>
   </header>
   <main id="main" class="page-shell">
-    <p class="eyebrow"><span>NATIVE APPS</span><span class="eyebrow-rule"></span><span>VERIFIED DOWNLOADS V0.1.1-PREVIEW.1</span></p>
+    <p class="eyebrow"><span>NATIVE APPS</span><span class="eyebrow-rule"></span><span>PREVIEW 3 · VERIFIED CI BUILDS</span></p>
     <h1>Platform downloads</h1>
-    <p class="page-intro">MetaClean v0.1.1-preview.2 is the current release candidate, built from the latest successful main-branch build. Its tag-triggered release checks are running now. Downloadable installers below remain on v0.1.1-preview.2 Preview 2 has passed platform builds and checksum verification.</p>
-    <div class="page-meta"><span>Current candidate: preview.2</span><span>Available downloads: preview.1</span><span>Local-first processing</span></div>
+    <p class="page-intro">The latest fully validated build is MetaClean v0.1.1-preview.3 candidate, built from main commit <code>2531b378</code>. Rust, application regression, Android, Windows and both Linux architecture checks have passed. Preview 3 is not yet a tagged GitHub Release; its temporary CI build bundles are available below. Preview 2 remains the latest formal release.</p>
+    <div class="page-meta"><span>Latest verified build: preview.3 candidate</span><span>Latest formal release: preview.2</span><span>Local-first processing</span></div>
+
+    <section class="page-panel" id="preview3-candidate" aria-labelledby="preview3-candidate-title">
+      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Preview 3 candidate · all CI checks passed</span>
+      <h2 id="preview3-candidate-title">Latest verified build · Preview 3 candidate</h2>
+      <p>These are the build bundles from successful GitHub Actions run #381 on main commit <code>2531b3783fd830a455ac6ac73008acb753555baf</code>. The Rust tests, application/Go regression tests, Android APK build and Windows/Linux desktop builds all passed. Each bundle contains its platform files and SHA-256 checksum sidecars.</p>
+      <ul>
+        <li><strong>Android:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/actions/runs/50844077922/artifacts/17456928752">Download APK bundle + SHA-256</a></li>
+        <li><strong>Windows x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/actions/runs/50844077922/artifacts/17456883351">Download EXE/ZIP bundle + SHA-256</a></li>
+        <li><strong>Linux x86-64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/actions/runs/50844077922/artifacts/17457018399">Download portable/DEB/RPM bundle + SHA-256</a></li>
+        <li><strong>Linux ARM64:</strong> <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/actions/runs/50844077922/artifacts/17457448222">Download portable/DEB/RPM bundle + SHA-256</a></li>
+      </ul>
+      <p><strong>Temporary artifact notice:</strong> GitHub Actions stores these bundles until January 20, 2027. They are not permanent release assets. Preview 2 remains the latest tagged public release until Preview 3 is formally tagged and published.</p>
+      <p><a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/actions/runs/50844077922">Inspect successful build #381</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/commit/2531b3783fd830a455ac6ac73008acb753555baf">Inspect exact source commit</a></p>
+    </section>
 
     <section class="page-panel" id="release-status" aria-labelledby="release-status-title">
-      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Preview 2 · release build running</span>
-      <h2 id="release-status-title">Preview 2 is being packaged</h2>
-      <p>Preview 2 targets the latest main commit, including the refreshed interface and GIF/M4A support. Its release workflow must finish Android, Windows and both Linux builds and verify their SHA-256 files before these download links are switched. Preview 2 is now downloadable in the meantime.</p>
-      <p><a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.2">Preview 2 release status</a> · <a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.2">Download verified preview 1</a></p>
+      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Latest formal release · Preview 2</span>
+      <h2 id="release-status-title">Preview 2 · permanent release downloads</h2>
+      <p>Preview 2 is still the latest tagged GitHub release and has 18 published assets, including the Android APK, Windows packages, Linux packages and their SHA-256 files. Use the Preview 3 candidate bundles above for the newer verified build.</p>
+      <p><a class="inline-link" href="https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.2">Open MetaClean v0.1.1-preview.2 release</a></p>
     </section>
 
     <section class="page-panel" id="android-downloads" aria-labelledby="android-release-state">
