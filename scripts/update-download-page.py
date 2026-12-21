@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 def update_page(source: str, tag: str, asset_count: int = 18) -> str:
-    match = re.fullmatch(r"v(\\d+\\.\\d+\\.\\d+)-preview\\.(\\d+)", tag)
+    match = re.fullmatch(r"v(\d+\.\d+\.\d+)-preview\.(\d+)", tag)
     if not match:
         raise ValueError(f"Unsupported preview release tag: {tag!r}")
 
@@ -20,7 +20,7 @@ def update_page(source: str, tag: str, asset_count: int = 18) -> str:
 
     page = source
     page, removed = re.subn(
-        r'    <section class="page-panel" id="preview3-candidate".*?</section>\\n\\n',
+        r'    <section class="page-panel" id="preview3-candidate".*?</section>\n\n',
         "",
         page,
         count=1,
@@ -75,8 +75,8 @@ def update_page(source: str, tag: str, asset_count: int = 18) -> str:
         raise ValueError("Could not locate the existing release-status section.")
 
     # Keep every platform download link and release link synchronized to this tag.
-    page = re.sub(r'v\\d+\\.\\d+\\.\\d+-preview\\.\\d+', version, page)
-    page = re.sub(r"Preview \\d+", preview, page)
+    page = re.sub(r'v\d+\.\d+\.\d+-preview\.\d+', version, page)
+    page = re.sub(r"Preview \d+", preview, page)
     page = page.replace("latest formal release", "latest published release")
     page = page.replace("Latest formal release", "Latest published release")
 
