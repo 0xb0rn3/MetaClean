@@ -116,7 +116,7 @@ jobs:
           # Increment the numeric preview suffix from the latest published preview tag.
           git fetch --force --tags origin
           LATEST_TAG="$(git tag --list 'v*-preview.*' --sort=-version:refname | head -n 1)"
-          if [[ ! "$LATEST_TAG" =~ ^v([0-9]+\\.[0-9]+\\.[0-9]+)-preview\\.([0-9]+)$ ]]; then
+          if [[ ! "$LATEST_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-preview\.([0-9]+)$ ]]; then
             echo "::error::Could not determine the next preview version from tag: $LATEST_TAG"
             exit 1
           fi
