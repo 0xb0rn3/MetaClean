@@ -399,7 +399,7 @@ fn move_duplicates_to_review(
             skipped.push(format!("{} · size changed since the scan", member.display_name));
             continue;
         }
-        let digest = match File::open(&source).and_then(sha256_reader) {
+        let digest = match File::open(&source).and_then(|file| sha256_reader(file)) {
             Ok(digest) => digest,
             Err(error) => {
                 skipped.push(format!("{} · could not verify: {error}", member.display_name));
@@ -415,9 +415,19 @@ fn move_duplicates_to_review(
         // filesystem does not support hard links, fall back to an exclusive copy.
         let linked = fs::hard_link(&source, &destination).is_ok();
         if !linked {
+            // Reserve the path exclusively before copying. In particular, never
+            // remove a destination that belonged to another file when a
+            // hard-link attempt failed because the name was already taken.
+            let output = match OpenOptions::new().write(true).create_new(true).open(&destination) {
+                Ok(output) => output,
+                Err(error) => {
+                    skipped.push(format!("{} · could not reserve a new review filename: {error}", member.display_name));
+                    continue;
+                }
+            };
             let copy_result = (|| -> std::io::Result<()> {
                 let mut input = File::open(&source)?;
-                let mut output = OpenOptions::new().write(true).create_new(true).open(&destination)?;
+                let mut output = output;
                 std::io::copy(&mut input, &mut output)?;
                 output.sync_all()?;
                 fs::set_permissions(&destination, metadata.permissions())?;
