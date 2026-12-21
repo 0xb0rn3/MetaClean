@@ -1,7 +1,7 @@
 //! Native Linux and Windows adapter for the shared MetaClean Rust core.
 
 use std::error::Error;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -411,20 +411,39 @@ fn move_duplicates_to_review(
             continue;
         }
         let destination = duplicate_review_destination(&review_folder, &source);
-        if let Err(error) = fs::rename(&source, &destination) {
-            skipped.push(format!("{} · could not move: {error}", member.display_name));
+        // Prefer an atomic hard link (same filesystem, no overwrite). If the
+        // filesystem does not support hard links, fall back to an exclusive copy.
+        let linked = fs::hard_link(&source, &destination).is_ok();
+        if !linked {
+            let copy_result = (|| -> std::io::Result<()> {
+                let mut input = File::open(&source)?;
+                let mut output = OpenOptions::new().write(true).create_new(true).open(&destination)?;
+                std::io::copy(&mut input, &mut output)?;
+                output.sync_all()?;
+                fs::set_permissions(&destination, metadata.permissions())?;
+                Ok(())
+            })();
+            if let Err(error) = copy_result {
+                let _ = fs::remove_file(&destination);
+                skipped.push(format!("{} · could not create a safe review copy: {error}", member.display_name));
+                continue;
+            }
+        }
+
+        let destination_matches = File::open(&destination)
+            .and_then(|file| sha256_reader(file))
+            .is_ok_and(|after| after.bytes_read == member.size_bytes && hex_digest(&after.sha256) == group.sha256);
+        let source_still_matches = File::open(&source)
+            .and_then(|file| sha256_reader(file))
+            .is_ok_and(|after| after.bytes_read == member.size_bytes && hex_digest(&after.sha256) == group.sha256);
+        if !destination_matches || !source_still_matches {
+            let _ = fs::remove_file(&destination);
+            skipped.push(format!("{} · contents changed during the move; original was left in place", member.display_name));
             continue;
         }
-        let verified = File::open(&destination)
-            .and_then(sha256_reader)
-            .is_ok_and(|after| after.bytes_read == member.size_bytes && hex_digest(&after.sha256) == group.sha256);
-        if !verified {
-            let restore = fs::rename(&destination, &source);
-            skipped.push(if restore.is_ok() {
-                format!("{} · moved file did not verify; restored original location", member.display_name)
-            } else {
-                format!("{} · moved file could not be verified or restored; inspect {}", member.display_name, destination.display())
-            });
+        if let Err(error) = fs::remove_file(&source) {
+            let _ = fs::remove_file(&destination);
+            skipped.push(format!("{} · could not finish the move: {error}", member.display_name));
             continue;
         }
         moved += 1;
