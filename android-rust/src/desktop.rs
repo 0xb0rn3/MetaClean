@@ -399,7 +399,7 @@ fn move_duplicates_to_review(
             skipped.push(format!("{} · size changed since the scan", member.display_name));
             continue;
         }
-        let digest = match File::open(&source).and_then(|file| sha256_reader(file)) {
+        let digest = match File::open(&source).and_then(sha256_reader) {
             Ok(digest) => digest,
             Err(error) => {
                 skipped.push(format!("{} · could not verify: {error}", member.display_name));
@@ -441,10 +441,10 @@ fn move_duplicates_to_review(
         }
 
         let destination_matches = File::open(&destination)
-            .and_then(|file| sha256_reader(file))
+            .and_then(sha256_reader)
             .is_ok_and(|after| after.bytes_read == member.size_bytes && hex_digest(&after.sha256) == group.sha256);
         let source_still_matches = File::open(&source)
-            .and_then(|file| sha256_reader(file))
+            .and_then(sha256_reader)
             .is_ok_and(|after| after.bytes_read == member.size_bytes && hex_digest(&after.sha256) == group.sha256);
         if !destination_matches || !source_still_matches {
             let _ = fs::remove_file(&destination);
@@ -459,113 +459,6 @@ fn move_duplicates_to_review(
         moved += 1;
     }
     Ok((moved, skipped, review_folder))
-}
-
-#[cfg(test)]
-mod duplicate_review_tests {
-    use super::*;
-    use crate::hash::{hex_digest, sha256_reader};
-
-    #[test]
-    fn moves_only_non_keeper_to_review_folder_and_excludes_it_from_rescan() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("Pictures");
-        fs::create_dir_all(&root).unwrap();
-        let keeper = root.join("camera.jpg");
-        let extra = root.join("messenger-copy.jpg");
-        let bytes = b"identical image payload";
-        fs::write(&keeper, bytes).unwrap();
-        fs::write(&extra, bytes).unwrap();
-        let digest = sha256_reader(&bytes[..]).unwrap();
-        let group = DuplicateGroup {
-            sha256: hex_digest(&digest.sha256),
-            size_bytes: digest.bytes_read,
-            media: vec![
-                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "camera.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
-                HashedMedia { media_store_id: extra.display().to_string(), display_name: "messenger-copy.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
-            ],
-            reclaimable_bytes: digest.bytes_read,
-        };
-
-        let (moved, skipped, review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
-        assert_eq!(moved, 1);
-        assert!(skipped.is_empty());
-        assert!(keeper.exists(), "the selected keeper must remain in place");
-        assert!(!extra.exists(), "only the extra copy should be moved");
-        let reviewed = review_folder.join("messenger-copy.jpg");
-        assert_eq!(fs::read(reviewed).unwrap(), bytes);
-        // The CI temporary root itself contains a "tmp" path component,
-        // which is intentionally excluded by the scanner. Test the review
-        // directory rule directly rather than asserting a full scan under /tmp.
-        assert!(
-            crate::library::is_noise_path(Path::new("Pictures/MetaClean Duplicate Review/messenger-copy.jpg")),
-            "the review folder must be excluded from future indexing"
-        );
-        assert!(
-            !crate::library::is_noise_path(Path::new("Pictures/camera.jpg")),
-            "an ordinary library path must remain indexable"
-        );
-    }
-
-    #[test]
-    fn does_not_overwrite_existing_review_file() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("Pictures");
-        let review = root.join("MetaClean Duplicate Review");
-        fs::create_dir_all(&review).unwrap();
-        let keeper = root.join("same.jpg");
-        let extra = root.join("same-copy.jpg");
-        let bytes = b"the duplicate payload";
-        fs::write(&keeper, bytes).unwrap();
-        fs::write(&extra, bytes).unwrap();
-        fs::write(review.join("same-copy.jpg"), b"pre-existing review file").unwrap();
-        let digest = sha256_reader(&bytes[..]).unwrap();
-        let group = DuplicateGroup {
-            sha256: hex_digest(&digest.sha256),
-            size_bytes: digest.bytes_read,
-            media: vec![
-                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "same.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
-                HashedMedia { media_store_id: extra.display().to_string(), display_name: "same-copy.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
-            ],
-            reclaimable_bytes: digest.bytes_read,
-        };
-
-        let (moved, skipped, review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
-        assert_eq!(moved, 1);
-        assert!(skipped.is_empty());
-        assert!(keeper.exists());
-        assert!(!extra.exists());
-        assert_eq!(fs::read(review_folder.join("same-copy.jpg")).unwrap(), b"pre-existing review file");
-        assert_eq!(fs::read(review_folder.join("same-copy (2).jpg")).unwrap(), bytes);
-    }
-
-    #[test]
-    fn changed_duplicate_is_not_moved() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("Pictures");
-        fs::create_dir_all(&root).unwrap();
-        let keeper = root.join("keeper.jpg");
-        let extra = root.join("extra.jpg");
-        let expected = b"original bytes";
-        fs::write(&keeper, expected).unwrap();
-        fs::write(&extra, b"changed after scan").unwrap();
-        let digest = sha256_reader(&expected[..]).unwrap();
-        let group = DuplicateGroup {
-            sha256: hex_digest(&digest.sha256),
-            size_bytes: digest.bytes_read,
-            media: vec![
-                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "keeper.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
-                HashedMedia { media_store_id: extra.display().to_string(), display_name: "extra.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
-            ],
-            reclaimable_bytes: digest.bytes_read,
-        };
-
-        let (moved, skipped, _review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
-        assert_eq!(moved, 0);
-        assert_eq!(skipped.len(), 1);
-        assert!(keeper.exists());
-        assert_eq!(fs::read(&extra).unwrap(), b"changed after scan");
-    }
 }
 
 fn profile_field(value: String, policy: &str) -> FieldPolicy {
@@ -1594,3 +1487,111 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod duplicate_review_tests {
+    use super::*;
+    use crate::hash::{hex_digest, sha256_reader};
+
+    #[test]
+    fn moves_only_non_keeper_to_review_folder_and_excludes_it_from_rescan() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Pictures");
+        fs::create_dir_all(&root).unwrap();
+        let keeper = root.join("camera.jpg");
+        let extra = root.join("messenger-copy.jpg");
+        let bytes = b"identical image payload";
+        fs::write(&keeper, bytes).unwrap();
+        fs::write(&extra, bytes).unwrap();
+        let digest = sha256_reader(&bytes[..]).unwrap();
+        let group = DuplicateGroup {
+            sha256: hex_digest(&digest.sha256),
+            size_bytes: digest.bytes_read,
+            media: vec![
+                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "camera.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+                HashedMedia { media_store_id: extra.display().to_string(), display_name: "messenger-copy.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+            ],
+            reclaimable_bytes: digest.bytes_read,
+        };
+
+        let (moved, skipped, review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
+        assert_eq!(moved, 1);
+        assert!(skipped.is_empty());
+        assert!(keeper.exists(), "the selected keeper must remain in place");
+        assert!(!extra.exists(), "only the extra copy should be moved");
+        let reviewed = review_folder.join("messenger-copy.jpg");
+        assert_eq!(fs::read(reviewed).unwrap(), bytes);
+        // The CI temporary root itself contains a "tmp" path component,
+        // which is intentionally excluded by the scanner. Test the review
+        // directory rule directly rather than asserting a full scan under /tmp.
+        assert!(
+            crate::library::is_noise_path(Path::new("Pictures/MetaClean Duplicate Review/messenger-copy.jpg")),
+            "the review folder must be excluded from future indexing"
+        );
+        assert!(
+            !crate::library::is_noise_path(Path::new("Pictures/camera.jpg")),
+            "an ordinary library path must remain indexable"
+        );
+    }
+
+    #[test]
+    fn does_not_overwrite_existing_review_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Pictures");
+        let review = root.join("MetaClean Duplicate Review");
+        fs::create_dir_all(&review).unwrap();
+        let keeper = root.join("same.jpg");
+        let extra = root.join("same-copy.jpg");
+        let bytes = b"the duplicate payload";
+        fs::write(&keeper, bytes).unwrap();
+        fs::write(&extra, bytes).unwrap();
+        fs::write(review.join("same-copy.jpg"), b"pre-existing review file").unwrap();
+        let digest = sha256_reader(&bytes[..]).unwrap();
+        let group = DuplicateGroup {
+            sha256: hex_digest(&digest.sha256),
+            size_bytes: digest.bytes_read,
+            media: vec![
+                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "same.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+                HashedMedia { media_store_id: extra.display().to_string(), display_name: "same-copy.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+            ],
+            reclaimable_bytes: digest.bytes_read,
+        };
+
+        let (moved, skipped, review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
+        assert_eq!(moved, 1);
+        assert!(skipped.is_empty());
+        assert!(keeper.exists());
+        assert!(!extra.exists());
+        assert_eq!(fs::read(review_folder.join("same-copy.jpg")).unwrap(), b"pre-existing review file");
+        assert_eq!(fs::read(review_folder.join("same-copy (2).jpg")).unwrap(), bytes);
+    }
+
+    #[test]
+    fn changed_duplicate_is_not_moved() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Pictures");
+        fs::create_dir_all(&root).unwrap();
+        let keeper = root.join("keeper.jpg");
+        let extra = root.join("extra.jpg");
+        let expected = b"original bytes";
+        fs::write(&keeper, expected).unwrap();
+        fs::write(&extra, b"changed after scan").unwrap();
+        let digest = sha256_reader(&expected[..]).unwrap();
+        let group = DuplicateGroup {
+            sha256: hex_digest(&digest.sha256),
+            size_bytes: digest.bytes_read,
+            media: vec![
+                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "keeper.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+                HashedMedia { media_store_id: extra.display().to_string(), display_name: "extra.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+            ],
+            reclaimable_bytes: digest.bytes_read,
+        };
+
+        let (moved, skipped, _review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
+        assert_eq!(moved, 0);
+        assert_eq!(skipped.len(), 1);
+        assert!(keeper.exists());
+        assert_eq!(fs::read(&extra).unwrap(), b"changed after scan");
+    }
+}
+
