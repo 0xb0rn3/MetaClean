@@ -306,7 +306,7 @@ fn worker_count() -> usize {
         .clamp(1, 64)
 }
 
-fn duplicate_groups(items: &[DesktopItem]) -> Result<Vec<DuplicateGroup>, String> {
+fn find_duplicate_groups(items: &[DesktopItem]) -> Result<Vec<DuplicateGroup>, String> {
     let pool = ThreadPoolBuilder::new()
         .num_threads(worker_count())
         .build()
@@ -1116,7 +1116,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let weak_dupes = weak_window.clone();
                     std::thread::spawn(move || {
-                        let result = duplicate_groups(&saved);
+                        let result = find_duplicate_groups(&saved);
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_dupes.upgrade() {
                                 match result {
