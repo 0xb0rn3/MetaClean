@@ -1,6 +1,7 @@
 name: MetaClean pull request validation
 
 on:
+  workflow_call:
   pull_request:
     branches: [main]
     paths:
