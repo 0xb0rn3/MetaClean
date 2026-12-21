@@ -155,7 +155,7 @@ fn scan_library(root: &Path) -> Result<Vec<DesktopItem>, String> {
         .follow_links(false)
         .max_open(64)
         .into_iter()
-        .filter_entry(|entry| entry.depth() == 0 || entry.file_name().to_string_lossy() != ".metaclean-duplicate-review")
+        .filter_entry(|entry| entry.depth() == 0 || entry.file_name().to_string_lossy() != "MetaClean Duplicate Review")
     {
         let entry = match entry {
             Ok(entry) => entry,
