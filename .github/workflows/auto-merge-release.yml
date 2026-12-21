@@ -131,31 +131,59 @@ jobs:
           MERGE_SHA="$(jq -r '.sha' <<< "$MERGE")"
           echo "Merged PR #$PR_NUMBER at $MERGE_SHA"
 
-          # Increment the numeric preview suffix from the latest published preview tag.
+          # Increment the numeric preview suffix. If two PRs finish together,
+          # retry with the next unused number instead of overwriting a tag.
           git fetch --force --tags origin
           LATEST_TAG="$(git tag --list 'v*-preview.*' --sort=-version:refname | head -n 1)"
-          if [[ ! "$LATEST_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-preview\.([0-9]+)$ ]]; then
+          if [[ ! "$LATEST_TAG" =~ ^v([0-9]+\\.[0-9]+\\.[0-9]+)-preview\\.([0-9]+)$ ]]; then
             echo "::error::Could not determine the next preview version from tag: $LATEST_TAG"
             exit 1
           fi
           VERSION_BASE="${BASH_REMATCH[1]}"
           PREVIEW_NUMBER=$((BASH_REMATCH[2] + 1))
-          RELEASE_TAG="v${VERSION_BASE}-preview.${PREVIEW_NUMBER}"
+          RELEASE_TAG=""
 
-          EXISTING_SHA="$(git rev-parse -q --verify "refs/tags/$RELEASE_TAG^{commit}" || true)"
-          if [[ -n "$EXISTING_SHA" && "$EXISTING_SHA" != "$MERGE_SHA" ]]; then
-            echo "::error::Tag $RELEASE_TAG already exists on a different commit."
+          for attempt in {1..10}; do
+            CANDIDATE_TAG="v${VERSION_BASE}-preview.${PREVIEW_NUMBER}"
+            EXISTING_SHA="$(gh api "repos/$REPOSITORY/git/ref/tags/$CANDIDATE_TAG" --jq '.object.sha' 2>/dev/null || true)"
+            if [[ -n "$EXISTING_SHA" ]]; then
+              if [[ "$EXISTING_SHA" == "$MERGE_SHA" ]]; then
+                RELEASE_TAG="$CANDIDATE_TAG"
+                break
+              fi
+              PREVIEW_NUMBER=$((PREVIEW_NUMBER + 1))
+              continue
+            fi
+
+            if gh api --method POST "repos/$REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$CANDIDATE_TAG" \
+              -f "sha=$MERGE_SHA" >/dev/null; then
+              RELEASE_TAG="$CANDIDATE_TAG"
+              break
+            fi
+
+            # A competing release may have claimed this number between the
+            # existence check and ref creation. Retry only when that tag exists.
+            git fetch --force --tags origin
+            EXISTING_SHA="$(gh api "repos/$REPOSITORY/git/ref/tags/$CANDIDATE_TAG" --jq '.object.sha' 2>/dev/null || true)"
+            if [[ -n "$EXISTING_SHA" ]]; then
+              if [[ "$EXISTING_SHA" == "$MERGE_SHA" ]]; then
+                RELEASE_TAG="$CANDIDATE_TAG"
+                break
+              fi
+              PREVIEW_NUMBER=$((PREVIEW_NUMBER + 1))
+              continue
+            fi
+            echo "::error::Could not create release tag $CANDIDATE_TAG."
+            exit 1
+          done
+
+          if [[ -z "$RELEASE_TAG" ]]; then
+            echo "::error::Could not reserve a unique preview tag after ten attempts."
             exit 1
           fi
-          if [[ -z "$EXISTING_SHA" ]]; then
-            gh api --method POST "repos/$REPOSITORY/git/refs" \
-              -f "ref=refs/tags/$RELEASE_TAG" \
-              -f "sha=$MERGE_SHA" >/dev/null
-          fi
 
-          # GITHUB_TOKEN-created tags do not fan out ordinary push workflows.
-          # Explicit workflow_dispatch is the supported hand-off to the existing
-          # tag-gated matrix builder and GitHub Release publisher.
+
           gh api --method POST "repos/$REPOSITORY/actions/workflows/android-native.yml/dispatches" \
             -f "ref=$RELEASE_TAG"
 
