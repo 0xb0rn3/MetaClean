@@ -497,8 +497,14 @@ mod duplicate_review_tests {
         // The CI temporary root itself contains a "tmp" path component,
         // which is intentionally excluded by the scanner. Test the review
         // directory rule directly rather than asserting a full scan under /tmp.
-        assert!(crate::library::is_noise_path(&reviewed), "the review folder must be excluded from future indexing");
-        assert!(!crate::library::is_noise_path(&keeper), "the original library path remains indexable");
+        assert!(
+            crate::library::is_noise_path(Path::new("Pictures/MetaClean Duplicate Review/messenger-copy.jpg")),
+            "the review folder must be excluded from future indexing"
+        );
+        assert!(
+            !crate::library::is_noise_path(Path::new("Pictures/camera.jpg")),
+            "an ordinary library path must remain indexable"
+        );
     }
 
     #[test]
