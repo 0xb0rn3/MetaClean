@@ -69,6 +69,7 @@ fn android_main(app: slint::android::AndroidApp) {
             .unwrap_or_default()
     ));
     let items: Arc<Mutex<Vec<MediaItem>>> = Arc::new(Mutex::new(Vec::new()));
+    let duplicate_groups: Arc<Mutex<Vec<duplicates::DuplicateGroup>>> = Arc::new(Mutex::new(Vec::new()));
     let selected_ids: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
     let thumbnail_cache: Arc<Mutex<HashMap<String, crate::preview::Thumbnail>>> = Arc::new(Mutex::new(HashMap::new()));
     let preview_revision = Arc::new(AtomicU64::new(0));
@@ -96,6 +97,7 @@ fn android_main(app: slint::android::AndroidApp) {
     let weak_window = window.as_weak();
     window.on_action({
         let items = Arc::clone(&items);
+        let duplicate_groups = Arc::clone(&duplicate_groups);
         let saved_profile = Arc::clone(&saved_profile);
         let settings = Arc::clone(&settings);
         let settings_path = settings_path.clone();
@@ -666,12 +668,19 @@ fn android_main(app: slint::android::AndroidApp) {
                 let scanned = items.lock().map(|items| items.clone()).unwrap_or_default();
                 let weak = weak_window.clone();
                 let app_for_duplicates = bridge_app.clone();
+                let groups_store = Arc::clone(&duplicate_groups);
                 let workers = std::thread::available_parallelism()
                     .map(usize::from)
                     .unwrap_or(2)
                     .clamp(1, 8)
                     .min(scanned.len().max(1));
                 if let Some(window) = weak_window.upgrade() {
+                    window.set_duplicate_groups(slint::ModelRc::from(Vec::<DuplicateGroupRow>::new().as_slice()));
+                    window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
+                    window.set_selected_duplicate_group_id("".into());
+                    window.set_selected_duplicate_keep_id("".into());
+                    window.set_duplicate_action_enabled(false);
+                    window.set_duplicate_action_label("Move extra copies to Android Trash".into());
                     window.set_activity_summary(format!("Running exact duplicate review for {} indexed items…", scanned.len()).into());
                     window.set_status_message(format!(
                         "Hashing {} files with up to {} workers… originals remain untouched.",
@@ -713,17 +722,111 @@ fn android_main(app: slint::android::AndroidApp) {
                         format!("{} accessible files hashed with {} workers. No exact duplicate groups found.", scanned.len(), workers)
                     } else {
                         format!(
-                            "{} exact duplicate groups · {} potentially reclaimable. No files were deleted. Review each group before removing anything.",
+                            "{} exact duplicate groups · {} potentially reclaimable. Choose one copy to keep in each group; extras are moved only after Android asks for approval.",
                             grouped.len(), format_bytes(reclaimable)
                         )
                     };
+                    if let Ok(mut saved) = groups_store.lock() {
+                        *saved = grouped.clone();
+                    }
+                    let group_rows = duplicate_group_rows(&grouped, "");
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(window) = weak.upgrade() {
+                            window.set_duplicate_groups(slint::ModelRc::from(group_rows.as_slice()));
+                            window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
+                            window.set_selected_duplicate_group_id("".into());
+                            window.set_selected_duplicate_keep_id("".into());
+                            window.set_duplicate_action_enabled(false);
                             window.set_activity_summary(summary.into());
-                            window.set_status_message(format!("Exact duplicate scan complete · {workers} workers · originals untouched.").into());
+                            window.set_status_message(format!("Exact duplicate scan complete · {workers} workers · originals untouched. Select a group to review it.").into());
                         }
                     });
                 });
+            }
+            "duplicate-select-group" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                let group_id = window.get_selected_duplicate_group_id().to_string();
+                let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
+                let Some(group) = groups.iter().find(|group| group.sha256 == group_id) else {
+                    window.set_status_message("That duplicate group is no longer available. Run the scan again.".into());
+                    return;
+                };
+                let rows = duplicate_member_rows(group, "");
+                let group_rows = duplicate_group_rows(&groups, &group_id);
+                window.set_duplicate_groups(slint::ModelRc::from(group_rows.as_slice()));
+                window.set_duplicate_members(slint::ModelRc::from(rows.as_slice()));
+                window.set_selected_duplicate_keep_id("".into());
+                window.set_duplicate_action_enabled(false);
+                window.set_status_message(format!("Choose which copy of this {}-file group to keep.", group.media.len()).into());
+            }
+            "duplicate-select-keep" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                let group_id = window.get_selected_duplicate_group_id().to_string();
+                let keep_id = window.get_selected_duplicate_keep_id().to_string();
+                let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
+                let Some(group) = groups.iter().find(|group| group.sha256 == group_id) else {
+                    window.set_duplicate_action_enabled(false);
+                    window.set_status_message("That duplicate group is no longer available. Run the scan again.".into());
+                    return;
+                };
+                if !group.media.iter().any(|member| member.media_store_id == keep_id) {
+                    window.set_duplicate_action_enabled(false);
+                    window.set_status_message("Choose one of the listed copies to keep.".into());
+                    return;
+                }
+                let rows = duplicate_member_rows(group, &keep_id);
+                window.set_duplicate_members(slint::ModelRc::from(rows.as_slice()));
+                window.set_duplicate_action_enabled(group.media.len() > 1);
+                window.set_status_message("Keeper selected. The other exact matches will be sent to Android Trash after system approval.".into());
+            }
+            "duplicate-apply" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                let group_id = window.get_selected_duplicate_group_id().to_string();
+                let keep_id = window.get_selected_duplicate_keep_id().to_string();
+                if group_id.is_empty() || keep_id.is_empty() {
+                    window.setDuplicateActionEnabled(false);
+                    window.set_status_message("Choose a duplicate group and the copy to keep first.".into());
+                    return;
+                }
+                let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
+                let Some(group) = groups.into_iter().find(|group| group.sha256 == group_id) else {
+                    window.set_duplicate_action_enabled(false);
+                    window.set_status_message("That duplicate group is no longer available. Run the scan again.".into());
+                    return;
+                };
+                if !group.media.iter().any(|member| member.media_store_id == keep_id) {
+                    window.set_duplicate_action_enabled(false);
+                    window.set_status_message("The selected keeper is not part of this duplicate group.".into());
+                    return;
+                }
+                let extra_ids: Vec<String> = group.media.iter()
+                    .filter(|member| member.media_store_id != keep_id)
+                    .map(|member| member.media_store_id.clone())
+                    .collect();
+                let indexed = items.lock().map(|saved| saved.clone()).unwrap_or_default();
+                let mut content_uris = Vec::with_capacity(extra_ids.len());
+                for id in &extra_ids {
+                    let Some(item) = indexed.iter().find(|item| item.media_store_id == *id) else {
+                        window.set_duplicate_action_enabled(false);
+                        window.set_status_message("One or more duplicates are no longer accessible. Scan again before taking action.".into());
+                        return;
+                    };
+                    content_uris.push(item.content_uri.clone());
+                }
+                if !android_bridge::supports_trash_requests(&bridge_app) {
+                    window.set_duplicate_action_enabled(false);
+                    window.set_status_message("Moving duplicates to Android Trash requires Android 11 or newer. No files were changed.".into());
+                    return;
+                }
+                window.set_duplicate_action_enabled(false);
+                window.set_status_message(format!("Opening Android's Trash confirmation for {} extra copies…", content_uris.len()).into());
+                match android_bridge::request_trash_media(&bridge_app, &content_uris) {
+                    Ok(()) => window.set_status_message(format!(
+                        "Android's confirmation is open for {} extra copies. Nothing moves to Trash unless you approve it. Scan again afterward to refresh the results.",
+                        content_uris.len()
+                    ).into()),
+                    Err(error) => window.set_status_message(format!("Could not open Android's Trash confirmation: {error}. No files were changed.").into()),
+                }
             }
             "LAN" => {
                 #[cfg(feature = "lan")]
@@ -898,6 +1001,32 @@ fn populate_android_profile_controls(window: &MainWindow, profile: &identity::Id
     window.set_lens_model_policy(policy(identity::IdentityField::LensModel).into());
     window.set_identity_lens_serial(value(identity::IdentityField::LensSerialNumber).into());
     window.set_lens_serial_policy(policy(identity::IdentityField::LensSerialNumber).into());
+}
+
+#[cfg(target_os = "android")]
+fn duplicate_group_rows(
+    groups: &[duplicates::DuplicateGroup],
+    selected_id: &str,
+) -> Vec<DuplicateGroupRow> {
+    groups.iter().take(100).enumerate().map(|(index, group)| DuplicateGroupRow {
+        group_id: group.sha256.clone().into(),
+        title: format!("Group {} · {} identical copies", index + 1, group.media.len()).into(),
+        detail: format!("{} each · {} potentially reclaimable", format_bytes(group.size_bytes), format_bytes(group.reclaimable_bytes)).into(),
+        selected: group.sha256 == selected_id,
+    }).collect()
+}
+
+#[cfg(target_os = "android")]
+fn duplicate_member_rows(
+    group: &duplicates::DuplicateGroup,
+    keep_id: &str,
+) -> Vec<DuplicateMemberRow> {
+    group.media.iter().map(|member| DuplicateMemberRow {
+        member_id: member.media_store_id.clone().into(),
+        display_name: member.display_name.clone().into(),
+        detail: format!("Exact match · {}", format_bytes(member.size_bytes)).into(),
+        selected_to_keep: member.media_store_id == keep_id,
+    }).collect()
 }
 
 #[cfg(target_os = "android")]
