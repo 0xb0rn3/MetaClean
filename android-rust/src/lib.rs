@@ -669,6 +669,12 @@ fn android_main(app: slint::android::AndroidApp) {
                 let weak = weak_window.clone();
                 let app_for_duplicates = bridge_app.clone();
                 let groups_store = Arc::clone(&duplicate_groups);
+                let trash_supported = android_bridge::supports_trash_requests(&bridge_app);
+                let duplicate_action_label = if trash_supported {
+                    "Move extra copies to Android Trash"
+                } else {
+                    "Android 11+ required for Trash"
+                };
                 let workers = std::thread::available_parallelism()
                     .map(usize::from)
                     .unwrap_or(2)
@@ -680,7 +686,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     window.set_selected_duplicate_group_id("".into());
                     window.set_selected_duplicate_keep_id("".into());
                     window.set_duplicate_action_enabled(false);
-                    window.set_duplicate_action_label("Move extra copies to Android Trash".into());
+                    window.set_duplicate_action_label(duplicate_action_label.into());
                     window.set_activity_summary(format!("Running exact duplicate review for {} indexed items…", scanned.len()).into());
                     window.set_status_message(format!(
                         "Hashing {} files with up to {} workers… originals remain untouched.",
@@ -776,8 +782,13 @@ fn android_main(app: slint::android::AndroidApp) {
                 }
                 let rows = duplicate_member_rows(group, &keep_id);
                 window.set_duplicate_members(slint::ModelRc::from(rows.as_slice()));
-                window.set_duplicate_action_enabled(group.media.len() > 1);
-                window.set_status_message("Keeper selected. The other exact matches will be sent to Android Trash after system approval.".into());
+                let trash_supported = android_bridge::supports_trash_requests(&bridge_app);
+                window.set_duplicate_action_enabled(group.media.len() > 1 && trash_supported);
+                window.set_status_message(if trash_supported {
+                    "Keeper selected. Android will ask for approval before moving the other exact matches to Trash.".into()
+                } else {
+                    "Moving matches to Android Trash requires Android 11 or newer. No files were changed.".into()
+                });
             }
             "duplicate-apply" => {
                 let Some(window) = weak_window.upgrade() else { return; };
