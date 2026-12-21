@@ -20,6 +20,7 @@ use crate::identity::IdentityProfile;
 const PERMISSION_GRANTED: i32 = 0;
 const REQUEST_MEDIA_PERMISSION_CODE: i32 = 4403;
 const REQUEST_DELETE_MEDIA_CODE: i32 = 4404;
+const REQUEST_TRASH_MEDIA_CODE: i32 = 4406;
 const REQUEST_NOTIFICATION_PERMISSION_CODE: i32 = 4405;
 const MAX_GALLERY_ITEMS: usize = 50_000;
 
@@ -836,6 +837,89 @@ pub fn request_delete_media(app: &AndroidApp, content_uri: &str) -> Result<(), S
         )?;
         Ok(())
     }).map_err(|error| format!("Android could not open its delete confirmation: {error}"))
+}
+
+/// Whether this Android release exposes the scoped MediaStore trash-consent API.
+pub fn supports_trash_requests(app: &AndroidApp) -> bool {
+    with_activity(app, |env, _activity| sdk_version(env).map(|sdk| sdk >= 30))
+        .unwrap_or(false)
+}
+
+/// Ask Android to move a batch of exact duplicates to system Trash. This only
+/// opens Android's confirmation UI; MetaClean never directly deletes MediaStore rows.
+pub fn request_trash_media(app: &AndroidApp, content_uris: &[String]) -> Result<(), String> {
+    if content_uris.is_empty() {
+        return Err("Choose at least one duplicate copy to move to Trash.".into());
+    }
+    for content_uri in content_uris {
+        let allowed = content_uri.starts_with("content://media/external/images/media/")
+            || content_uri.starts_with("content://media/external/video/media/")
+            || content_uri.starts_with("content://media/external/audio/media/");
+        if !allowed {
+            return Err("Only currently indexed MediaStore items can be moved to Trash.".into());
+        }
+    }
+    let sdk = with_activity(app, |env, _activity| sdk_version(env))
+        .map_err(|error| error.to_string())?;
+    if sdk < 30 {
+        return Err("Android 10 and older does not support the scoped Trash confirmation. No files were changed.".into());
+    }
+
+    with_activity(app, |env, activity| {
+        let resolver = env.call_method(
+            activity,
+            jni::jni_str!("getContentResolver"),
+            jni::jni_sig!("()Landroid/content/ContentResolver;"),
+            &[],
+        )?.l()?;
+        let uris = env.new_object(
+            jni::jni_str!("java/util/ArrayList"),
+            jni::jni_sig!("()V"),
+            &[],
+        )?;
+        for content_uri in content_uris {
+            let uri_string = env.new_string(content_uri)?;
+            let uri = env.call_static_method(
+                jni::jni_str!("android/net/Uri"),
+                jni::jni_str!("parse"),
+                jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                &[JValue::Object(&uri_string)],
+            )?.l()?;
+            env.call_method(
+                &uris,
+                jni::jni_str!("add"),
+                jni::jni_sig!("(Ljava/lang/Object;)Z"),
+                &[JValue::Object(&uri)],
+            )?;
+        }
+        let pending = env.call_static_method(
+            jni::jni_str!("android/provider/MediaStore"),
+            jni::jni_str!("createTrashRequest"),
+            jni::jni_sig!("(Landroid/content/ContentResolver;Ljava/util/Collection;Z)Landroid/app/PendingIntent;"),
+            &[JValue::Object(&resolver), JValue::Object(&uris), JValue::Bool(true)],
+        )?.l()?;
+        let sender = env.call_method(
+            &pending,
+            jni::jni_str!("getIntentSender"),
+            jni::jni_sig!("()Landroid/content/IntentSender;"),
+            &[],
+        )?.l()?;
+        let fill_in_intent = JObject::null();
+        env.call_method(
+            activity,
+            jni::jni_str!("startIntentSenderForResult"),
+            jni::jni_sig!("(Landroid/content/IntentSender;ILandroid/content/Intent;III)V"),
+            &[
+                JValue::Object(&sender),
+                JValue::Int(REQUEST_TRASH_MEDIA_CODE),
+                JValue::Object(&fill_in_intent),
+                JValue::Int(0),
+                JValue::Int(0),
+                JValue::Int(0),
+            ],
+        )?;
+        Ok(())
+    }).map_err(|error| format!("Android could not open its Trash confirmation: {error}"))
 }
 
 /// Query scoped MediaStore image/video collections. The scanner never crawls the
