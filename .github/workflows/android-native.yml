@@ -10,7 +10,7 @@ on:
       - "android-rust/**"
       - "android/**"
       - "scripts/**"
-      - ".github/workflows/android-native.yml"
+      - ".github/workflows/**"
   workflow_dispatch:
 
 permissions:
