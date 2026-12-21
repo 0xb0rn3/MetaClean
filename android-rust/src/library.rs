@@ -52,7 +52,7 @@ pub fn classify_path(path: &Path) -> FileKind {
 pub fn is_noise_path(path: &Path) -> bool {
     const NOISE_DIRS: &[&str] = &[
         ".thumbnails", ".cache", "cache", "caches", "tmp", "temp", "thumbnails",
-        "metaclean duplicate review",
+        "metaclean duplicate review", ".metaclean-duplicate-review",
         "lost+found", "$recycle.bin", "recycle.bin",
     ];
     const NOISE_FILES: &[&str] = &[".nomedia", ".ds_store", "thumbs.db", "desktop.ini"];
