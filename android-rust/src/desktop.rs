@@ -201,7 +201,9 @@ fn scan_library(root: &Path) -> Result<Vec<DesktopItem>, String> {
     });
 
     if inaccessible > 0 {
-        eprintln!("MetaClean skipped {inaccessible} inaccessible paths while indexing.");
+        return Err(format!(
+            "Could not inspect {inaccessible} paths in the selected folder. Duplicate scanning and Clean were stopped because some copies may be hidden by the current permissions."
+        ));
     }
     Ok(items)
 }
@@ -1925,6 +1927,21 @@ mod duplicate_trash_tests {
         assert!(skipped.is_empty());
         assert!(normal.exists(), "the copy in the selected library should remain");
         assert!(!old_review.exists(), "the old review-folder copy should be trashed");
+    }
+
+    #[test]
+    fn duplicate_scan_fails_closed_when_any_file_cannot_be_opened() {
+        let missing = PathBuf::from("/this/path/does/not/exist/MetaClean-check.jpg");
+        let item = DesktopItem {
+            path: missing,
+            name: "MetaClean-check.jpg".into(),
+            extension: "jpg".into(),
+            size_bytes: 1,
+            modified_epoch_seconds: 0,
+            kind: DesktopKind::Photo,
+        };
+        let error = find_duplicate_groups(&[item]).unwrap_err();
+        assert!(error.contains("could not open for duplicate verification"));
     }
 
     #[test]
