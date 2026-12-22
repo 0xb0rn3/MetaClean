@@ -348,7 +348,7 @@ fn duplicate_group_rows(groups: &[DuplicateGroup], selected_id: &str) -> Vec<Dup
         title: format!("Group {} · {} identical copies", index + 1, group.media.len()).into(),
         detail: format!(
             "KEEP: {} · {} extra copies · {} each",
-            group.media.first().map(|member| member.display_name.as_str()).unwrap_or("first verified copy"),
+            default_duplicate_keeper(group).map(|member| member.display_name.as_str()).unwrap_or("first verified copy"),
             group.media.len().saturating_sub(1),
             format_bytes(group.size_bytes)
         ).into(),
@@ -431,6 +431,19 @@ fn send_to_system_trash(_path: &Path) -> Result<(), String> {
     Err("This platform does not expose a supported system Trash service. No files were deleted.".into())
 }
 
+fn is_legacy_duplicate_review_path(path: &str) -> bool {
+    Path::new(path).components().any(|component| {
+        let name = component.as_os_str().to_string_lossy().to_ascii_lowercase();
+        name == "metaclean duplicate review" || name == ".metaclean-duplicate-review"
+    })
+}
+
+fn default_duplicate_keeper(group: &DuplicateGroup) -> Option<&HashedMedia> {
+    group.media.iter()
+        .find(|member| !is_legacy_duplicate_review_path(&member.media_store_id))
+        .or_else(|| group.media.first())
+}
+
 fn move_duplicates_to_trash_with<F>(
     root: &Path,
     groups: &[DuplicateGroup],
@@ -445,7 +458,7 @@ where
     for group in groups {
         let keeper = group.media.iter()
             .find(|member| preferred_keep_ids.contains(&member.media_store_id))
-            .or_else(|| group.media.first());
+            .or_else(|| default_duplicate_keeper(group));
         let Some(keeper) = keeper else { continue; };
 
         let keeper_path = PathBuf::from(&keeper.media_store_id);
@@ -1863,6 +1876,55 @@ mod duplicate_trash_tests {
         assert_eq!(skipped.len(), 1);
         assert!(keeper.exists());
         assert_eq!(fs::read(extra).unwrap(), b"changed after scan");
+    }
+
+    #[test]
+    fn old_review_folder_copy_is_not_preferred_over_library_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Pictures");
+        let review = root.join("MetaClean Duplicate Review");
+        fs::create_dir_all(&review).unwrap();
+        let normal = root.join("camera.jpg");
+        let old_review = review.join("camera.jpg");
+        let bytes = b"identical media payload";
+        fs::write(&normal, bytes).unwrap();
+        fs::write(&old_review, bytes).unwrap();
+        let digest = sha256_reader(&bytes[..]).unwrap();
+        let hash = hex_digest(&digest.sha256);
+        let group = DuplicateGroup {
+            sha256: hash.clone(),
+            size_bytes: digest.bytes_read,
+            media: vec![
+                HashedMedia {
+                    media_store_id: old_review.display().to_string(),
+                    display_name: "camera.jpg".into(),
+                    size_bytes: digest.bytes_read,
+                    sha256: hash.clone(),
+                },
+                HashedMedia {
+                    media_store_id: normal.display().to_string(),
+                    display_name: "camera.jpg".into(),
+                    size_bytes: digest.bytes_read,
+                    sha256: hash,
+                },
+            ],
+            reclaimable_bytes: digest.bytes_read,
+        };
+        let trash = temp.path().join("Trash");
+        fs::create_dir_all(&trash).unwrap();
+        let (moved, skipped) = move_duplicates_to_trash_with(
+            &root,
+            &[group],
+            &std::collections::HashSet::new(),
+            |source| {
+                let destination = trash.join("old-review-copy.jpg");
+                fs::rename(source, destination).map_err(|error| error.to_string())
+            },
+        ).unwrap();
+        assert_eq!(moved, 1);
+        assert!(skipped.is_empty());
+        assert!(normal.exists(), "the copy in the selected library should remain");
+        assert!(!old_review.exists(), "the old review-folder copy should be trashed");
     }
 
     #[test]
