@@ -257,6 +257,21 @@ fn clean_mp4_to_copy_streaming(
         let output_digest = sha256_reader(staged_file)?;
         let output_hash = hex_digest(&output_digest.sha256);
 
+        if output_hash == before_hash {
+            fs::remove_file(&stage)?;
+            return Ok(CleanSummary {
+                source_sha256: before_hash.clone(),
+                output_sha256: output_hash,
+                source_bytes,
+                output_bytes: written_bytes,
+                removed_segments: 0,
+                content_credentials_removed: remove_content_credentials,
+                changed: false,
+                output_path: source.to_path_buf(),
+                backup_path: None,
+            });
+        }
+
         publish_staged_file(&stage, destination)?;
 
         Ok(CleanSummary {
@@ -320,6 +335,19 @@ pub fn clean_to_copy(
     }
     let output_digest = sha256_reader(io::Cursor::new(&output))?;
     let output_hash = hex_digest(&output_digest.sha256);
+    if output_hash == before_hash {
+        return Ok(CleanSummary {
+            source_sha256: before_hash,
+            output_sha256: output_hash,
+            source_bytes,
+            output_bytes: source_bytes,
+            removed_segments: 0,
+            content_credentials_removed: remove_content_credentials,
+            changed: false,
+            output_path: source.to_path_buf(),
+            backup_path: None,
+        });
+    }
     write_new_file(destination, &output)?;
 
     Ok(CleanSummary {
@@ -367,6 +395,19 @@ pub fn clean_to_copy_with_profile(
     }
     let output_digest = sha256_reader(io::Cursor::new(&output))?;
     let output_hash = hex_digest(&output_digest.sha256);
+    if output_hash == before_hash {
+        return Ok(CleanSummary {
+            source_sha256: before_hash,
+            output_sha256: output_hash,
+            source_bytes,
+            output_bytes: source_bytes,
+            removed_segments: 0,
+            content_credentials_removed: remove_content_credentials,
+            changed: false,
+            output_path: source.to_path_buf(),
+            backup_path: None,
+        });
+    }
     write_new_file(destination, &output)?;
 
     let output_report = crate::metadata::inspect(&output)

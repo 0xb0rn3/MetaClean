@@ -247,7 +247,8 @@ export component MainWindow inherits Window {
     in-out property<string> selected-duplicate-group-id: "";
     in-out property<string> selected-duplicate-keep-id: "";
     in-out property<bool> duplicate-action-enabled: false;
-    in-out property<string> duplicate-action-label: "Move extra copies to the review folder";
+    in-out property<string> duplicate-action-label: "Move extra copies to system Trash";
+    in-out property<bool> duplicate-all-selected: false;
     in-out property<string> rewrite-limit-label: "512 MiB";
     in-out property<bool> can-edit-identity: false;
     in-out property<string> root-path: "";
@@ -1063,6 +1064,12 @@ export component MainWindow inherits Window {
                         }
                     }
                     Text { text: "EXACT DUPLICATE GROUPS"; color: Theme.dim; font-size: 10px; letter-spacing: 1px; }
+                    Btn {
+                        enabled: root.duplicate-groups.length > 0;
+                        primary: root.duplicate-all-selected;
+                        label: root.duplicate-all-selected ? "All duplicate groups selected · Clear" : "Select all duplicate groups";
+                        clicked => { root.action("duplicate-select-all"); }
+                    }
                     if root.duplicate-groups.length == 0 : Text {
                         text: "Run a scan to list byte-identical copies here. You decide what stays and what happens to the extras.";
                         color: Theme.muted;
@@ -1092,7 +1099,7 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    if root.selected-duplicate-group-id != "" : Rectangle {
+                    if root.selected-duplicate-group-id != "" || root.duplicate-all-selected : Rectangle {
                         vertical-stretch: 0;
                         background: Theme.surface;
                         border-color: Theme.line;
@@ -1101,8 +1108,16 @@ export component MainWindow inherits Window {
                         VerticalLayout {
                             padding: 12px;
                             spacing: 8px;
-                            Text { text: "CHOOSE THE COPY TO KEEP"; color: Theme.accent; font-size: 10px; letter-spacing: 1px; }
-                            Text { text: "Select the original you want to keep. MetaClean will only act on the other exact matches in this group."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                            Text {
+                                text: root.duplicate-all-selected ? "ALL DUPLICATE GROUPS SELECTED" : "CHOOSE THE COPY TO KEEP";
+                                color: Theme.accent; font-size: 10px; letter-spacing: 1px;
+                            }
+                            Text {
+                                text: root.duplicate-all-selected
+                                    ? "One copy in each group is marked KEEP automatically. Every other exact match will be sent to your system Trash."
+                                    : "Choose the copy to keep. Only the other exact matches in this group will be sent to system Trash.";
+                                color: Theme.muted; font-size: 11px; wrap: word-wrap;
+                            }
                             for member in root.duplicate-members : Rectangle {
                                 height: 64px;
                                 vertical-stretch: 0;
@@ -1141,8 +1156,8 @@ export component MainWindow inherits Window {
                             }
                             Text {
                                 text: root.is-desktop
-                                    ? "Extras are moved into a hidden review folder inside your chosen library. You can restore them from your file manager."
-                                    : "Extras are sent to Android Trash. Android asks for permission before moving anything; you can cancel in that system prompt.";
+                                    ? "Extra copies are sent to the Windows Recycle Bin or Linux Trash. You can restore them from there."
+                                    : "Android asks for approval before moving extra copies to Trash. You can cancel in the system prompt.";
                                 color: Theme.dim;
                                 font-size: 10px;
                                 wrap: word-wrap;
@@ -1176,7 +1191,7 @@ export component MainWindow inherits Window {
                         }
                     }
                     Text {
-                        text: "Duplicate review compares file contents. It never deletes or changes your originals.";
+                        text: "Only byte-identical SHA-256 matches are grouped. One copy stays as KEEP; extras go to system Trash. Similar-looking photos are review-only.";
                         color: Theme.dim;
                         font-size: 11px;
                         wrap: word-wrap;
@@ -1185,7 +1200,7 @@ export component MainWindow inherits Window {
                 if root.active-page == "Settings" : VerticalLayout {
                     vertical-stretch: 0;
                     spacing: 12px;
-                    Text { text: "Cleaning always writes a verified copy. Original files are never changed."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    Text { text: "Clean creates a verified copy when metadata changes are needed. Already-clean files are kept without making another copy. Exact duplicate extras are sent to system Trash; your selected source remains as a recovery copy."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
                     Text { text: "PREFERENCES"; color: Theme.dim; font-size: 12px; letter-spacing: 1px; }
                     ToggleRow {
                         label: "Completion notifications";

@@ -52,7 +52,6 @@ pub fn classify_path(path: &Path) -> FileKind {
 pub fn is_noise_path(path: &Path) -> bool {
     const NOISE_DIRS: &[&str] = &[
         ".thumbnails", ".cache", "cache", "caches", "tmp", "temp", "thumbnails",
-        "metaclean duplicate review", ".metaclean-duplicate-review",
         "lost+found", "$recycle.bin", "recycle.bin",
     ];
     const NOISE_FILES: &[&str] = &[".nomedia", ".ds_store", "thumbs.db", "desktop.ini"];
@@ -63,6 +62,8 @@ pub fn is_noise_path(path: &Path) -> bool {
         .map(|component| component.as_os_str().to_string_lossy().to_ascii_lowercase())
         .collect();
     if parts.iter().any(|part| NOISE_DIRS.contains(&part.as_str()))
+        || parts.iter().any(|part| part == ".trash" || part.starts_with(".trash-"))
+        || parts.windows(3).any(|parts| parts[0] == ".local" && parts[1] == "share" && parts[2] == "trash")
         || parts.windows(2).any(|pair| pair[0] == "android" && (pair[1] == "data" || pair[1] == "obb"))
     {
         return true;
@@ -106,5 +107,9 @@ mod tests {
         assert!(is_noise_path(Path::new("/library/.thumbnails/a.jpg")));
         assert!(is_noise_path(Path::new("/library/photo.jpg.crdownload")));
         assert!(!is_noise_path(Path::new("/library/photo.jpg")));
+        assert!(!is_noise_path(Path::new("/library/MetaClean Duplicate Review/extra.jpg")));
+        assert!(!is_noise_path(Path::new("/library/.metaclean-duplicate-review/extra.jpg")));
+        assert!(is_noise_path(Path::new("/home/test/.local/share/Trash/files/photo.jpg")));
+        assert!(is_noise_path(Path::new("/media/card/.Trash-1000/files/photo.jpg")));
     }
 }

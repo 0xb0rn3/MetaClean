@@ -461,10 +461,67 @@ fn android_main(app: slint::android::AndroidApp) {
                 let query_after = window.get_search_query().to_string();
                 let limit_after = window.get_visible_media_limit().max(48) as usize;
                 std::thread::spawn(move || {
+                    let preferred_keep_ids: HashSet<String> = targets.iter()
+                        .map(|item| item.media_store_id.clone())
+                        .collect();
+                    match android_duplicate_trash_preflight(&app, &preferred_keep_ids, None) {
+                        Ok(count) if count > 0 => {
+                            let weak_notice = weak.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(window) = weak_notice.upgrade() {
+                                    window.set_activity_summary(format!("{} exact duplicate copies were selected for Android Trash. Approve the system prompt, then run Clean again to finish cleaning the kept files.", count).into());
+                                    window.set_status_message(format!("Android Trash approval opened for {count} extra copies. No cleaned copies were created yet.").into());
+                                }
+                            });
+                            return;
+                        }
+                        Err(error) => {
+                            let weak_notice = weak.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(window) = weak_notice.upgrade() {
+                                    window.set_activity_summary(format!("Clean paused: {error}. No cleaned copies were created.").into());
+                                    window.set_status_message("Duplicate cleanup must finish before Clean can continue.".into());
+                                }
+                            });
+                            return;
+                        }
+                        Ok(_) => {}
+                    }
+
+                    let latest_items = match android_bridge::scan_gallery(&app) {
+                        Ok(latest) => latest,
+                        Err(error) => {
+                            let weak_notice = weak.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(window) = weak_notice.upgrade() {
+                                    window.set_status_message(format!("Could not refresh the gallery after duplicate cleanup: {error}. Run Gallery scan and retry.").into());
+                                }
+                            });
+                            return;
+                        }
+                    };
+                    let latest_ids: HashSet<String> = latest_items.iter()
+                        .map(|item| item.media_store_id.clone())
+                        .collect();
+                    let targets: Vec<MediaItem> = targets.into_iter()
+                        .filter(|item| latest_ids.contains(&item.media_store_id))
+                        .collect();
+                    if targets.is_empty() {
+                        let weak_notice = weak.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak_notice.upgrade() {
+                                window.set_status_message("No selected copies remain after duplicate cleanup. Select the kept copy and run Clean again.".into());
+                            }
+                        });
+                        return;
+                    }
+
                     let mut success_count = 0usize;
+                    let mut kept_count = 0usize;
                     let mut failed = Vec::new();
                     let mut removed_total = 0usize;
                     let mut bytes_total = 0u64;
+                    let total = targets.len();
                     for (index, item) in targets.iter().enumerate() {
                         let weak_progress = weak.clone();
                         let progress = format!("Cleaning {} of {} · {}", index + 1, total, item.display_name);
@@ -474,6 +531,10 @@ fn android_main(app: slint::android::AndroidApp) {
                             }
                         });
                         match android_bridge::export_clean_copy(&app, &item.content_uri, &item.display_name, remove_c2pa) {
+                            Ok((uri, _removed, bytes)) if uri == item.content_uri => {
+                                kept_count += 1;
+                                bytes_total = bytes_total.saturating_add(bytes);
+                            }
                             Ok((_uri, removed, bytes)) => {
                                 success_count += 1;
                                 removed_total += removed;
@@ -482,13 +543,29 @@ fn android_main(app: slint::android::AndroidApp) {
                             Err(error) => failed.push(format!("{}: {}", item.display_name, error.lines().next().unwrap_or("Unknown error"))),
                         }
                     }
+                    let mut post_trash_pending = 0usize;
+                    if success_count > 0 {
+                        match android_bridge::scan_gallery(&app) {
+                            Ok(fresh) => {
+                                let preferred_cleaned_ids: HashSet<String> = fresh.iter()
+                                    .filter(|item| item.display_name.to_ascii_lowercase().starts_with("cleaned-"))
+                                    .map(|item| item.media_store_id.clone())
+                                    .collect();
+                                match android_duplicate_trash_preflight(&app, &preferred_cleaned_ids, None) {
+                                    Ok(count) => post_trash_pending = count,
+                                    Err(error) => failed.push(format!("Post-clean duplicate cleanup: {error}")),
+                                }
+                            }
+                            Err(error) => failed.push(format!("Post-clean gallery refresh: {error}")),
+                        }
+                    }
                     if success_count > 0 {
                         let notifications_enabled = settings_after.lock()
                             .map(|value| value.notifications_enabled).unwrap_or(false);
                         if notifications_enabled {
                             android_bridge::post_notification(
                                 &app, "MetaClean · cleaning finished".into(),
-                                format!("{} verified copies created · {} bytes · originals unchanged.", success_count, format_bytes(bytes_total)),
+                                format!("{} cleaned copies · {} already clean · {} duplicate copies awaiting Trash approval · {} bytes.", success_count, kept_count, post_trash_pending, format_bytes(bytes_total)),
                             );
                         }
                     }
@@ -506,11 +583,11 @@ fn android_main(app: slint::android::AndroidApp) {
                         .unwrap_or("Some files could not be cleaned");
                     let short_error: String = common_error.chars().take(112).collect();
                     let summary = if failures == 0 {
-                        format!("Batch cleaning complete · {success_count} verified copies · {} metadata segments removed · {} bytes. Originals unchanged.", removed_total, format_bytes(bytes_total))
+                        format!("Cleaning complete · {success_count} CLEANED copies · {kept_count} KEEP (already clean) · {} metadata segments removed · {} processed bytes · {post_trash_pending} duplicate copies awaiting Android Trash approval.", removed_total, format_bytes(bytes_total))
                     } else {
-                        format!("Cleaning finished · {success_count} copies created · {failures} failed. {short_error}. Originals unchanged.")
+                        format!("Cleaning finished · {success_count} CLEANED · {kept_count} KEEP · {failures} NOT CLEANED. {short_error}. Unsuccessful files were left untouched.")
                     };
-                    let status = format!("Cleaned {success_count}/{total} selected files · originals unchanged.");
+                    let status = format!("CLEANED {success_count} · KEEP {kept_count} · NOT CLEANED {failures} · {post_trash_pending} awaiting Trash approval");
                     let items_for_ui = next_items.clone();
                     let cache_for_ui = Arc::clone(&thumbnails_after);
                     let tab_for_queue = tab_after.clone();
@@ -665,50 +742,89 @@ fn android_main(app: slint::android::AndroidApp) {
                 }
             }
             "Activity" => {
-                let scanned = items.lock().map(|items| items.clone()).unwrap_or_default();
                 let weak = weak_window.clone();
                 let app_for_duplicates = bridge_app.clone();
                 let groups_store = Arc::clone(&duplicate_groups);
+                let items_store = Arc::clone(&items);
                 let trash_supported = android_bridge::supports_trash_requests(&bridge_app);
                 let duplicate_action_label = if trash_supported {
                     "Move extra copies to Android Trash"
                 } else {
                     "Android 11+ required for Trash"
                 };
-                let workers = std::thread::available_parallelism()
-                    .map(usize::from)
-                    .unwrap_or(2)
-                    .clamp(1, 8)
-                    .min(scanned.len().max(1));
                 if let Some(window) = weak_window.upgrade() {
                     window.set_duplicate_groups(slint::ModelRc::from(Vec::<DuplicateGroupRow>::new().as_slice()));
                     window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
                     window.set_selected_duplicate_group_id("".into());
                     window.set_selected_duplicate_keep_id("".into());
+                    window.set_duplicate_all_selected(false);
                     window.set_duplicate_action_enabled(false);
                     window.set_duplicate_action_label(duplicate_action_label.into());
-                    window.set_activity_summary(format!("Running exact duplicate review for {} indexed items…", scanned.len()).into());
-                    window.set_status_message(format!(
-                        "Hashing {} files with up to {} workers… originals remain untouched.",
-                        scanned.len(), workers
-                    ).into());
+                    window.set_activity_summary("Refreshing the gallery before the exact duplicate scan…".into());
+                    window.set_status_message("Checking current gallery items, including the result of any previous Trash approval…".into());
                 }
                 std::thread::spawn(move || {
+                    let scanned = match android_bridge::scan_gallery(&app_for_duplicates) {
+                        Ok(scanned) => scanned,
+                        Err(error) => {
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(window) = weak.upgrade() {
+                                    window.set_activity_summary(format!("Gallery refresh failed: {error}").into());
+                                    window.set_status_message(format!("Could not refresh the gallery before duplicate scanning: {error}").into());
+                                }
+                            });
+                            return;
+                        }
+                    };
+                    if let Ok(mut saved) = items_store.lock() { *saved = scanned.clone(); }
+                    let workers = std::thread::available_parallelism()
+                        .map(usize::from)
+                        .unwrap_or(2)
+                        .clamp(1, 8)
+                        .min(scanned.len().max(1));
+                    let _ = slint::invoke_from_event_loop({
+                        let weak_progress = weak.clone();
+                        let count = scanned.len();
+                        move || {
+                            if let Some(window) = weak_progress.upgrade() {
+                                window.set_activity_summary(format!("Running exact duplicate review for {count} current gallery items…").into());
+                                window.set_status_message(format!("Hashing {count} files with up to {workers} workers… originals remain untouched.").into());
+                            }
+                        }
+                    });
                     use std::sync::atomic::{AtomicUsize, Ordering};
                     let next_index = AtomicUsize::new(0);
                     let hashed = Mutex::new(Vec::new());
+                    let failures = Mutex::new(Vec::new());
                     std::thread::scope(|scope| {
                         for _ in 0..workers {
                             let app = app_for_duplicates.clone();
                             let next_index = &next_index;
                             let hashed = &hashed;
+                            let failures = &failures;
                             let scanned = &scanned;
                             scope.spawn(move || {
                                 loop {
                                     let index = next_index.fetch_add(1, Ordering::Relaxed);
                                     let Some(item) = scanned.get(index) else { break; };
-                                    let Ok(file) = android_bridge::open_media_file(&app, &item.content_uri) else { continue; };
-                                    let Ok(digest) = hash::sha256_reader(file) else { continue; };
+                                    let file = match android_bridge::open_media_file(&app, &item.content_uri) {
+                                        Ok(file) => file,
+                                        Err(error) => {
+                                            if let Ok(mut failed) = failures.lock() {
+                                                failed.push(format!("{}: could not open ({error})", item.display_name));
+                                            }
+                                            continue;
+                                        }
+                                    };
+                                    let digest = match hash::sha256_reader(file) {
+                                        Ok(digest) => digest,
+                                        Err(error) => {
+                                            if let Ok(mut failed) = failures.lock() {
+                                                failed.push(format!("{}: could not hash ({error})", item.display_name));
+                                            }
+                                            continue;
+                                        }
+                                    };
                                     if let Ok(mut results) = hashed.lock() {
                                         results.push(duplicates::HashedMedia {
                                             media_store_id: item.media_store_id.clone(),
@@ -721,6 +837,24 @@ fn android_main(app: slint::android::AndroidApp) {
                             });
                         }
                     });
+                    let failures = failures.into_inner().unwrap_or_default();
+                    if !failures.is_empty() {
+                        let error = format!(
+                            "Could not verify {} gallery files, so the duplicate scan was stopped: {}",
+                            failures.len(),
+                            failures.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+                        );
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak.upgrade() {
+                                if let Ok(mut current) = groups_store.lock() { current.clear(); }
+                                window.set_duplicate_groups(slint::ModelRc::from(Vec::<DuplicateGroupRow>::new().as_slice()));
+                                window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
+                                window.set_activity_summary(error.clone().into());
+                                window.set_status_message(error.into());
+                            }
+                        });
+                        return;
+                    }
                     let hashed = hashed.into_inner().unwrap_or_default();
                     let grouped = duplicates::exact_groups(hashed);
                     let reclaimable = grouped.iter().map(|group| group.reclaimable_bytes).sum::<u64>();
@@ -742,6 +876,7 @@ fn android_main(app: slint::android::AndroidApp) {
                             window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
                             window.set_selected_duplicate_group_id("".into());
                             window.set_selected_duplicate_keep_id("".into());
+                            window.set_duplicate_all_selected(false);
                             window.set_duplicate_action_enabled(false);
                             window.set_activity_summary(summary.into());
                             window.set_status_message(format!("Exact duplicate scan complete · {workers} workers · originals untouched. Select a group to review it.").into());
@@ -749,8 +884,36 @@ fn android_main(app: slint::android::AndroidApp) {
                     });
                 });
             }
+            "duplicate-select-all" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
+                if groups.is_empty() {
+                    window.set_duplicate_all_selected(false);
+                    window.set_duplicate_action_enabled(false);
+                    window.set_status_message("Run an exact duplicate scan first. No duplicate groups are available.".into());
+                    return;
+                }
+                let select_all = !window.get_duplicate_all_selected();
+                window.set_duplicate_all_selected(select_all);
+                window.set_selected_duplicate_group_id("".into());
+                window.set_selected_duplicate_keep_id("".into());
+                window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
+                window.set_duplicate_action_enabled(select_all);
+                window.set_duplicate_action_label(if select_all {
+                    format!("Move all extra copies to Android Trash · {} groups", groups.len()).into()
+                } else {
+                    "Move extra copies to Android Trash".into()
+                });
+                window.set_status_message(if select_all {
+                    format!("All {} duplicate groups selected. One copy per group will be kept automatically; all other exact matches will be sent to Android Trash.", groups.len()).into()
+                } else {
+                    "Select all cleared. Choose a group to pick a specific copy to keep.".into()
+                });
+            }
             "duplicate-select-group" => {
                 let Some(window) = weak_window.upgrade() else { return; };
+                window.set_duplicate_all_selected(false);
+                window.set_duplicate_action_label("Move extra copies to Android Trash".into());
                 let group_id = window.get_selected_duplicate_group_id().to_string();
                 let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
                 let Some(group) = groups.iter().find(|group| group.sha256 == group_id) else {
@@ -792,52 +955,68 @@ fn android_main(app: slint::android::AndroidApp) {
             }
             "duplicate-apply" => {
                 let Some(window) = weak_window.upgrade() else { return; };
-                let group_id = window.get_selected_duplicate_group_id().to_string();
-                let keep_id = window.get_selected_duplicate_keep_id().to_string();
-                if group_id.is_empty() || keep_id.is_empty() {
-                    window.set_duplicate_action_enabled(false);
-                    window.set_status_message("Choose a duplicate group and the copy to keep first.".into());
-                    return;
-                }
+                let all_selected = window.get_duplicate_all_selected();
                 let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
-                let Some(group) = groups.into_iter().find(|group| group.sha256 == group_id) else {
-                    window.set_duplicate_action_enabled(false);
-                    window.set_status_message("That duplicate group is no longer available. Run the scan again.".into());
-                    return;
-                };
-                if !group.media.iter().any(|member| member.media_store_id == keep_id) {
-                    window.set_duplicate_action_enabled(false);
-                    window.set_status_message("The selected keeper is not part of this duplicate group.".into());
-                    return;
-                }
-                let extra_ids: Vec<String> = group.media.iter()
-                    .filter(|member| member.media_store_id != keep_id)
-                    .map(|member| member.media_store_id.clone())
-                    .collect();
-                let indexed = items.lock().map(|saved| saved.clone()).unwrap_or_default();
-                let mut content_uris = Vec::with_capacity(extra_ids.len());
-                for id in &extra_ids {
-                    let Some(item) = indexed.iter().find(|item| item.media_store_id == *id) else {
+                let (preferred_keep_ids, only_group_hash) = if all_selected {
+                    (HashSet::new(), None)
+                } else {
+                    let group_id = window.get_selected_duplicate_group_id().to_string();
+                    let keep_id = window.get_selected_duplicate_keep_id().to_string();
+                    let Some(group) = groups.iter().find(|group| group.sha256 == group_id) else {
                         window.set_duplicate_action_enabled(false);
-                        window.set_status_message("One or more duplicates are no longer accessible. Scan again before taking action.".into());
+                        window.set_status_message("That duplicate group is no longer available. Run the scan again.".into());
                         return;
                     };
-                    content_uris.push(item.content_uri.clone());
+                    if !group.media.iter().any(|member| member.media_store_id == keep_id) {
+                        window.set_duplicate_action_enabled(false);
+                        window.set_status_message("Choose which copy to keep before moving duplicates.".into());
+                        return;
+                    }
+                    (HashSet::from([keep_id]), Some(group_id))
+                };
+                if groups.is_empty() {
+                    window.set_duplicate_action_enabled(false);
+                    window.set_status_message("No duplicate groups are available to move.".into());
+                    return;
                 }
                 if !android_bridge::supports_trash_requests(&bridge_app) {
                     window.set_duplicate_action_enabled(false);
                     window.set_status_message("Moving duplicates to Android Trash requires Android 11 or newer. No files were changed.".into());
                     return;
                 }
+
                 window.set_duplicate_action_enabled(false);
-                window.set_status_message(format!("Opening Android's Trash confirmation for {} extra copies…", content_uris.len()).into());
-                match android_bridge::request_trash_media(&bridge_app, &content_uris) {
-                    Ok(()) => window.set_status_message(format!(
-                        "Android's confirmation is open for {} extra copies. Nothing moves to Trash unless you approve it. Scan again afterward to refresh the results.",
-                        content_uris.len()
-                    ).into()),
-                    Err(error) => window.set_status_message(format!("Could not open Android's Trash confirmation: {error}. No files were changed.").into()),
-                }
+                window.set_status_message("Refreshing and rechecking every exact match before opening Android Trash…".into());
+                let app = bridge_app.clone();
+                let groups_store = Arc::clone(&duplicate_groups);
+                let items_store = Arc::clone(&items);
+                let weak_trash = weak_window.clone();
+                std::thread::spawn(move || {
+                    let result = android_duplicate_trash_preflight(&app, &preferred_keep_ids, only_group_hash.as_deref());
+                    let refreshed = android_bridge::scan_gallery(&app);
+                    if let Ok(scanned) = refreshed.as_ref() {
+                        if let Ok(mut saved) = items_store.lock() { *saved = scanned.clone(); }
+                    }
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(window) = weak_trash.upgrade() {
+                            if let Ok(mut current) = groups_store.lock() { current.clear(); }
+                            window.set_duplicate_groups(slint::ModelRc::from(Vec::<DuplicateGroupRow>::new().as_slice()));
+                            window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
+                            window.set_selected_duplicate_group_id("".into());
+                            window.set_selected_duplicate_keep_id("".into());
+                            window.set_duplicate_all_selected(false);
+                            window.set_duplicate_action_enabled(false);
+                            window.set_duplicate_action_label("Move extra copies to Android Trash".into());
+                            match result {
+                                Ok(0) => window.set_status_message("No exact duplicate extras remain after the fresh scan.".into()),
+                                Ok(count) => window.set_status_message(format!(
+                                    "Android's system Trash confirmation is open for {count} freshly verified extra copies. Approve it, then run Find duplicate files again to confirm only KEEP copies remain."
+                                ).into()),
+                                Err(error) => window.set_status_message(format!("Could not prepare the Trash request: {error}. No files were changed by this request.").into()),
+                            }
+                        }
+                    });
+                });
             }
             "LAN" => {
                 #[cfg(feature = "lan")]
@@ -1022,7 +1201,12 @@ fn duplicate_group_rows(
     groups.iter().take(500).enumerate().map(|(index, group)| DuplicateGroupRow {
         group_id: group.sha256.clone().into(),
         title: format!("Group {} · {} identical copies", index + 1, group.media.len()).into(),
-        detail: format!("{} each · {} potentially reclaimable", format_bytes(group.size_bytes), format_bytes(group.reclaimable_bytes)).into(),
+        detail: format!(
+            "KEEP: {} · {} extra copies · {} each",
+            group.media.first().map(|member| member.display_name.as_str()).unwrap_or("first verified copy"),
+            group.media.len().saturating_sub(1),
+            format_bytes(group.size_bytes)
+        ).into(),
         selected: group.sha256 == selected_id,
     }).collect()
 }
@@ -1038,6 +1222,107 @@ fn duplicate_member_rows(
         detail: format!("Exact match · {}", format_bytes(member.size_bytes)).into(),
         selected_to_keep: member.media_store_id == keep_id,
     }).collect()
+}
+
+#[cfg(target_os = "android")]
+fn android_duplicate_trash_preflight(
+    app: &slint::android::AndroidApp,
+    preferred_keep_ids: &HashSet<String>,
+    only_group_hash: Option<&str>,
+) -> Result<usize, String> {
+    let scanned = android_bridge::scan_gallery(app)?;
+    let workers = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(2)
+        .clamp(1, 8)
+        .min(scanned.len().max(1));
+    let next_index = std::sync::atomic::AtomicUsize::new(0);
+    let hashed = Mutex::new(Vec::new());
+    let failures = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let app = app.clone();
+            let next_index = &next_index;
+            let hashed = &hashed;
+            let failures = &failures;
+            let scanned = &scanned;
+            scope.spawn(move || loop {
+                let index = next_index.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(item) = scanned.get(index) else { break; };
+                let file = match android_bridge::open_media_file(&app, &item.content_uri) {
+                    Ok(file) => file,
+                    Err(error) => {
+                        if let Ok(mut failed) = failures.lock() {
+                            failed.push(format!("{}: could not open ({error})", item.display_name));
+                        }
+                        continue;
+                    }
+                };
+                let digest = match hash::sha256_reader(file) {
+                    Ok(digest) => digest,
+                    Err(error) => {
+                        if let Ok(mut failed) = failures.lock() {
+                            failed.push(format!("{}: could not hash ({error})", item.display_name));
+                        }
+                        continue;
+                    }
+                };
+                if let Ok(mut results) = hashed.lock() {
+                    results.push(duplicates::HashedMedia {
+                        media_store_id: item.media_store_id.clone(),
+                        display_name: item.display_name.clone(),
+                        size_bytes: digest.bytes_read,
+                        sha256: hash::hex_digest(&digest.sha256),
+                    });
+                }
+            });
+        }
+    });
+    let failures = failures.into_inner().unwrap_or_default();
+    if !failures.is_empty() {
+        return Err(format!(
+            "Could not verify {} gallery files, so duplicate cleanup was stopped: {}",
+            failures.len(),
+            failures.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+        ));
+    }
+    let mut groups = duplicates::exact_groups(hashed.into_inner().unwrap_or_default());
+    if let Some(group_hash) = only_group_hash {
+        groups.retain(|group| group.sha256 == group_hash);
+    }
+    if groups.is_empty() {
+        return Ok(0);
+    }
+    if !android_bridge::supports_trash_requests(app) {
+        return Err(format!(
+            "{} exact duplicate groups were found, but Android Trash approval requires Android 11 or newer. Clean was paused; originals remain unchanged.",
+            groups.len()
+        ));
+    }
+
+    let uri_by_id: HashMap<String, String> = scanned.iter()
+        .map(|item| (item.media_store_id.clone(), item.content_uri.clone()))
+        .collect();
+    let mut content_uris = Vec::new();
+    let mut seen = HashSet::new();
+    for group in &groups {
+        let keeper = group.media.iter()
+            .find(|member| preferred_keep_ids.contains(&member.media_store_id))
+            .or_else(|| group.media.first())
+            .ok_or_else(|| "A duplicate group had no keeper candidate.".to_string())?;
+        for member in group.media.iter().filter(|member| member.media_store_id != keeper.media_store_id) {
+            let uri = uri_by_id.get(&member.media_store_id)
+                .ok_or_else(|| format!("{} is no longer in the gallery index. Refresh and retry.", member.display_name))?;
+            if seen.insert(uri.clone()) {
+                content_uris.push(uri.clone());
+            }
+        }
+    }
+    if content_uris.is_empty() {
+        return Ok(0);
+    }
+    android_bridge::request_trash_media(app, &content_uris)?;
+    Ok(content_uris.len())
 }
 
 #[cfg(target_os = "android")]
@@ -1061,19 +1346,64 @@ fn export_android_identity_copy(
         window.set_status_message("Preparing a cleaned copy…".into());
     }
     std::thread::spawn(move || {
+        let preferred_keep_ids = HashSet::from([item.media_store_id.clone()]);
+        match android_duplicate_trash_preflight(&app, &preferred_keep_ids, None) {
+            Ok(count) if count > 0 => {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = weak.upgrade() {
+                        window.set_activity_summary(format!("{} exact duplicate copies were selected for Android Trash. Approve the system prompt, then run Clean again.", count).into());
+                        window.set_status_message(format!("Android Trash approval opened for {count} extra copies. The clean copy has not been created yet.").into());
+                    }
+                });
+                return;
+            }
+            Err(error) => {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = weak.upgrade() {
+                        window.set_activity_summary(format!("Clean paused: {error}").into());
+                        window.set_status_message("Duplicate cleanup must finish before Clean can continue.".into());
+                    }
+                });
+                return;
+            }
+            Ok(_) => {}
+        }
+        let selected_uri = item.content_uri.clone();
         let result = android_bridge::export_identity_copy(&app, &item.content_uri, &item.display_name, &profile, remove_content_credentials);
+        let mut post_trash_pending = 0usize;
+        let mut post_trash_error = None;
+        if let Ok(uri) = result.as_ref() {
+            if uri != &selected_uri {
+                let output_id = android_bridge::scan_gallery(&app).ok()
+                    .and_then(|fresh| fresh.into_iter().find(|entry| &entry.content_uri == uri).map(|entry| entry.media_store_id));
+                match output_id {
+                    Some(output_id) => match android_duplicate_trash_preflight(&app, &HashSet::from([output_id]), None) {
+                        Ok(count) => post_trash_pending = count,
+                        Err(error) => post_trash_error = Some(error),
+                    },
+                    None => post_trash_error = Some("The new cleaned file could not be re-indexed for the final duplicate check.".into()),
+                }
+            }
+        }
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
                 match result {
+                    Ok(uri) if uri == selected_uri => {
+                        window.set_activity_summary(format!("KEEP · {} already matches the selected clean profile. No extra copy was created.", item.display_name).into());
+                        window.set_status_message("KEEP · this file is already clean. No duplicate output was created.".into());
+                    }
+                    Ok(uri) if post_trash_error.is_some() => {
+                        let error = post_trash_error.unwrap_or_default();
+                        window.set_activity_summary(format!("CLEANED · {uri} saved, but duplicate cleanup is incomplete: {error}").into());
+                        window.set_status_message("CLEANED · copy verified; some exact duplicates still need attention.".into());
+                    }
                     Ok(uri) => {
-                        window.set_activity_summary(format!("Cleaned copy saved: {uri}. Original unchanged.").into());
-                        window.set_status_message(
-                            "Cleaned copy saved to your gallery. Your original was not changed.".into()
-                        );
+                        window.set_activity_summary(format!("CLEANED · {uri} saved · {post_trash_pending} exact duplicate copies awaiting Android Trash approval.").into());
+                        window.set_status_message(format!("CLEANED · verified copy saved; {post_trash_pending} duplicates await system Trash approval. Original kept as a recovery copy.").into());
                     }
                     Err(error) => {
-                        window.set_activity_summary(format!("Clean copy could not be created: {error}. Original unchanged.").into());
-                        window.set_status_message(format!("Clean copy failed: {error}").into());
+                        window.set_activity_summary(format!("NOT CLEANED · {error}. Original unchanged.").into());
+                        window.set_status_message(format!("NOT CLEANED · {error}").into());
                     }
                 }
             }

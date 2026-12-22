@@ -616,6 +616,12 @@ pub fn export_identity_copy(
         .map_err(|error| format!("Identity profile failed verification: {error}"))?;
     drop(mapped);
 
+    let output_digest = crate::hash::sha256_reader(std::io::Cursor::new(&output))
+        .map_err(|error| error.to_string())?;
+    if output_digest.sha256 == digest.sha256 && output_digest.bytes_read == digest.bytes_read {
+        return Ok(content_uri.to_string());
+    }
+
     let name = exported_name(original_name);
     let (destination_uri, raw_fd) = insert_pending_image(app, &name, mime_type)?;
     let write_result = (|| -> Result<(), String> {
@@ -720,6 +726,9 @@ pub fn export_clean_copy(
     }
     let expected = crate::hash::sha256_reader(std::io::Cursor::new(&output))
         .map_err(|error| error.to_string())?;
+    if expected.sha256 == before.sha256 && expected.bytes_read == before.bytes_read {
+        return Ok((content_uri.to_string(), 0, source_size));
+    }
     let base = exported_name(original_name);
     let destination_name = format!("cleaned-{}", base);
     let (destination_uri, raw_fd) = if is_image {
@@ -850,6 +859,12 @@ pub fn supports_trash_requests(app: &AndroidApp) -> bool {
 pub fn request_trash_media(app: &AndroidApp, content_uris: &[String]) -> Result<(), String> {
     if content_uris.is_empty() {
         return Err("Choose at least one duplicate copy to move to Trash.".into());
+    }
+    if content_uris.len() > 2_000 {
+        return Err(format!(
+            "Android allows at most 2,000 items in one Trash approval. This scan found {} extra copies. Choose smaller groups and repeat after each approval; no files were changed by this request.",
+            content_uris.len()
+        ));
     }
     for content_uri in content_uris {
         let allowed = content_uri.starts_with("content://media/external/images/media/")
