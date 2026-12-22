@@ -155,6 +155,7 @@ fn scan_library(root: &Path) -> Result<Vec<DesktopItem>, String> {
         .follow_links(false)
         .max_open(64)
         .into_iter()
+        .filter_entry(|entry| entry.depth() == 0 || !crate::library::is_noise_path(entry.path()))
     {
         let entry = match entry {
             Ok(entry) => entry,
