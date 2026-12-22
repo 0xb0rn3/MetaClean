@@ -155,7 +155,6 @@ fn scan_library(root: &Path) -> Result<Vec<DesktopItem>, String> {
         .follow_links(false)
         .max_open(64)
         .into_iter()
-        .filter_entry(|entry| entry.depth() == 0 || entry.file_name().to_string_lossy() != "MetaClean Duplicate Review")
     {
         let entry = match entry {
             Ok(entry) => entry,
@@ -348,117 +347,166 @@ fn duplicate_member_rows(group: &DuplicateGroup, keep_id: &str) -> Vec<Duplicate
     }).collect()
 }
 
-fn duplicate_review_destination(folder: &Path, source: &Path) -> PathBuf {
-    let filename = source.file_name().unwrap_or_default().to_string_lossy();
-    let mut candidate = folder.join(filename.as_ref());
-    let mut suffix = 2u32;
-    while candidate.exists() {
-        let stem = source.file_stem().unwrap_or_default().to_string_lossy();
-        let extension = source.extension().and_then(|value| value.to_str()).unwrap_or("");
-        let name = if extension.is_empty() {
-            format!("{stem} ({suffix})")
-        } else {
-            format!("{stem} ({suffix}).{extension}")
-        };
-        candidate = folder.join(name);
-        suffix = suffix.saturating_add(1);
+#[cfg(target_os = "windows")]
+fn send_to_system_trash(path: &Path) -> Result<(), String> {
+    const SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName Microsoft.VisualBasic
+[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(
+  $env:METACLEAN_TRASH_PATH,
+  [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,
+  [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin
+)
+"#;
+    let output = Command::new("powershell.exe")
+        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .env("METACLEAN_TRASH_PATH", path.as_os_str())
+        .output()
+        .map_err(|error| format!("Could not start the Windows Recycle Bin service: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "Windows Recycle Bin refused the file: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
     }
-    candidate
+    if path.exists() {
+        return Err("Windows reported success, but the original path still exists.".into());
+    }
+    Ok(())
 }
 
-/// Move only hash-verified duplicate copies to a reversible review folder.
-/// The chosen keeper is never touched and an existing destination is never overwritten.
-fn move_duplicates_to_review(
-    root: &Path,
-    group: &DuplicateGroup,
-    keep_id: &str,
-) -> Result<(usize, Vec<String>, PathBuf), String> {
-    if !group.media.iter().any(|member| member.media_store_id == keep_id) {
-        return Err("Choose a copy from this duplicate group to keep.".into());
+#[cfg(target_os = "linux")]
+fn send_to_system_trash(path: &Path) -> Result<(), String> {
+    for (program, args) in [
+        ("gio", &["trash", "--"][..]),
+        ("trash-put", &["--"][..]),
+    ] {
+        let output = match Command::new(program)
+            .args(args)
+            .arg(path)
+            .output()
+        {
+            Ok(output) => output,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("Could not start {program}: {error}")),
+        };
+        if !output.status.success() {
+            return Err(format!(
+                "{program} could not move the file to Trash: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        if path.exists() {
+            return Err(format!("{program} reported success, but the original path still exists."));
+        }
+        return Ok(());
     }
-    let review_folder = root.join("MetaClean Duplicate Review");
-    fs::create_dir_all(&review_folder)
-        .map_err(|error| format!("Could not create the review folder: {error}"))?;
+    Err("No Linux Trash service was found. Install a desktop Trash provider (gio) or trash-cli. The file was not deleted.".into())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn send_to_system_trash(_path: &Path) -> Result<(), String> {
+    Err("This platform does not expose a supported system Trash service. No files were deleted.".into())
+}
+
+fn move_duplicates_to_trash_with<F>(
+    root: &Path,
+    groups: &[DuplicateGroup],
+    preferred_keep_ids: &std::collections::HashSet<String>,
+    mut send_to_trash: F,
+) -> Result<(usize, Vec<String>), String>
+where
+    F: FnMut(&Path) -> Result<(), String>,
+{
     let mut moved = 0usize;
     let mut skipped = Vec::new();
+    for group in groups {
+        let keeper = group.media.iter()
+            .find(|member| preferred_keep_ids.contains(&member.media_store_id))
+            .or_else(|| group.media.first());
+        let Some(keeper) = keeper else { continue; };
 
-    for member in group.media.iter().filter(|member| member.media_store_id != keep_id) {
-        let source = PathBuf::from(&member.media_store_id);
-        if !source.starts_with(root) || source.starts_with(&review_folder) {
-            skipped.push(format!("{} · outside the selected library", member.display_name));
+        let keeper_path = PathBuf::from(&keeper.media_store_id);
+        let keeper_valid = keeper_path.starts_with(root)
+            && fs::symlink_metadata(&keeper_path).is_ok_and(|metadata| metadata.file_type().is_file() && metadata.len() == keeper.size_bytes)
+            && File::open(&keeper_path).and_then(sha256_reader).is_ok_and(|digest| {
+                digest.bytes_read == keeper.size_bytes && hex_digest(&digest.sha256) == group.sha256
+            });
+        if !keeper_valid {
+            for member in group.media.iter().filter(|member| member.media_store_id != keeper.media_store_id) {
+                skipped.push(format!("{} · chosen KEEP copy changed or is no longer available", member.display_name));
+            }
             continue;
         }
-        let metadata = match fs::symlink_metadata(&source) {
-            Ok(metadata) if metadata.file_type().is_file() => metadata,
-            _ => {
-                skipped.push(format!("{} · no longer a regular file", member.display_name));
+
+        for member in group.media.iter().filter(|member| member.media_store_id != keeper.media_store_id) {
+            let source = PathBuf::from(&member.media_store_id);
+            if !source.starts_with(root) {
+                skipped.push(format!("{} · outside the selected library", member.display_name));
                 continue;
             }
-        };
-        if metadata.len() != member.size_bytes {
-            skipped.push(format!("{} · size changed since the scan", member.display_name));
-            continue;
-        }
-        let digest = match File::open(&source).and_then(sha256_reader) {
-            Ok(digest) => digest,
-            Err(error) => {
-                skipped.push(format!("{} · could not verify: {error}", member.display_name));
-                continue;
-            }
-        };
-        if digest.bytes_read != member.size_bytes || hex_digest(&digest.sha256) != group.sha256 {
-            skipped.push(format!("{} · contents changed since the scan", member.display_name));
-            continue;
-        }
-        let destination = duplicate_review_destination(&review_folder, &source);
-        // Prefer an atomic hard link (same filesystem, no overwrite). If the
-        // filesystem does not support hard links, fall back to an exclusive copy.
-        let linked = fs::hard_link(&source, &destination).is_ok();
-        if !linked {
-            // Reserve the path exclusively before copying. In particular, never
-            // remove a destination that belonged to another file when a
-            // hard-link attempt failed because the name was already taken.
-            let output = match OpenOptions::new().write(true).create_new(true).open(&destination) {
-                Ok(output) => output,
-                Err(error) => {
-                    skipped.push(format!("{} · could not reserve a new review filename: {error}", member.display_name));
+            let metadata = match fs::symlink_metadata(&source) {
+                Ok(metadata) if metadata.file_type().is_file() => metadata,
+                _ => {
+                    skipped.push(format!("{} · no longer a regular file", member.display_name));
                     continue;
                 }
             };
-            let copy_result = (|| -> std::io::Result<()> {
-                let mut input = File::open(&source)?;
-                let mut output = output;
-                std::io::copy(&mut input, &mut output)?;
-                output.sync_all()?;
-                fs::set_permissions(&destination, metadata.permissions())?;
-                Ok(())
-            })();
-            if let Err(error) = copy_result {
-                let _ = fs::remove_file(&destination);
-                skipped.push(format!("{} · could not create a safe review copy: {error}", member.display_name));
+            if metadata.len() != member.size_bytes {
+                skipped.push(format!("{} · size changed since the scan", member.display_name));
                 continue;
             }
+            let digest = match File::open(&source).and_then(sha256_reader) {
+                Ok(digest) => digest,
+                Err(error) => {
+                    skipped.push(format!("{} · could not verify: {error}", member.display_name));
+                    continue;
+                }
+            };
+            if digest.bytes_read != member.size_bytes || hex_digest(&digest.sha256) != group.sha256 {
+                skipped.push(format!("{} · contents changed since the scan", member.display_name));
+                continue;
+            }
+            match send_to_trash(&source) {
+                Ok(()) if !source.exists() => moved += 1,
+                Ok(()) => skipped.push(format!("{} · system Trash left the original in place", member.display_name)),
+                Err(error) => skipped.push(format!("{} · {error}", member.display_name)),
+            }
         }
-
-        let destination_matches = File::open(&destination)
-            .and_then(sha256_reader)
-            .is_ok_and(|after| after.bytes_read == member.size_bytes && hex_digest(&after.sha256) == group.sha256);
-        let source_still_matches = File::open(&source)
-            .and_then(sha256_reader)
-            .is_ok_and(|after| after.bytes_read == member.size_bytes && hex_digest(&after.sha256) == group.sha256);
-        if !destination_matches || !source_still_matches {
-            let _ = fs::remove_file(&destination);
-            skipped.push(format!("{} · contents changed during the move; original was left in place", member.display_name));
-            continue;
-        }
-        if let Err(error) = fs::remove_file(&source) {
-            let _ = fs::remove_file(&destination);
-            skipped.push(format!("{} · could not finish the move: {error}", member.display_name));
-            continue;
-        }
-        moved += 1;
     }
-    Ok((moved, skipped, review_folder))
+    Ok((moved, skipped))
+}
+
+fn move_duplicates_to_trash(
+    root: &Path,
+    groups: &[DuplicateGroup],
+    preferred_keep_ids: &std::collections::HashSet<String>,
+) -> Result<(usize, Vec<String>), String> {
+    move_duplicates_to_trash_with(root, groups, preferred_keep_ids, send_to_system_trash)
+}
+
+/// Every Clean entry point performs an exact-hash pass before rewriting. It
+/// keeps a requested source when it belongs to a group, otherwise the first
+/// stable member; unverifiable extras remain untouched and block the clean.
+fn clean_duplicate_preflight(
+    root: &Path,
+    preferred_keep_ids: &[String],
+) -> Result<usize, String> {
+    let scanned = scan_library(root)?;
+    let groups = find_duplicate_groups(&scanned)?;
+    if groups.is_empty() {
+        return Ok(0);
+    }
+    let preferred: std::collections::HashSet<String> = preferred_keep_ids.iter().cloned().collect();
+    let (moved, skipped) = move_duplicates_to_trash(root, &groups, &preferred)?;
+    if !skipped.is_empty() {
+        return Err(format!(
+            "Moved {moved} duplicate copies to system Trash, but {} could not be moved: {}. Clean was stopped.",
+            skipped.len(),
+            skipped.iter().take(3).cloned().collect::<Vec<_>>().join("; ")
+        ));
+    }
+    Ok(moved)
 }
 
 fn profile_field(value: String, policy: &str) -> FieldPolicy {
@@ -558,22 +606,76 @@ fn populate_profile_controls(window: &MainWindow, profile: &IdentityProfile) {
     window.set_lens_serial_policy(policy(IdentityField::LensSerialNumber).into());
 }
 
-fn start_profile_copy(item: DesktopItem, profile: IdentityProfile, remove_content_credentials: bool, weak: slint::Weak<MainWindow>) {
+fn start_profile_copy(
+    item: DesktopItem,
+    profile: IdentityProfile,
+    remove_content_credentials: bool,
+    items: Arc<Mutex<Vec<DesktopItem>>>,
+    root: Arc<Mutex<Option<PathBuf>>>,
+    weak: slint::Weak<MainWindow>,
+) {
     if let Some(window) = weak.upgrade() {
-        window.set_status_message(format!("Preparing a cleaned copy using '{}'…", profile.name).into());
+        window.set_status_message(format!("Checking duplicates before cleaning with '{}'…", profile.name).into());
     }
     std::thread::spawn(move || {
+        let Some(selected_root) = root.lock().ok().and_then(|value| value.clone()) else {
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(window) = weak.upgrade() {
+                    window.set_status_message("Choose a library folder before cleaning. No files were changed.".into());
+                }
+            });
+            return;
+        };
+        let moved_before = match clean_duplicate_preflight(&selected_root, &[item.id()]) {
+            Ok(moved) => moved,
+            Err(error) => {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = weak.upgrade() {
+                        window.set_activity_summary(format!("NOT CLEANED · {error}").into());
+                        window.set_status_message(format!("NOT CLEANED · {error}").into());
+                    }
+                });
+                return;
+            }
+        };
+        if moved_before > 0 {
+            if let Ok(scanned) = scan_library(&selected_root) {
+                if let Ok(mut saved) = items.lock() { *saved = scanned; }
+            }
+        }
+
         let destination = clean_copy_destination(&item.path);
-        let result = clean_to_copy_with_profile(&item.path, &destination, &profile, remove_content_credentials);
+        let clean_result = clean_to_copy_with_profile(&item.path, &destination, &profile, remove_content_credentials);
+        let result = match clean_result {
+            Err(error) => Err(error.to_string()),
+            Ok(summary) => match clean_duplicate_preflight(&selected_root, &[summary.output_path.to_string_lossy().to_string()]) {
+                Ok(moved_after) => Ok((summary, moved_after, None)),
+                Err(error) => Ok((summary, 0, Some(error))),
+            },
+        };
+        if let Ok(scanned) = scan_library(&selected_root) {
+            if let Ok(mut saved) = items.lock() { *saved = scanned; }
+        }
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
                 match result {
-                    Ok(summary) => window.set_status_message(format!(
-                        "Profile '{}' verified · {} · {} bytes · {} metadata findings reduced. Original unchanged.",
-                        profile.name, summary.output_path.display(), summary.output_bytes, summary.removed_segments
+                    Ok((summary, moved_after, None)) if !summary.changed => {
+                        window.set_status_message(format!(
+                            "KEEP · {} already matches the selected profile. No extra output was created. {} duplicate copies moved to system Trash.",
+                            item.name, moved_before + moved_after
+                        ).into());
+                    }
+                    Ok((summary, moved_after, None)) => window.set_status_message(format!(
+                        "CLEANED · '{}' verified · {} · {} bytes · {} metadata findings reduced. {} duplicate copies moved to system Trash; source retained as recovery copy.",
+                        profile.name, summary.output_path.display(), summary.output_bytes, summary.removed_segments,
+                        moved_before + moved_after
+                    ).into()),
+                    Ok((summary, _, Some(error))) => window.set_status_message(format!(
+                        "{} · Profile '{}' verified, but duplicate cleanup is incomplete: {error}",
+                        if summary.changed { "CLEANED" } else { "KEEP" }, profile.name
                     ).into()),
                     Err(error) => window.set_status_message(format!(
-                        "Profile '{}' could not be applied: {error}. Original unchanged.",
+                        "NOT CLEANED · Profile '{}' could not be applied: {error}.",
                         profile.name
                     ).into()),
                 }
@@ -582,27 +684,50 @@ fn start_profile_copy(item: DesktopItem, profile: IdentityProfile, remove_conten
     });
 }
 
-fn start_profile_replace(item: DesktopItem, profile: IdentityProfile, remove_content_credentials: bool, weak: slint::Weak<MainWindow>) {
+fn start_profile_replace(
+    item: DesktopItem,
+    profile: IdentityProfile,
+    remove_content_credentials: bool,
+    items: Arc<Mutex<Vec<DesktopItem>>>,
+    root: Arc<Mutex<Option<PathBuf>>>,
+    weak: slint::Weak<MainWindow>,
+) {
     if let Some(window) = weak.upgrade() {
-        window.set_status_message(format!(
-            "Preparing to replace the original using '{}'…",
-            profile.name
-        ).into());
+        window.set_status_message(format!("Checking duplicates before replacing with '{}'…", profile.name).into());
     }
     std::thread::spawn(move || {
-        let result = clean_and_replace_with_profile(&item.path, &profile, remove_content_credentials);
+        let Some(selected_root) = root.lock().ok().and_then(|value| value.clone()) else { return; };
+        let moved = match clean_duplicate_preflight(&selected_root, &[item.id()]) {
+            Ok(moved) => moved,
+            Err(error) => {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = weak.upgrade() {
+                        window.set_status_message(format!("NOT CLEANED · {error}").into());
+                    }
+                });
+                return;
+            }
+        };
+        let result = clean_and_replace_with_profile(&item.path, &profile, remove_content_credentials)
+            .map_err(|error| error.to_string())
+            .and_then(|summary| {
+                let moved_after = clean_duplicate_preflight(&selected_root, &[item.id()])?;
+                Ok((summary, moved_after))
+            });
+        if let Ok(scanned) = scan_library(&selected_root) {
+            if let Ok(mut saved) = items.lock() { *saved = scanned; }
+        }
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
                 match result {
-                    Ok(summary) => window.set_status_message(format!(
-                        "Profile '{}' verified and replaced · recovery backup: {}",
+                    Ok((summary, moved_after)) => window.set_status_message(format!(
+                        "CLEANED · Profile '{}' verified and replaced · recovery backup: {} · {} duplicate copies moved to system Trash.",
                         profile.name,
                         summary.backup_path.map(|path| path.display().to_string())
-                            .unwrap_or_else(|| "not required; the file already matched the selected profile".into())
+                            .unwrap_or_else(|| "not required; the file already matched the selected profile".into()),
+                        moved + moved_after
                     ).into()),
-                    Err(error) => window.set_status_message(format!(
-                        "Original was not replaced: {error}"
-                    ).into()),
+                    Err(error) => window.set_status_message(format!("NOT FULLY COMPLETE · Profile replace or duplicate cleanup failed: {error}").into()),
                 }
             }
         });
@@ -734,7 +859,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.set_is_desktop(true);
     window.set_rewrite_limit_label(format_bytes(crate::processing::max_rewrite_bytes()).into());
     window.set_activity_summary("No completed operations yet. Choose a library folder, select a file to inspect or clean it, or run an exact duplicate scan.".into());
-    window.set_duplicate_action_label("Move extra copies to review folder".into());
+    window.set_duplicate_action_label("Move extra copies to system Trash".into());
     window.set_lan_available(true);
     window.set_lan_running(false);
     window.set_source_action_label("Choose library folder".into());
@@ -967,37 +1092,91 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let _ = saved_settings.save(&settings_path);
                     }
                     let Some(item) = selected_item(&items, &id) else { return; };
-                    if let Some(window) = weak_window.upgrade() {
-                        window.set_status_message("Preparing a verified cleaned copy…".into());
-                    }
+                    let Some(selected_root) = root.lock().ok().and_then(|value| value.clone()) else {
+                        window.set_status_message("Choose a library folder before cleaning.".into());
+                        return;
+                    };
+                    window.set_status_message("Checking exact duplicates before cleaning…".into());
                     let notifications_enabled = settings.lock().map(|value| value.notifications_enabled).unwrap_or(true);
                     let weak_clean = weak_window.clone();
+                    let items_after = Arc::clone(&items);
                     std::thread::spawn(move || {
+                        let moved_before = match clean_duplicate_preflight(&selected_root, &[item.id()]) {
+                            Ok(moved) => moved,
+                            Err(error) => {
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(window) = weak_clean.upgrade() {
+                                        window.set_activity_summary(format!("NOT CLEANED · {error}").into());
+                                        window.set_status_message(format!("NOT CLEANED · {error}").into());
+                                    }
+                                });
+                                return;
+                            }
+                        };
+                        if moved_before > 0 {
+                            if let Ok(scanned) = scan_library(&selected_root) {
+                                if let Ok(mut saved) = items_after.lock() { *saved = scanned; }
+                            }
+                        }
                         let destination = clean_copy_destination(&item.path);
-                        let result = clean_to_copy(&item.path, &destination, remove_content_credentials);
-                        if notifications_enabled && let Ok(summary) = result.as_ref() {
-                                let _ = crate::notifications::send(
-                                    "MetaClean · verified copy created",
-                                    &format!("{} · {} metadata segments removed", summary.output_path.display(), summary.removed_segments),
-                                );
+                        let clean_result = clean_to_copy(&item.path, &destination, remove_content_credentials);
+                        let result = match clean_result {
+                            Err(error) => Err(error.to_string()),
+                            Ok(summary) => match clean_duplicate_preflight(
+                                &selected_root,
+                                &[summary.output_path.to_string_lossy().to_string()]
+                            ) {
+                                Ok(moved_after) => Ok((summary, moved_after, None)),
+                                Err(error) => Ok((summary, 0, Some(error))),
+                            },
+                        };
+                        if let Ok(scanned) = scan_library(&selected_root) {
+                            if let Ok(mut saved) = items_after.lock() { *saved = scanned; }
+                        }
+                        if notifications_enabled && let Ok((summary, _, _)) = result.as_ref() {
+                            let _ = crate::notifications::send(
+                                "MetaClean · cleaning finished",
+                                &format!("{} · {} metadata segments removed", summary.output_path.display(), summary.removed_segments),
+                            );
                         }
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_clean.upgrade() {
                                 match result {
-                                    Ok(summary) => {
-                                        let previous = window.get_clean_count().parse::<u64>().unwrap_or(0);
-                                        window.set_clean_count(previous.saturating_add(1).to_string().into());
+                                    Ok((summary, moved_after, None)) if !summary.changed => {
                                         let message = format!(
-                                            "Verified {} · {} bytes · {} metadata segments removed{} · original unchanged",
-                                            summary.output_path.display(), summary.output_bytes, summary.removed_segments,
-                                            if summary.changed { "" } else { " · source already had no supported removable metadata" }
+                                            "KEEP · {} already has no supported removable metadata. No new copy was created. {} duplicate copies moved to system Trash.",
+                                            item.name, moved_before + moved_after
                                         );
                                         window.set_activity_summary(message.clone().into());
                                         window.set_status_message(message.into());
                                     }
+                                    Ok((summary, moved_after, None)) => {
+                                        let previous = window.get_clean_count().parse::<u64>().unwrap_or(0);
+                                        window.set_clean_count(previous.saturating_add(1).to_string().into());
+                                        let message = format!(
+                                            "CLEANED · {} · {} bytes · {} metadata segments removed. {} duplicate copies moved to system Trash; original kept as a recovery copy.",
+                                            summary.output_path.display(), summary.output_bytes, summary.removed_segments,
+                                            moved_before + moved_after
+                                        );
+                                        window.set_activity_summary(message.clone().into());
+                                        window.set_status_message(message.into());
+                                    }
+                                    Ok((summary, _, Some(error))) => {
+                                        if summary.changed {
+                                            let previous = window.get_clean_count().parse::<u64>().unwrap_or(0);
+                                            window.set_clean_count(previous.saturating_add(1).to_string().into());
+                                        }
+                                        let status = format!(
+                                            "{} · verified output {} was saved, but duplicate cleanup is incomplete: {error}",
+                                            if summary.changed { "CLEANED" } else { "KEEP" },
+                                            summary.output_path.display()
+                                        );
+                                        window.set_activity_summary(status.clone().into());
+                                        window.set_status_message(status.into());
+                                    }
                                     Err(error) => {
-                                        window.set_activity_summary(format!("Clean operation failed: {error}. Original unchanged.").into());
-                                        window.set_status_message(format!("Clean copy failed: {error}").into());
+                                        window.set_activity_summary(format!("NOT CLEANED · {error}").into());
+                                        window.set_status_message(format!("NOT CLEANED · {error}").into());
                                     },
                                 }
                             }
@@ -1019,7 +1198,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.set_status_message("Selected saved profile could not be loaded; original left unchanged.".into());
                         return;
                     };
-                    start_profile_replace(item, profile, window.get_remove_content_credentials(), weak_window.clone());
+                    start_profile_replace(item, profile, window.get_remove_content_credentials(), Arc::clone(&items), Arc::clone(&root), weak_window.clone());
                 }
                 "identity-custom" => {
                     let Some(window) = weak_window.upgrade() else { return; };
@@ -1031,7 +1210,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
-                    start_profile_copy(item, profile, remove_content_credentials, weak_window.clone());
+                    start_profile_copy(item, profile, remove_content_credentials, Arc::clone(&items), Arc::clone(&root), weak_window.clone());
                 }
                 "identity-generic" => {
                     let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
@@ -1045,7 +1224,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
-                    start_profile_copy(item, profile, remove_content_credentials, weak_window.clone());
+                    start_profile_copy(item, profile, remove_content_credentials, Arc::clone(&items), Arc::clone(&root), weak_window.clone());
                 }
                 "identity-pseudonym" => {
                     let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
@@ -1059,7 +1238,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
-                    start_profile_copy(item, profile, remove_content_credentials, weak_window.clone());
+                    start_profile_copy(item, profile, remove_content_credentials, Arc::clone(&items), Arc::clone(&root), weak_window.clone());
                 }
                 "identity-remove" => {
                     let id = weak_window.upgrade().map(|window| window.get_selected_media_id().to_string()).unwrap_or_default();
@@ -1073,7 +1252,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
-                    start_profile_copy(item, profile, remove_content_credentials, weak_window.clone());
+                    start_profile_copy(item, profile, remove_content_credentials, Arc::clone(&items), Arc::clone(&root), weak_window.clone());
                 }
                 "identity-save" => {
                     let Some(window) = weak_window.upgrade() else { return; };
@@ -1128,7 +1307,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     if let Ok(mut saved) = loaded_profile.lock() {
                         *saved = Some(profile.clone());
                     }
-                    start_profile_copy(item, profile, window.get_remove_content_credentials(), weak_window.clone());
+                    start_profile_copy(item, profile, window.get_remove_content_credentials(), Arc::clone(&items), Arc::clone(&root), weak_window.clone());
                 }
                 "duplicates" | "Activity" => {
                     let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
@@ -1138,8 +1317,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
                         window.set_selected_duplicate_group_id("".into());
                         window.set_selected_duplicate_keep_id("".into());
+                        window.set_duplicate_all_selected(false);
                         window.set_duplicate_action_enabled(false);
-                        window.set_duplicate_action_label("Move extra copies to review folder".into());
+                        window.set_duplicate_action_label("Move extra copies to system Trash".into());
                         window.set_activity_summary(format!("Running exact duplicate review for {} indexed items…", saved.len()).into());
                         window.set_status_message("Hashing the library in parallel… originals remain untouched.".into());
                     }
@@ -1154,7 +1334,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                         let summary = if groups.is_empty() {
                                             format!("{} indexed files checked. No exact duplicate groups were found.", saved.len())
                                         } else {
-                                            format!("{} exact duplicate groups · {} potentially reclaimable. Choose one copy to keep in each group; extras can be moved to a review folder.", groups.len(), format_bytes(reclaimable))
+                                            format!("{} exact duplicate groups · {} potentially reclaimable. Select all to keep one copy per group and send extras to system Trash.", groups.len(), format_bytes(reclaimable))
                                         };
                                         if let Ok(mut current) = groups_store.lock() {
                                             *current = groups.clone();
@@ -1163,7 +1343,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                         window.set_duplicate_groups(slint::ModelRc::from(rows.as_slice()));
                                         window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
                                         window.set_activity_summary(summary.into());
-                                        window.set_status_message("Exact duplicate scan complete · originals untouched. Select a group to review it.".into());
+                                        window.set_status_message("Exact duplicate scan complete. Select a group or select all groups to send extra copies to system Trash.".into());
                                     }
                                     Err(error) => {
                                         window.set_activity_summary(format!("Duplicate scan failed: {error}").into());
@@ -1174,8 +1354,36 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         });
                     });
                 }
+                "duplicate-select-all" => {
+                    let Some(window) = weak_window.upgrade() else { return; };
+                    let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
+                    if groups.is_empty() {
+                        window.set_duplicate_all_selected(false);
+                        window.set_duplicate_action_enabled(false);
+                        window.set_status_message("Run an exact duplicate scan first. No groups are available.".into());
+                        return;
+                    }
+                    let select_all = !window.get_duplicate_all_selected();
+                    window.set_duplicate_all_selected(select_all);
+                    window.set_selected_duplicate_group_id("".into());
+                    window.set_selected_duplicate_keep_id("".into());
+                    window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
+                    window.set_duplicate_action_enabled(select_all);
+                    window.set_duplicate_action_label(if select_all {
+                        format!("Move all extra copies to system Trash · {} groups", groups.len()).into()
+                    } else {
+                        "Move extra copies to system Trash".into()
+                    });
+                    window.set_status_message(if select_all {
+                        format!("All {} groups selected. One copy per group will be kept automatically; every other exact match will go to system Trash.", groups.len()).into()
+                    } else {
+                        "Select all cleared. Choose one group to set a specific keeper.".into()
+                    });
+                }
                 "duplicate-select-group" => {
                     let Some(window) = weak_window.upgrade() else { return; };
+                    window.set_duplicate_all_selected(false);
+                    window.set_duplicate_action_label("Move extra copies to system Trash".into());
                     let group_id = window.get_selected_duplicate_group_id().to_string();
                     let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
                     let Some(group) = groups.iter().find(|group| group.sha256 == group_id) else {
@@ -1187,11 +1395,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     window.set_duplicate_groups(slint::ModelRc::from(group_rows.as_slice()));
                     window.set_duplicate_members(slint::ModelRc::from(member_rows.as_slice()));
                     window.set_selected_duplicate_keep_id("".into());
+                    window.set_duplicate_all_selected(false);
                     window.set_duplicate_action_enabled(false);
                     window.set_status_message(format!("Choose which copy of this {}-file group to keep.", group.media.len()).into());
                 }
                 "duplicate-select-keep" => {
                     let Some(window) = weak_window.upgrade() else { return; };
+                    window.set_duplicate_all_selected(false);
                     let group_id = window.get_selected_duplicate_group_id().to_string();
                     let keep_id = window.get_selected_duplicate_keep_id().to_string();
                     let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
@@ -1208,61 +1418,87 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     let member_rows = duplicate_member_rows(group, &keep_id);
                     window.set_duplicate_members(slint::ModelRc::from(member_rows.as_slice()));
                     window.set_duplicate_action_enabled(group.media.len() > 1);
-                    window.set_status_message("Keeper selected. The other exact matches can be moved into the review folder.".into());
+                    window.set_status_message("KEEP selected. The other exact matches will be sent to system Trash.".into());
                 }
                 "duplicate-apply" => {
                     let Some(window) = weak_window.upgrade() else { return; };
-                    let group_id = window.get_selected_duplicate_group_id().to_string();
-                    let keep_id = window.get_selected_duplicate_keep_id().to_string();
-                    if group_id.is_empty() || keep_id.is_empty() {
+                    let all_selected = window.get_duplicate_all_selected();
+                    let all_groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
+                    let groups_to_process: Vec<DuplicateGroup> = if all_selected {
+                        all_groups
+                    } else {
+                        let group_id = window.get_selected_duplicate_group_id().to_string();
+                        let keep_id = window.get_selected_duplicate_keep_id().to_string();
+                        let Some(group) = all_groups.into_iter().find(|group| group.sha256 == group_id) else {
+                            window.set_duplicate_action_enabled(false);
+                            window.set_status_message("That duplicate group is no longer available. Run the scan again.".into());
+                            return;
+                        };
+                        if !group.media.iter().any(|member| member.media_store_id == keep_id) {
+                            window.set_duplicate_action_enabled(false);
+                            window.set_status_message("Choose which copy to keep before moving duplicates.".into());
+                            return;
+                        }
+                        vec![group]
+                    };
+                    if groups_to_process.is_empty() {
                         window.set_duplicate_action_enabled(false);
-                        window.set_status_message("Choose a duplicate group and the copy to keep first.".into());
+                        window.set_status_message("No duplicate groups are available to move.".into());
                         return;
                     }
-                    let groups = duplicate_groups.lock().map(|saved| saved.clone()).unwrap_or_default();
-                    let Some(group) = groups.into_iter().find(|group| group.sha256 == group_id) else {
-                        window.set_duplicate_action_enabled(false);
-                        window.set_status_message("That duplicate group is no longer available. Run the scan again.".into());
-                        return;
-                    };
                     let selected_root = root.lock().ok().and_then(|value| value.clone());
                     let Some(selected_root) = selected_root else {
                         window.set_duplicate_action_enabled(false);
-                        window.set_status_message("Choose a library folder again before moving duplicate copies.".into());
+                        window.set_status_message("Choose a library folder again before moving duplicates.".into());
                         return;
                     };
+                    let keep_id = window.get_selected_duplicate_keep_id().to_string();
+                    let preferred_keep_ids = if all_selected {
+                        std::collections::HashSet::new()
+                    } else {
+                        std::collections::HashSet::from([keep_id])
+                    };
                     window.set_duplicate_action_enabled(false);
-                    window.set_status_message("Verifying duplicate contents before moving the extra copies…".into());
+                    window.set_status_message("Verifying exact matches before sending extra copies to system Trash…".into());
                     let weak_move = weak_window.clone();
                     let groups_store = Arc::clone(&duplicate_groups);
+                    let items_store = Arc::clone(&items);
                     std::thread::spawn(move || {
-                        let result = move_duplicates_to_review(&selected_root, &group, &keep_id);
+                        let result = move_duplicates_to_trash(&selected_root, &groups_to_process, &preferred_keep_ids);
+                        let refreshed = scan_library(&selected_root).ok();
+                        if let Some(scanned) = refreshed.as_ref() {
+                            if let Ok(mut current) = items_store.lock() { *current = scanned.clone(); }
+                        }
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_move.upgrade() {
+                                if let Ok(mut current) = groups_store.lock() { current.clear(); }
+                                window.set_duplicate_groups(slint::ModelRc::from(Vec::<DuplicateGroupRow>::new().as_slice()));
+                                window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
+                                window.set_selected_duplicate_group_id("".into());
+                                window.set_selected_duplicate_keep_id("".into());
+                                window.set_duplicate_all_selected(false);
+                                window.set_duplicate_action_enabled(false);
+                                window.set_duplicate_action_label("Move extra copies to system Trash".into());
                                 match result {
-                                    Ok((moved, skipped, folder)) => {
-                                        if let Ok(mut current) = groups_store.lock() {
-                                            current.clear();
-                                        }
-                                        window.set_duplicate_groups(slint::ModelRc::from(Vec::<DuplicateGroupRow>::new().as_slice()));
-                                        window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
-                                        window.set_selected_duplicate_group_id("".into());
-                                        window.set_selected_duplicate_keep_id("".into());
-                                        window.set_duplicate_action_enabled(false);
-                                        window.set_activity_summary(format!(
-                                            "Moved {moved} extra copies to the review folder. {} item(s) were left untouched because they changed or could not be moved. Run the scan again to refresh the remaining groups.",
-                                            skipped.len()
-                                        ).into());
-                                        let detail = if skipped.is_empty() {
-                                            format!("Moved {moved} duplicate copies. You can restore them from {}.", folder.display())
+                                    Ok((moved, skipped)) => {
+                                        let summary = if skipped.is_empty() {
+                                            format!("Moved {moved} exact duplicate copies to system Trash. One KEEP copy remains in each group.",)
                                         } else {
-                                            format!("Moved {moved}; skipped: {}. Review folder: {}", skipped.iter().take(3).cloned().collect::<Vec<_>>().join("; "), folder.display())
+                                            format!("Moved {moved} copies to Trash · {} NOT MOVED: {}. Those originals remain in place.", skipped.len(), skipped.iter().take(3).cloned().collect::<Vec<_>>().join("; "))
                                         };
-                                        window.set_status_message(detail.into());
+                                        window.set_activity_summary(summary.clone().into());
+                                        window.set_status_message(summary.into());
                                     }
                                     Err(error) => {
-                                        window.set_status_message(format!("No duplicate copies were moved: {error}").into());
+                                        window.set_activity_summary(format!("Duplicate cleanup failed: {error}").into());
+                                        window.set_status_message(format!("Duplicate cleanup failed: {error}").into());
                                     }
+                                }
+                                if let Some(scanned) = refreshed.as_ref() {
+                                    let tab = window.get_active_tab().to_string();
+                                    let query = window.get_search_query().to_string();
+                                    let rows = rows_for(scanned, &tab, &query);
+                                    window.set_media_items(slint::ModelRc::from(rows.as_slice()));
                                 }
                             }
                         });
@@ -1489,109 +1725,139 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 }
 
 #[cfg(test)]
-mod duplicate_review_tests {
+mod duplicate_trash_tests {
     use super::*;
     use crate::hash::{hex_digest, sha256_reader};
 
+    fn duplicate_group(root: &Path, first_name: &str, second_name: &str, bytes: &[u8]) -> DuplicateGroup {
+        let first = root.join(first_name);
+        let second = root.join(second_name);
+        fs::write(&first, bytes).unwrap();
+        fs::write(&second, bytes).unwrap();
+        let digest = sha256_reader(bytes).unwrap();
+        let hash = hex_digest(&digest.sha256);
+        DuplicateGroup {
+            sha256: hash.clone(),
+            size_bytes: digest.bytes_read,
+            media: vec![
+                HashedMedia {
+                    media_store_id: first.display().to_string(),
+                    display_name: first_name.into(),
+                    size_bytes: digest.bytes_read,
+                    sha256: hash.clone(),
+                },
+                HashedMedia {
+                    media_store_id: second.display().to_string(),
+                    display_name: second_name.into(),
+                    size_bytes: digest.bytes_read,
+                    sha256: hash,
+                },
+            ],
+            reclaimable_bytes: digest.bytes_read,
+        }
+    }
+
     #[test]
-    fn moves_only_non_keeper_to_review_folder_and_excludes_it_from_rescan() {
+    fn select_all_keeps_one_copy_and_sends_only_the_extra_to_trash() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("Pictures");
+        let trash = temp.path().join("Trash");
         fs::create_dir_all(&root).unwrap();
-        let keeper = root.join("camera.jpg");
-        let extra = root.join("messenger-copy.jpg");
-        let bytes = b"identical image payload";
-        fs::write(&keeper, bytes).unwrap();
-        fs::write(&extra, bytes).unwrap();
-        let digest = sha256_reader(&bytes[..]).unwrap();
-        let group = DuplicateGroup {
-            sha256: hex_digest(&digest.sha256),
-            size_bytes: digest.bytes_read,
-            media: vec![
-                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "camera.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
-                HashedMedia { media_store_id: extra.display().to_string(), display_name: "messenger-copy.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
-            ],
-            reclaimable_bytes: digest.bytes_read,
-        };
+        fs::create_dir_all(&trash).unwrap();
+        let bytes = b"identical media payload";
+        let group = duplicate_group(&root, "camera.jpg", "messenger-copy.jpg", bytes);
 
-        let (moved, skipped, review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
+        let (moved, skipped) = move_duplicates_to_trash_with(
+            &root,
+            &[group],
+            &std::collections::HashSet::new(),
+            |source| {
+                let destination = trash.join(source.file_name().unwrap());
+                fs::rename(source, destination).map_err(|error| error.to_string())
+            },
+        ).unwrap();
+
         assert_eq!(moved, 1);
         assert!(skipped.is_empty());
-        assert!(keeper.exists(), "the selected keeper must remain in place");
-        assert!(!extra.exists(), "only the extra copy should be moved");
-        let reviewed = review_folder.join("messenger-copy.jpg");
-        assert_eq!(fs::read(reviewed).unwrap(), bytes);
-        // The CI temporary root itself contains a "tmp" path component,
-        // which is intentionally excluded by the scanner. Test the review
-        // directory rule directly rather than asserting a full scan under /tmp.
-        assert!(
-            crate::library::is_noise_path(Path::new("Pictures/MetaClean Duplicate Review/messenger-copy.jpg")),
-            "the review folder must be excluded from future indexing"
-        );
-        assert!(
-            !crate::library::is_noise_path(Path::new("Pictures/camera.jpg")),
-            "an ordinary library path must remain indexable"
-        );
+        assert!(root.join("camera.jpg").exists(), "the deterministic first copy must remain");
+        assert!(!root.join("messenger-copy.jpg").exists());
+        assert_eq!(fs::read(trash.join("messenger-copy.jpg")).unwrap(), bytes);
     }
 
     #[test]
-    fn does_not_overwrite_existing_review_file() {
+    fn manually_selected_keeper_is_respected_and_changed_extras_are_never_trashed() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("Pictures");
-        let review = root.join("MetaClean Duplicate Review");
-        fs::create_dir_all(&review).unwrap();
-        let keeper = root.join("same.jpg");
-        let extra = root.join("same-copy.jpg");
-        let bytes = b"the duplicate payload";
-        fs::write(&keeper, bytes).unwrap();
-        fs::write(&extra, bytes).unwrap();
-        fs::write(review.join("same-copy.jpg"), b"pre-existing review file").unwrap();
-        let digest = sha256_reader(&bytes[..]).unwrap();
-        let group = DuplicateGroup {
-            sha256: hex_digest(&digest.sha256),
-            size_bytes: digest.bytes_read,
-            media: vec![
-                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "same.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
-                HashedMedia { media_store_id: extra.display().to_string(), display_name: "same-copy.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
-            ],
-            reclaimable_bytes: digest.bytes_read,
-        };
+        let trash = temp.path().join("Trash");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&trash).unwrap();
+        let group = duplicate_group(&root, "a.jpg", "b.jpg", b"original bytes");
+        let preferred = std::collections::HashSet::from([root.join("b.jpg").display().to_string()]);
 
-        let (moved, skipped, review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
+        let (moved, skipped) = move_duplicates_to_trash_with(
+            &root,
+            &[group],
+            &preferred,
+            |source| {
+                let destination = trash.join(source.file_name().unwrap());
+                fs::rename(source, destination).map_err(|error| error.to_string())
+            },
+        ).unwrap();
+
         assert_eq!(moved, 1);
         assert!(skipped.is_empty());
-        assert!(keeper.exists());
-        assert!(!extra.exists());
-        assert_eq!(fs::read(review_folder.join("same-copy.jpg")).unwrap(), b"pre-existing review file");
-        assert_eq!(fs::read(review_folder.join("same-copy (2).jpg")).unwrap(), bytes);
+        assert!(root.join("b.jpg").exists(), "the manually selected keeper must remain");
+        assert!(!root.join("a.jpg").exists());
     }
 
     #[test]
-    fn changed_duplicate_is_not_moved() {
+    fn changed_extra_is_skipped_and_the_original_is_left_in_place() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("Pictures");
         fs::create_dir_all(&root).unwrap();
         let keeper = root.join("keeper.jpg");
         let extra = root.join("extra.jpg");
-        let expected = b"original bytes";
-        fs::write(&keeper, expected).unwrap();
+        let original = b"original bytes";
+        fs::write(&keeper, original).unwrap();
         fs::write(&extra, b"changed after scan").unwrap();
-        let digest = sha256_reader(&expected[..]).unwrap();
+        let digest = sha256_reader(&original[..]).unwrap();
+        let hash = hex_digest(&digest.sha256);
         let group = DuplicateGroup {
-            sha256: hex_digest(&digest.sha256),
+            sha256: hash.clone(),
             size_bytes: digest.bytes_read,
             media: vec![
-                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "keeper.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
-                HashedMedia { media_store_id: extra.display().to_string(), display_name: "extra.jpg".into(), size_bytes: digest.bytes_read, sha256: hex_digest(&digest.sha256) },
+                HashedMedia { media_store_id: keeper.display().to_string(), display_name: "keeper.jpg".into(), size_bytes: digest.bytes_read, sha256: hash.clone() },
+                HashedMedia { media_store_id: extra.display().to_string(), display_name: "extra.jpg".into(), size_bytes: digest.bytes_read, sha256: hash },
             ],
             reclaimable_bytes: digest.bytes_read,
         };
-
-        let (moved, skipped, _review_folder) = move_duplicates_to_review(&root, &group, &keeper.display().to_string()).unwrap();
+        let (moved, skipped) = move_duplicates_to_trash_with(
+            &root,
+            &[group],
+            &std::collections::HashSet::new(),
+            |_source| panic!("a changed extra must never reach the Trash provider"),
+        ).unwrap();
         assert_eq!(moved, 0);
         assert_eq!(skipped.len(), 1);
         assert!(keeper.exists());
-        assert_eq!(fs::read(&extra).unwrap(), b"changed after scan");
+        assert_eq!(fs::read(extra).unwrap(), b"changed after scan");
+    }
+
+    #[test]
+    fn changed_keeper_blocks_the_whole_group() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Pictures");
+        fs::create_dir_all(&root).unwrap();
+        let group = duplicate_group(&root, "a.jpg", "b.jpg", b"same bytes");
+        fs::write(root.join("a.jpg"), b"keeper changed").unwrap();
+        let (moved, skipped) = move_duplicates_to_trash_with(
+            &root,
+            &[group],
+            &std::collections::HashSet::new(),
+            |_source| panic!("no extra can be moved without a valid keeper"),
+        ).unwrap();
+        assert_eq!(moved, 0);
+        assert_eq!(skipped.len(), 1);
+        assert!(root.join("b.jpg").exists());
     }
 }
-
