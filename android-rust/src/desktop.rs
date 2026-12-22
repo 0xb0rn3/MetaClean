@@ -310,11 +310,13 @@ fn find_duplicate_groups(items: &[DesktopItem]) -> Result<Vec<DuplicateGroup>, S
         .num_threads(worker_count())
         .build()
         .map_err(|error| error.to_string())?;
-    let hashed: Vec<HashedMedia> = pool.install(|| {
-        items.par_iter().filter_map(|item| {
-            let file = File::open(&item.path).ok()?;
-            let digest = sha256_reader(file).ok()?;
-            Some(HashedMedia {
+    let results: Vec<Result<HashedMedia, String>> = pool.install(|| {
+        items.par_iter().map(|item| {
+            let file = File::open(&item.path)
+                .map_err(|error| format!("{}: could not open for duplicate verification ({error})", item.name))?;
+            let digest = sha256_reader(file)
+                .map_err(|error| format!("{}: could not finish SHA-256 verification ({error})", item.name))?;
+            Ok(HashedMedia {
                 media_store_id: item.id(),
                 display_name: item.name.clone(),
                 size_bytes: digest.bytes_read,
@@ -322,6 +324,21 @@ fn find_duplicate_groups(items: &[DesktopItem]) -> Result<Vec<DuplicateGroup>, S
             })
         }).collect()
     });
+    let mut hashed = Vec::with_capacity(results.len());
+    let mut failures = Vec::new();
+    for result in results {
+        match result {
+            Ok(item) => hashed.push(item),
+            Err(error) => failures.push(error),
+        }
+    }
+    if !failures.is_empty() {
+        return Err(format!(
+            "Could not verify {} files, so duplicate cleanup was stopped: {}",
+            failures.len(),
+            failures.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+        ));
+    }
     Ok(exact_groups(hashed))
 }
 
@@ -329,7 +346,12 @@ fn duplicate_group_rows(groups: &[DuplicateGroup], selected_id: &str) -> Vec<Dup
     groups.iter().take(500).enumerate().map(|(index, group)| DuplicateGroupRow {
         group_id: group.sha256.clone().into(),
         title: format!("Group {} · {} identical copies", index + 1, group.media.len()).into(),
-        detail: format!("{} each · {} potentially reclaimable", format_bytes(group.size_bytes), format_bytes(group.reclaimable_bytes)).into(),
+        detail: format!(
+            "KEEP: {} · {} extra copies · {} each",
+            group.media.first().map(|member| member.display_name.as_str()).unwrap_or("first verified copy"),
+            group.media.len().saturating_sub(1),
+            format_bytes(group.size_bytes)
+        ).into(),
         selected: group.sha256 == selected_id,
     }).collect()
 }

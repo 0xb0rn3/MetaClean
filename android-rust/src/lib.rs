@@ -795,18 +795,36 @@ fn android_main(app: slint::android::AndroidApp) {
                     use std::sync::atomic::{AtomicUsize, Ordering};
                     let next_index = AtomicUsize::new(0);
                     let hashed = Mutex::new(Vec::new());
+                    let failures = Mutex::new(Vec::new());
                     std::thread::scope(|scope| {
                         for _ in 0..workers {
                             let app = app_for_duplicates.clone();
                             let next_index = &next_index;
                             let hashed = &hashed;
+                            let failures = &failures;
                             let scanned = &scanned;
                             scope.spawn(move || {
                                 loop {
                                     let index = next_index.fetch_add(1, Ordering::Relaxed);
                                     let Some(item) = scanned.get(index) else { break; };
-                                    let Ok(file) = android_bridge::open_media_file(&app, &item.content_uri) else { continue; };
-                                    let Ok(digest) = hash::sha256_reader(file) else { continue; };
+                                    let file = match android_bridge::open_media_file(&app, &item.content_uri) {
+                                        Ok(file) => file,
+                                        Err(error) => {
+                                            if let Ok(mut failed) = failures.lock() {
+                                                failed.push(format!("{}: could not open ({error})", item.display_name));
+                                            }
+                                            continue;
+                                        }
+                                    };
+                                    let digest = match hash::sha256_reader(file) {
+                                        Ok(digest) => digest,
+                                        Err(error) => {
+                                            if let Ok(mut failed) = failures.lock() {
+                                                failed.push(format!("{}: could not hash ({error})", item.display_name));
+                                            }
+                                            continue;
+                                        }
+                                    };
                                     if let Ok(mut results) = hashed.lock() {
                                         results.push(duplicates::HashedMedia {
                                             media_store_id: item.media_store_id.clone(),
@@ -819,6 +837,24 @@ fn android_main(app: slint::android::AndroidApp) {
                             });
                         }
                     });
+                    let failures = failures.into_inner().unwrap_or_default();
+                    if !failures.is_empty() {
+                        let error = format!(
+                            "Could not verify {} gallery files, so the duplicate scan was stopped: {}",
+                            failures.len(),
+                            failures.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+                        );
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak.upgrade() {
+                                if let Ok(mut current) = groups_store.lock() { current.clear(); }
+                                window.set_duplicate_groups(slint::ModelRc::from(Vec::<DuplicateGroupRow>::new().as_slice()));
+                                window.set_duplicate_members(slint::ModelRc::from(Vec::<DuplicateMemberRow>::new().as_slice()));
+                                window.set_activity_summary(error.clone().into());
+                                window.set_status_message(error.into());
+                            }
+                        });
+                        return;
+                    }
                     let hashed = hashed.into_inner().unwrap_or_default();
                     let grouped = duplicates::exact_groups(hashed);
                     let reclaimable = grouped.iter().map(|group| group.reclaimable_bytes).sum::<u64>();
@@ -1165,7 +1201,12 @@ fn duplicate_group_rows(
     groups.iter().take(500).enumerate().map(|(index, group)| DuplicateGroupRow {
         group_id: group.sha256.clone().into(),
         title: format!("Group {} · {} identical copies", index + 1, group.media.len()).into(),
-        detail: format!("{} each · {} potentially reclaimable", format_bytes(group.size_bytes), format_bytes(group.reclaimable_bytes)).into(),
+        detail: format!(
+            "KEEP: {} · {} extra copies · {} each",
+            group.media.first().map(|member| member.display_name.as_str()).unwrap_or("first verified copy"),
+            group.media.len().saturating_sub(1),
+            format_bytes(group.size_bytes)
+        ).into(),
         selected: group.sha256 == selected_id,
     }).collect()
 }
@@ -1197,17 +1238,35 @@ fn android_duplicate_trash_preflight(
         .min(scanned.len().max(1));
     let next_index = std::sync::atomic::AtomicUsize::new(0);
     let hashed = Mutex::new(Vec::new());
+    let failures = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for _ in 0..workers {
             let app = app.clone();
             let next_index = &next_index;
             let hashed = &hashed;
+            let failures = &failures;
             let scanned = &scanned;
             scope.spawn(move || loop {
                 let index = next_index.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(item) = scanned.get(index) else { break; };
-                let Ok(file) = android_bridge::open_media_file(&app, &item.content_uri) else { continue; };
-                let Ok(digest) = hash::sha256_reader(file) else { continue; };
+                let file = match android_bridge::open_media_file(&app, &item.content_uri) {
+                    Ok(file) => file,
+                    Err(error) => {
+                        if let Ok(mut failed) = failures.lock() {
+                            failed.push(format!("{}: could not open ({error})", item.display_name));
+                        }
+                        continue;
+                    }
+                };
+                let digest = match hash::sha256_reader(file) {
+                    Ok(digest) => digest,
+                    Err(error) => {
+                        if let Ok(mut failed) = failures.lock() {
+                            failed.push(format!("{}: could not hash ({error})", item.display_name));
+                        }
+                        continue;
+                    }
+                };
                 if let Ok(mut results) = hashed.lock() {
                     results.push(duplicates::HashedMedia {
                         media_store_id: item.media_store_id.clone(),
@@ -1219,6 +1278,14 @@ fn android_duplicate_trash_preflight(
             });
         }
     });
+    let failures = failures.into_inner().unwrap_or_default();
+    if !failures.is_empty() {
+        return Err(format!(
+            "Could not verify {} gallery files, so duplicate cleanup was stopped: {}",
+            failures.len(),
+            failures.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+        ));
+    }
     let mut groups = duplicates::exact_groups(hashed.into_inner().unwrap_or_default());
     if let Some(group_hash) = only_group_hash {
         groups.retain(|group| group.sha256 == group_hash);
