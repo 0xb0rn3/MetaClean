@@ -1,7 +1,7 @@
 //! Native Linux and Windows adapter for the shared MetaClean Rust core.
 
 use std::error::Error;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -676,10 +676,11 @@ fn start_profile_copy(
                 return;
             }
         };
-        if moved_before > 0 {
-            if let Ok(scanned) = scan_library(&selected_root) {
-                if let Ok(mut saved) = items.lock() { *saved = scanned; }
-            }
+        if moved_before > 0
+            && let Ok(scanned) = scan_library(&selected_root)
+            && let Ok(mut saved) = items.lock()
+        {
+            *saved = scanned;
         }
 
         let destination = clean_copy_destination(&item.path);
@@ -691,8 +692,10 @@ fn start_profile_copy(
                 Err(error) => Ok((summary, 0, Some(error))),
             },
         };
-        if let Ok(scanned) = scan_library(&selected_root) {
-            if let Ok(mut saved) = items.lock() { *saved = scanned; }
+        if let Ok(scanned) = scan_library(&selected_root)
+            && let Ok(mut saved) = items.lock()
+        {
+            *saved = scanned;
         }
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
@@ -752,8 +755,10 @@ fn start_profile_replace(
                 let moved_after = clean_duplicate_preflight(&selected_root, &[item.id()])?;
                 Ok((summary, moved_after))
             });
-        if let Ok(scanned) = scan_library(&selected_root) {
-            if let Ok(mut saved) = items.lock() { *saved = scanned; }
+        if let Ok(scanned) = scan_library(&selected_root)
+            && let Ok(mut saved) = items.lock()
+        {
+            *saved = scanned;
         }
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
@@ -1151,10 +1156,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 return;
                             }
                         };
-                        if moved_before > 0 {
-                            if let Ok(scanned) = scan_library(&selected_root) {
-                                if let Ok(mut saved) = items_after.lock() { *saved = scanned; }
-                            }
+                        if moved_before > 0
+                            && let Ok(scanned) = scan_library(&selected_root)
+                            && let Ok(mut saved) = items_after.lock()
+                        {
+                            *saved = scanned;
                         }
                         let destination = clean_copy_destination(&item.path);
                         let clean_result = clean_to_copy(&item.path, &destination, remove_content_credentials);
@@ -1168,8 +1174,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 Err(error) => Ok((summary, 0, Some(error))),
                             },
                         };
-                        if let Ok(scanned) = scan_library(&selected_root) {
-                            if let Ok(mut saved) = items_after.lock() { *saved = scanned; }
+                        if let Ok(scanned) = scan_library(&selected_root)
+                            && let Ok(mut saved) = items_after.lock()
+                        {
+                            *saved = scanned;
                         }
                         if notifications_enabled && let Ok((summary, _, _)) = result.as_ref() {
                             let _ = crate::notifications::send(
@@ -1504,8 +1512,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     std::thread::spawn(move || {
                         let result = move_duplicates_to_trash(&selected_root, &groups_to_process, &preferred_keep_ids);
                         let refreshed = scan_library(&selected_root).ok();
-                        if let Some(scanned) = refreshed.as_ref() {
-                            if let Ok(mut current) = items_store.lock() { *current = scanned.clone(); }
+                        if let Some(scanned) = refreshed.as_ref()
+                            && let Ok(mut current) = items_store.lock()
+                        {
+                            *current = scanned.clone();
                         }
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_move.upgrade() {
