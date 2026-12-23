@@ -1559,28 +1559,58 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         .map(|item| item.path.clone())
                         .collect();
                     if let Some(window) = weak_window.upgrade() {
-                        window.set_status_message(format!("Analysing up to {} photos for visual similarity…", paths.len().min(5_000)).into());
+                        window.set_status_message(format!(
+                            "Running offline AI photo similarity on up to {} images…",
+                            paths.len().min(5_000)
+                        ).into());
                     }
                     let weak_visual = weak_window.clone();
                     std::thread::spawn(move || {
-                        let report = crate::visual_duplicates::scan_paths(&paths, 5_000, 8);
-                        let mut lines = vec![
-                            format!("Visual review · {} images analysed · {} skipped", report.scanned, report.skipped),
-                            "Similarity is a candidate signal, not proof of duplication. No files are changed or deleted.".into(),
-                        ];
-                        for (index, group) in report.groups.iter().take(30).enumerate() {
-                            let names = group.members.iter().take(4).map(|member| member.name.as_str()).collect::<Vec<_>>().join(" · ");
-                            lines.push(format!("{}. {} visually similar candidates · max distance {} · {}", index + 1, group.members.len(), group.max_distance, names));
-                        }
-                        if report.groups.is_empty() {
-                            lines.push("No visually similar groups were found at the selected threshold.".into());
-                        }
-                        let summary = lines.join("\\n");
-                        let group_count = report.groups.len();
+                        let result = crate::visual_duplicates::scan_paths_with_ai(&paths, 5_000);
+                        let result = result.map(|report| {
+                            let mut lines = vec![
+                                format!(
+                                    "Offline visual review · {} photos analysed · {} skipped",
+                                    report.scanned, report.skipped
+                                ),
+                                "dHash + pHash + on-device AI features. Review candidates only; no files were changed or deleted.".into(),
+                            ];
+                            if report.limit_reached {
+                                lines.push("The scan limit is 5,000 photos. Run another scan on a smaller folder for the rest.".into());
+                            }
+                            for (index, group) in report.groups.iter().take(30).enumerate() {
+                                let names = group.members.iter().take(4)
+                                    .map(|member| member.name.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(" · ");
+                                let methods = group.matched_by.join(" + ");
+                                let ai = group.best_ai_similarity
+                                    .map(|score| format!(" · AI match {:.0}%", score * 100.0))
+                                    .unwrap_or_default();
+                                lines.push(format!(
+                                    "{}. {} similar photos · {} · {}{}",
+                                    index + 1, group.members.len(), methods, names, ai
+                                ));
+                            }
+                            if report.groups.is_empty() {
+                                lines.push("No visually similar groups were found. Originals are untouched.".into());
+                            }
+                            (lines.join("\n"), report.groups.len(), report.scanned, report.skipped)
+                        });
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak_visual.upgrade() {
-                                window.set_activity_summary(summary.into());
-                                window.set_status_message(format!("Visual review finished · {group_count} candidate groups · originals untouched.").into());
+                                match result {
+                                    Ok((summary, group_count, scanned, skipped)) => {
+                                        window.set_activity_summary(summary.into());
+                                        window.set_status_message(format!(
+                                            "Offline visual review finished · {scanned} analysed · {skipped} skipped · {group_count} candidate groups · originals untouched."
+                                        ).into());
+                                    }
+                                    Err(error) => {
+                                        window.set_activity_summary(format!("Visual review could not run: {error}").into());
+                                        window.set_status_message("Offline visual review stopped. No files were changed.".into());
+                                    }
+                                }
                             }
                         });
                     });
