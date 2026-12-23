@@ -65,6 +65,7 @@ jobs:
           bash -n install-linux.sh
           bash -n scripts/build-android.sh
           bash -n scripts/build-linux.sh
+          bash -n scripts/fetch-vision-model.sh
           python - <<'PY'
           from pathlib import Path
           import ast

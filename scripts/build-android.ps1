@@ -119,6 +119,7 @@ if ($env:PROCESSOR_ARCHITECTURE -notmatch "AMD64|ARM64") { Fail "A 64-bit Window
 
 Ensure-Jdk
 Ensure-Rust
+& (Join-Path $Root "scripts\fetch-vision-model.ps1")
 Ensure-AndroidSdk
 Ensure-Gradle
 
@@ -136,7 +137,7 @@ if (-not $cargoNdkOk) { Run-Checked cargo @("install","cargo-ndk","--version",$C
 
 Info "Compiling Rust libraries for arm64-v8a, armeabi-v7a and x86_64."
 Push-Location $RustDir
-try { Run-Checked cargo @("ndk","--platform","26","-t","arm64-v8a","-t","armeabi-v7a","-t","x86_64","-o",(Join-Path $AndroidDir "app\src\main\jniLibs"),"build","--release","--features","lan") }
+try { Run-Checked cargo @("ndk","--platform","26","-t","arm64-v8a","-t","armeabi-v7a","-t","x86_64","-o",(Join-Path $AndroidDir "app\src\main\jniLibs"),"build","--release","--features","lan,visual-ai") }
 finally { Pop-Location }
 foreach ($abi in @("arm64-v8a","armeabi-v7a","x86_64")) {
     if (-not (Test-Path (Join-Path $AndroidDir "app\src\main\jniLibs\$abi\libmetaclean_android.so"))) { Fail "Missing Rust library for $abi." }

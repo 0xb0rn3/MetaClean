@@ -558,7 +558,7 @@ export component MainWindow inherits Window {
                         padding: 12px;
                         spacing: 7px;
                         Text { text: "DUPLICATE REVIEW"; color: Theme.accent; font-size: 10px; letter-spacing: 1px; }
-                        Text { text: "Exact duplicate analysis compares SHA-256. Visual matching compares image similarity only; it is review-only and never deletes automatically."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                        Text { text: "Exact copies use SHA-256. Visual review combines dHash, pHash and an offline AI model on this device. Similar photos are never deleted automatically."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
                         Rectangle {
                             height: 44px;
                             background: Theme.raised;
@@ -569,7 +569,7 @@ export component MainWindow inherits Window {
                                 width: parent.width;
                                 height: parent.height;
                                 clicked => { root.action("visual-duplicates"); }
-                                Text { text: "Scan for visually similar photos"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: "Run offline AI photo similarity scan"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                     }
@@ -1176,7 +1176,7 @@ export component MainWindow inherits Window {
                             Text { text: "Find duplicate files"; color: Theme.accent-ink; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
-                    if root.is-desktop : Rectangle {
+                    Rectangle {
                         height: 46px;
                         vertical-stretch: 0;
                         background: Theme.raised;
@@ -1187,11 +1187,11 @@ export component MainWindow inherits Window {
                             width: parent.width;
                             height: parent.height;
                             clicked => { root.action("visual-duplicates"); }
-                            Text { text: "Review visually similar photos"; color: Theme.text; font-size: 12px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { text: "Review visually similar photos · offline AI"; color: Theme.text; font-size: 12px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
                     Text {
-                        text: "Only byte-identical SHA-256 matches are grouped. One copy stays as KEEP; extras go to system Trash. Similar-looking photos are review-only.";
+                        text: "Only byte-identical SHA-256 matches qualify for bulk Trash. Visual matches use dHash, pHash and offline AI embeddings for review only; similar-looking photos are never automatically removed." ;
                         color: Theme.dim;
                         font-size: 11px;
                         wrap: word-wrap;

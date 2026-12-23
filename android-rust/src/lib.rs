@@ -1018,6 +1018,91 @@ fn android_main(app: slint::android::AndroidApp) {
                     });
                 });
             }
+            "visual-duplicates" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                window.set_status_message("Refreshing photos for offline AI visual review…".into());
+                window.set_activity_summary("The vision model is embedded in MetaClean. Images stay on this device.".into());
+                let app = bridge_app.clone();
+                let items_store = Arc::clone(&items);
+                let weak_visual = weak_window.clone();
+                std::thread::spawn(move || {
+                    let result = (|| -> Result<crate::visual_duplicates::VisualScan, String> {
+                        use std::io::BufReader;
+                        let scanned = android_bridge::scan_gallery(&app)?;
+                        let sources = scanned.iter()
+                            .filter(|item| matches!(
+                                item.kind,
+                                MediaKind::Photo | MediaKind::AnimatedImage | MediaKind::RawPhoto
+                            ))
+                            .map(|item| crate::visual_duplicates::VisualSource {
+                                id: item.content_uri.clone(),
+                                name: item.display_name.clone(),
+                                path: std::path::PathBuf::from(&item.content_uri),
+                                size_bytes: item.size_bytes,
+                            })
+                            .collect::<Vec<_>>();
+                        let report = crate::visual_duplicates::scan_sources_with_ai(
+                            &sources,
+                            5_000,
+                            |source| {
+                                android_bridge::open_media_file(&app, &source.id)
+                                    .map(BufReader::new)
+                            },
+                        )?;
+                        if let Ok(mut saved) = items_store.lock() {
+                            *saved = scanned;
+                        }
+                        Ok(report)
+                    })();
+
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(window) = weak_visual.upgrade() {
+                            match result {
+                                Ok(report) => {
+                                    let mut lines = vec![
+                                        format!(
+                                            "Offline visual review · {} photos analysed · {} skipped",
+                                            report.scanned, report.skipped
+                                        ),
+                                        "dHash + pHash + on-device AI features. Review candidates only; nothing was changed or deleted.".into(),
+                                    ];
+                                    if report.limit_reached {
+                                        lines.push("The scan limit is 5,000 photos. Choose a smaller selection for the rest.".into());
+                                    }
+                                    for (index, group) in report.groups.iter().take(30).enumerate() {
+                                        let names = group.members.iter().take(4)
+                                            .map(|member| member.name.as_str())
+                                            .collect::<Vec<_>>()
+                                            .join(" · ");
+                                        let methods = group.matched_by.join(" + ");
+                                        let ai = group.best_ai_similarity
+                                            .map(|score| format!(" · AI match {:.0}%", score * 100.0))
+                                            .unwrap_or_default();
+                                        lines.push(format!(
+                                            "{}. {} similar photos · {} · {}{}",
+                                            index + 1, group.members.len(), methods, names, ai
+                                        ));
+                                    }
+                                    if report.groups.is_empty() {
+                                        lines.push("No visually similar groups were found. Originals are untouched.".into());
+                                    }
+                                    let count = report.groups.len();
+                                    let scanned = report.scanned;
+                                    let skipped = report.skipped;
+                                    window.set_activity_summary(lines.join("\n").into());
+                                    window.set_status_message(format!(
+                                        "Offline visual review finished · {scanned} analysed · {skipped} skipped · {count} candidate groups · originals untouched."
+                                    ).into());
+                                }
+                                Err(error) => {
+                                    window.set_activity_summary(format!("Visual review could not run: {error}").into());
+                                    window.set_status_message("Offline visual review stopped. No files were changed.".into());
+                                }
+                            }
+                        }
+                    });
+                });
+            }
             "LAN" => {
                 #[cfg(feature = "lan")]
                 {
