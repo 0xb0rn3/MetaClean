@@ -90,12 +90,11 @@ pub fn perceptual_hash(image: &GrayImage) -> u64 {
     const LOW: usize = 8;
     let reduced = image::imageops::resize(image, SIDE as u32, SIDE as u32, FilterType::Lanczos3);
     let mut cosine = [[0.0f32; SIDE]; LOW];
-    for frequency in 0..LOW {
-        for position in 0..SIDE {
-            cosine[frequency][position] =
-                (((2 * position + 1) as f32 * frequency as f32 * std::f32::consts::PI)
-                    / (2.0 * SIDE as f32))
-                    .cos();
+    for (frequency, row) in cosine.iter_mut().enumerate() {
+        for (position, value) in row.iter_mut().enumerate() {
+            *value = (((2 * position + 1) as f32 * frequency as f32 * std::f32::consts::PI)
+                / (2.0 * SIDE as f32))
+                .cos();
         }
     }
 
@@ -274,9 +273,13 @@ impl VisualAiEngine {
             ));
         }
 
-        let mut embedding = output_bytes
-            .chunks_exact(4)
-            .map(|chunk| f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+        let (output_chunks, remainder) = output_bytes.as_chunks::<4>();
+        if !remainder.is_empty() {
+            return Err("The offline vision model returned incomplete image features.".into());
+        }
+        let mut embedding = output_chunks
+            .iter()
+            .map(|chunk| f32::from_ne_bytes(*chunk))
             .collect::<Vec<_>>();
         let norm = embedding.iter().map(|value| value * value).sum::<f32>().sqrt();
         if !norm.is_finite() || norm <= f32::EPSILON
