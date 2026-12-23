@@ -180,8 +180,13 @@ jobs:
             architecture: x86_64
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch and verify offline vision model
+      - name: Fetch and verify offline vision model (Linux)
+        if: runner.os == 'Linux'
         run: bash scripts/fetch-vision-model.sh
+      - name: Fetch and verify offline vision model (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/fetch-vision-model.ps1
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
