@@ -60,15 +60,16 @@ function Ensure-Msvc {
 if ($env:PROCESSOR_ARCHITECTURE -ne "AMD64") { Fail "The public Windows desktop target is x86-64; run on 64-bit Windows." }
 
 Ensure-Rust
+& (Join-Path $Root "scripts\fetch-vision-model.ps1")
 $VsDevCmd=Ensure-Msvc
 if (-not $SkipTests) {
     Info "Checking formatting and running Rust tests."
-    $cmd='call "'+$VsDevCmd+'" -arch=amd64 -host_arch=amd64 && cd /d "'+$RustDir+'" && cargo fmt --all -- --check && cargo test --features desktop'
+    $cmd='call "'+$VsDevCmd+'" -arch=amd64 -host_arch=amd64 && cd /d "'+$RustDir+'" && cargo fmt --all -- --check && cargo test --features desktop,visual-ai'
     & cmd.exe /d /s /c $cmd
     if ($LASTEXITCODE -ne 0) { Fail "Rust format/test validation failed." }
 }
 Info "Building the native Windows executable."
-$cmd='call "'+$VsDevCmd+'" -arch=amd64 -host_arch=amd64 && cd /d "'+$RustDir+'" && cargo build --release --features desktop --bin metaclean'
+$cmd='call "'+$VsDevCmd+'" -arch=amd64 -host_arch=amd64 && cd /d "'+$RustDir+'" && cargo build --release --features desktop,visual-ai --bin metaclean'
 & cmd.exe /d /s /c $cmd
 if ($LASTEXITCODE -ne 0) { Fail "Windows desktop build failed." }
 

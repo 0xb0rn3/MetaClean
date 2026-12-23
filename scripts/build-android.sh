@@ -157,11 +157,12 @@ rustup toolchain install stable --profile minimal
 rustup default stable
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 if ! cargo ndk --help >/dev/null 2>&1; then cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked; fi
+bash "$ROOT/scripts/fetch-vision-model.sh"
 
 info "Building Rust libraries for arm64-v8a, armeabi-v7a and x86_64."
 (
   cd "$RUST_DIR"
-  cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$ANDROID_DIR/app/src/main/jniLibs" build --release --features lan
+  cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$ANDROID_DIR/app/src/main/jniLibs" build --release --features lan,visual-ai
 )
 for abi in arm64-v8a armeabi-v7a x86_64; do
   [[ -s "$ANDROID_DIR/app/src/main/jniLibs/$abi/libmetaclean_android.so" ]] || die "Missing native library for $abi."

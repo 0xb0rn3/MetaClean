@@ -64,12 +64,14 @@ have rustup && have cargo || die "Rustup/Cargo installation did not complete."
 rustup toolchain install stable --profile minimal
 rustup default stable
 rustup component add rustfmt
+info "Fetching and verifying the pinned offline vision model."
+bash "$ROOT/scripts/fetch-vision-model.sh"
 info "Checking formatting and running the shared Rust engine tests."
 cd "$RUST_DIR"
 cargo fmt --all -- --check
-cargo test --features desktop
+cargo test --features desktop,visual-ai
 info "Building the native Linux $PKG_ARCH desktop binary."
-cargo build --release --features desktop --bin metaclean
+cargo build --release --features desktop,visual-ai --bin metaclean
 BIN="$RUST_DIR/target/release/metaclean"
 [[ -s "$BIN" ]] || die "Native executable was not created."
 cd "$ROOT"
