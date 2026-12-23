@@ -29,6 +29,18 @@ Every downloadable APK, executable and package has a SHA-256 checksum. Android's
 
 These are preview binaries, not a claim of universal Linux distro compatibility. GNU/Linux packages target mainstream glibc distributions and require compatible X11 or Wayland runtime libraries. Windows packages target Windows x86-64.
 
+## Visual duplicate detection
+
+MetaClean uses three complementary signals when you choose **Review visually similar photos**:
+
+- **Exact copies:** matching size and SHA-256. These alone qualify for Select all, automatic KEEP selection and bulk system Trash.
+- **Same picture, changed file:** dHash and pHash compare visual fingerprints to find many resized, recompressed and lightly adjusted copies.
+- **AI visual similarity:** a MobileNetV3-Small ONNX model creates a 1,024-value feature vector for each image. The Rust inference engine runs locally on Android, Windows and Linux.
+
+The AI model is fetched at build time from a pinned upstream revision, SHA-256 verified, and embedded in the native application. Once MetaClean is installed, visual AI scans work offline. No photo, fingerprint or embedding is sent to a model API or cloud service. The 3.06 MB model is licensed Apache-2.0; its pinned source, checksum and licence are recorded in [NOTICE](NOTICE) and [model details](android-rust/models/README.md).
+
+Visual matches are review-only. Similar scenes, burst shots, different angles, crops and unrelated photos can look alike, so MetaClean never sends visual candidates to Trash automatically. Exact-copy cleanup remains a separate SHA-256 workflow. The visual decoder currently covers BMP, GIF (first frame), JPEG, PNG, TIFF and WebP; HEIC/HEIF, AVIF and RAW require additional decoder support and are skipped by this scan. Each scan is currently capped at 5,000 images.
+
 ## Native desktop app
 
 The desktop edition is built from `android-rust/` using the `desktop` Cargo feature. It indexes a folder locally, inspects supported images and videos, hashes files in parallel, groups exact duplicates, creates verified cleaned copies, and can replace an original only after confirmation and a recovery backup.

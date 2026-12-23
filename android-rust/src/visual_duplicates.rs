@@ -651,8 +651,14 @@ mod tests {
 
     #[cfg(feature = "visual-ai")]
     #[test]
-    fn random_projection_signature_is_deterministic() {
-        let embedding = vec![1.0f32 / (AI_EMBEDDING_DIM as f32).sqrt(); AI_EMBEDDING_DIM];
+    fn bundled_model_executes_and_returns_normalized_embedding() {
+        let engine = VisualAiEngine::load().expect("embedded MobileNet model should load");
+        let sample = RgbImage::from_pixel(AI_INPUT_SIDE, AI_INPUT_SIDE, image::Rgb([120, 80, 40]));
+        let embedding = engine.embedding(&sample).expect("embedded model should infer locally");
+        assert_eq!(embedding.len(), AI_EMBEDDING_DIM);
+        assert!(embedding.iter().all(|value| value.is_finite()));
+        let norm = embedding.iter().map(|value| value * value).sum::<f32>().sqrt();
+        assert!((norm - 1.0).abs() < 0.001);
         assert_eq!(ai_signature(&embedding), ai_signature(&embedding));
     }
 }
