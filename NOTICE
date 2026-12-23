@@ -7,3 +7,12 @@ Original project: https://github.com/0xb0rn3/MetaClean
 MetaClean is an original project by @0xb0rn3. If you redistribute this project or a derivative work, preserve this attribution notice in accordance with Section 4(d) of the Apache License, Version 2.0.
 
 This notice identifies the original project and its original repository owner. It does not imply endorsement of derivative works by the original author.
+
+
+Third-party image similarity model:
+- MobileNetV3-Small feature extractor, ONNX FP16 edition.
+- Model source: https://huggingface.co/t9749/mobilenetv3-small-features-onnx
+- Pinned model repository revision: 044b5f56cbeaad1be711b9b49d8dc6e62ca6a1d6
+- Model file: mnv3s_feat_fp16.onnx
+- SHA-256: 6808afe3c911792569f84cd40e958ab2d2e4f2c87cbd0bbefd0315a410c2ea8e
+- Licence: Apache-2.0. See the upstream model card and source licence for terms.

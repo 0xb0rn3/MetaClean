@@ -16,3 +16,6 @@ venv/
 
 # Locally compiled native accelerator
 metaclean/bin/
+
+# Pinned third-party ONNX model fetched and checksum-verified during native builds
+/android-rust/models/mnv3s_feat_fp16.onnx
