@@ -17,13 +17,13 @@ To build from source, run the self-bootstrapping script for your platform. The s
 
 The Android app and desktop apps share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go.
 
-**Current downloadable preview:** [MetaClean v0.1.1-preview.2](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.2). **Latest code candidate:** [MetaClean v0.1.1-preview.2](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.2), built from the latest successful main commit; its tagged release build and checksum verification are in progress. The download links below remain on preview.1 Preview 2 assets are now published.
+**Current downloadable release:** [MetaClean v0.1.1-preview.4](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.4), published on 22 December 2026. Its tagged Rust tests, Android source verification, Windows/Linux builds, release publishing and SHA-256 asset publication completed successfully. The [MetaClean download page](https://metaclean-29n.pages.dev/download) points to this release.
 
-Published binaries and SHA-256 files:
-- **Android:** [Universal debug-signed APK](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-android-universal-debug.apk) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-android-universal-debug.apk.sha256)
-- **Windows x86-64:** [Standalone EXE](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-windows-x86_64.exe) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-windows-x86_64.exe.sha256) · [ZIP installer bundle](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-windows-x86_64.zip) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-windows-x86_64.zip.sha256)
-- **Linux x86-64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-linux-x86_64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-linux-x86_64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-linux-x86_64.deb) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-linux-x86_64.rpm)
-- **Linux ARM64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-linux-aarch64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-linux-aarch64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-linux-aarch64.deb) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.2/MetaClean-linux-aarch64.rpm)
+Published binaries and SHA-256 files (all 18 release assets):
+- **Android:** [Universal debug-signed APK](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-android-universal-debug.apk) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-android-universal-debug.apk.sha256)
+- **Windows x86-64:** [Standalone EXE](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-windows-x86_64.exe) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-windows-x86_64.exe.sha256) · [ZIP installer bundle](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-windows-x86_64.zip) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-windows-x86_64.zip.sha256)
+- **Linux x86-64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-x86_64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-x86_64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-x86_64.deb) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-x86_64.deb.sha256) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-x86_64.rpm) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-x86_64.rpm.sha256)
+- **Linux ARM64:** [Portable archive](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-aarch64.tar.xz) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-aarch64.tar.xz.sha256) · [Debian package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-aarch64.deb) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-aarch64.deb.sha256) · [RPM package](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-aarch64.rpm) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.4/MetaClean-linux-aarch64.rpm.sha256)
 
 Every downloadable APK, executable and package has a SHA-256 checksum. Android's published APK is signed with a temporary CI debug key, not a personal release key. A new CI build has a different signing identity: uninstall the previous CI APK before installing the next one. Android uninstalling removes MetaClean's app-local data, so export anything you need first. The Android scripts automatically install JDK, Rust, SDK Command-line Tools, pinned SDK/NDK packages, Gradle and cargo-ndk. A personal-release build can use a stable user-owned signing key.
 
@@ -32,6 +32,14 @@ These are preview binaries, not a claim of universal Linux distro compatibility.
 ## Native desktop app
 
 The desktop edition is built from `android-rust/` using the `desktop` Cargo feature. It indexes a folder locally, inspects supported images and videos, hashes files in parallel, groups exact duplicates, creates verified cleaned copies, and can replace an original only after confirmation and a recovery backup.
+
+### Duplicate review and cleanup
+
+Duplicate groups are based on matching file size and SHA-256 content hashes; filenames or visual resemblance alone are not treated as proof. **Select all duplicate groups** selects every detected group while retaining one KEEP copy per group. You can choose a different KEEP copy inside an individual group.
+
+Only verified extra copies are sent to the operating system's reversible Trash: Windows uses the Recycle Bin and Linux uses the available desktop Trash provider. MetaClean rechecks the keeper and each extra copy before moving it. If a file changed, cannot be verified, or the system Trash service is unavailable, it is left untouched; MetaClean does not fall back to permanent deletion.
+
+The Clean workflow also checks for exact duplicates before and after cleaning and avoids creating a redundant cleaned copy when the output is byte-for-byte identical to its source. On Android, duplicate removal uses the system MediaStore Trash approval prompt. When Clean detects duplicates, approve the system prompt and run Clean again to continue. Android limits each Trash approval to 2,000 items, so larger sets must be handled in smaller batches. **The Android Trash approval and refresh flow still needs physical-device verification.**
 
 ### Build Linux desktop packages from source
 
@@ -67,7 +75,7 @@ The script installs Rustup and Visual Studio 2022 Build Tools with the C++ workl
 
 ### Windows desktop
 
-Download the standalone `MetaClean.exe` or the ZIP installer bundle from the [current release](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.2). The ZIP includes per-user installation and uninstall scripts. Run `install-windows.ps1` from the extracted folder to install under `%LOCALAPPDATA%\Programs\MetaClean`; administrator rights are not required.
+Download the standalone `MetaClean.exe` or the ZIP installer bundle from the [current release](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.4). The ZIP includes per-user installation and uninstall scripts. Run `install-windows.ps1` from the extracted folder to install under `%LOCALAPPDATA%\Programs\MetaClean`; administrator rights are not required.
 
 
 ## Metadata identity and privacy profiles
@@ -115,7 +123,7 @@ The desktop LAN host currently accepts up to 25 JPEG, PNG, WebP, MP4 or MOV file
 
 ## Android app
 
-The Android app uses the same shared Rust engine and Slint source but a platform-specific MediaStore bridge. Android controls which photos and videos are available to the app; selected/partial media access is respected. The APK does not require Termux, Python, Go, Flask or a browser server. A universal debug-signed APK is now attached to the [current release](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.2). Each CI release uses a temporary debug signing key, so uninstall the previous CI APK before installing a newer one; uninstalling removes app-local data. Use the personal-release build scripts below to sign builds with a stable keystore you control.
+The Android app uses the same shared Rust engine and Slint source but a platform-specific MediaStore bridge. Android controls which photos and videos are available to the app; selected/partial media access is respected. The APK does not require Termux, Python, Go, Flask or a browser server. A universal debug-signed APK is now attached to the [current release](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.4). Each CI release uses a temporary debug signing key, so uninstall the previous CI APK before installing a newer one; uninstalling removes app-local data. Use the personal-release build scripts below to sign builds with a stable keystore you control.
 
 ### Automated local build
 

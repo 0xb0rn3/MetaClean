@@ -8,7 +8,7 @@ A measured media-inspection bench: the file is treated as evidence, metadata cat
 - **Detection:** asymmetrical explanatory list plus a format-coverage table. This supports comparisons better than a row of repeated feature cards.
 - **Workflow:** ordered, full-width stages with honest implementation labels.
 - **LAN:** a separate transfer sequence, clearly marked as planned until the native host is implemented.
-- **Release:** a clear build-status section and a dedicated download page that does not expose an unverified APK.
+- **Release:** a clear build-status section and a dedicated download page linking only to published release assets and their SHA-256 checksums.
 
 ## Colour tokens
 The current site uses a restrained graphite / forest-sage identity. Keep the green accent subdued and reserve amber for review/progress and red for destructive or warning states.
@@ -36,4 +36,4 @@ Theme switch must expose pressed state. Every link and button gets focus-visible
 ## Content and release accuracy
 AI-generation clues are reported from file metadata only, never inferred from pixels or visual appearance. C2PA removal is an explicit separate choice because it removes provenance data. Metadata cleaning does not claim to remove pixel-level watermarks or cloud-side records.
 
-The native Android app is still under development. The APK button remains unavailable until a signed release exists and its application ID, ABI payloads, integrity and SHA-256 are checked. The LAN portal and media replacement flow remain labelled as planned until integrated and device-tested.
+Native preview binaries are publicly available for Android, Windows x86-64, Linux x86-64 and Linux ARM64. The Android APK is temporarily debug-signed; explain the clean-reinstall/data-loss caveat rather than implying it has a stable personal signing identity. LAN transfer is an opt-in feature, off by default. Continue to label any platform flow that still needs physical-device testing—especially Android system Trash approval—as unverified until that testing is completed.
