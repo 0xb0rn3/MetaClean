@@ -5,7 +5,7 @@ pub mod clean;
 pub mod containers;
 pub mod duplicates;
 pub mod hash;
-pub mod media;
+pub mod media;\npub mod media_engine;\npub mod video;
 pub mod metadata;
 pub mod receipt;
 pub mod settings;
