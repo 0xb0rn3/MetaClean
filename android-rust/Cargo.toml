@@ -18,13 +18,13 @@ required-features = ["desktop"]
 [features]
 default = []
 lan = ["dep:axum", "dep:tokio", "dep:async-stream", "dep:bytes", "dep:futures-core", "dep:if-addrs", "dep:tempfile"]
-desktop = ["dep:walkdir", "dep:rayon", "dep:rfd", "dep:notify-rust", "lan"]
+desktop = ["dep:walkdir", "dep:rayon", "dep:rfd", "dep:notify-rust", "dep:rusqlite", "lan"]\ndedup-sqlite = ["dep:rusqlite"]
 visual-ai = ["dep:tract"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 futures-core = { version = "0.3", optional = true }
-sha2 = "0.10"
+sha2 = "0.10"\nblake3 = "1"\nrusqlite = { version = "0.32", features = ["bundled"], optional = true }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 thiserror = "2"
 memmap2 = "0.9"

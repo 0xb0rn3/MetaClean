@@ -3,7 +3,7 @@ pub mod ai_metadata;
 pub mod android_bridge;
 pub mod clean;
 pub mod containers;
-pub mod duplicates;
+pub mod duplicates;\npub mod dedup;
 pub mod hash;
 pub mod media;\npub mod media_engine;\npub mod video;
 pub mod metadata;
