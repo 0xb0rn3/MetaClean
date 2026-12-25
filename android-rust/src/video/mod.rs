@@ -13,3 +13,6 @@ pub fn sniff_container(bytes: &[u8]) -> Option<VideoContainer> {
     if avi::sniff(bytes) { return Some(VideoContainer::Avi); }
     None
 }
+
+pub mod engine;
+pub use engine::VideoEngine;

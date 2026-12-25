@@ -301,6 +301,7 @@ export component MainWindow inherits Window {
     in-out property<string> file-details-summary: "";
 
     in-out property<string> status-message: "Grant gallery access to index photos and videos";
+    in-out property<string> status-kind: "neutral";
     in-out property<string> active-tab: "Photos";
     in-out property<string> search-query: "";
     in-out property<string> photo-count: "—";
@@ -421,7 +422,7 @@ export component MainWindow inherits Window {
                     Btn { label: root.is-desktop ? "Refresh index" : "Scan media"; clicked => { root.action("scan"); } }
                 }
                 Text { text: root.gallery-summary; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-                if root.status-message != "" : Text { text: root.status-message; color: Theme.accent; font-size: 13px; wrap: word-wrap; }
+                if root.status-message != "" : Text { text: root.status-message; color: root.status-kind == "warning" ? Theme.warn : (root.status-kind == "success" ? Theme.accent : Theme.muted); font-size: 13px; wrap: word-wrap; }
                 if !root.is-desktop && root.total-media-count > 0 : HorizontalLayout {
                     spacing: 8px;
                     Btn { label: "Select all supported"; quiet: true; clicked => { root.action("select-all-supported"); } }

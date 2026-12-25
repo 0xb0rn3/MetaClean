@@ -587,7 +587,11 @@ fn android_main(app: slint::android::AndroidApp) {
                     } else {
                         format!("Cleaning finished · {success_count} CLEANED · {kept_count} KEEP · {failures} NOT CLEANED. {short_error}. Unsuccessful files were left untouched.")
                     };
-                    let status = format!("CLEANED {success_count} · KEEP {kept_count} · NOT CLEANED {failures} · {post_trash_pending} awaiting Trash approval");
+                    let status = if failures == 0 {
+                        format!("CLEANED {success_count} · KEEP {kept_count} · {post_trash_pending} awaiting Trash approval")
+                    } else {
+                        format!("NOT CLEANED · {short_error} · {failures} failed; originals unchanged")
+                    };
                     let items_for_ui = next_items.clone();
                     let cache_for_ui = Arc::clone(&thumbnails_after);
                     let tab_for_queue = tab_after.clone();
@@ -613,6 +617,7 @@ fn android_main(app: slint::android::AndroidApp) {
                             } else {
                                 format!("{success_count} copies created; {failures} failed. Review Activity for details.").into()
                             });
+                            window.set_status_kind(if failures == 0 { "success".into() } else { "warning".into() });
                             window.set_status_message(status.into());
                             window.set_can_delete_selected(false);
                             window.set_has_selection(false);
@@ -1488,6 +1493,7 @@ fn export_android_identity_copy(
                     }
                     Err(error) => {
                         window.set_activity_summary(format!("NOT CLEANED · {error}. Original unchanged.").into());
+                        window.set_status_kind("warning".into());
                         window.set_status_message(format!("NOT CLEANED · {error}").into());
                     }
                 }
@@ -1503,6 +1509,10 @@ fn is_photo(kind: MediaKind) -> bool {
 
 #[cfg(target_os = "android")]
 fn can_clean_android(item: &MediaItem) -> bool {
+    if item.kind == MediaKind::Video {
+        return item.state != MediaState::CleanedByMetaClean
+            && !item.display_name.to_ascii_lowercase().starts_with("cleaned-");
+    }
     if item.state == MediaState::CleanedByMetaClean
         || item.display_name.to_ascii_lowercase().starts_with("cleaned-")
     {
