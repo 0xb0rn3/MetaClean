@@ -1,15 +1,15 @@
-pub mod avi;
-pub mod mkv;
-pub mod mp4;
+pub use crate::containers::{avi, mkv, mp4};
 
-/// Container identified from bytes at the start of a file.
+/// Video container identified from magic bytes rather than the filename.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VideoContainer { IsoBmff, Matroska, WebM, Avi }
 
-/// Detect supported video containers using their magic bytes, not a suffix.
+/// Detect supported video containers from their signatures.
 pub fn sniff_container(bytes: &[u8]) -> Option<VideoContainer> {
-    if mp4::sniff(bytes) { return Some(VideoContainer::IsoBmff); }
-    if mkv::sniff(bytes) { return Some(mkv::container_kind(bytes)); }
+    if mp4::is_supported_video(bytes) { return Some(VideoContainer::IsoBmff); }
+    if mkv::sniff(bytes) {
+        return Some(if mkv::is_webm(bytes) { VideoContainer::WebM } else { VideoContainer::Matroska });
+    }
     if avi::sniff(bytes) { return Some(VideoContainer::Avi); }
     None
 }

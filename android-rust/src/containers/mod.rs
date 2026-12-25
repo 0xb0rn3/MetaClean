@@ -61,6 +61,15 @@ pub fn clean_metadata(input: &[u8], remove_content_credentials: bool) -> Result<
         let (output, removed) = webp::strip(input, remove_content_credentials)?;
         return finish(output, ContainerKind::WebP, removed);
     }
+    if mkv::sniff(input) {
+        let (output, removed) = mkv::strip(input)?;
+        let kind = if mkv::is_webm(input) { ContainerKind::WebM } else { ContainerKind::Matroska };
+        return finish(output, kind, removed);
+    }
+    if avi::sniff(input) {
+        let (output, removed) = avi::strip(input)?;
+        return finish(output, ContainerKind::Avi, removed);
+    }
     if mp4::is_supported_video(input) {
         let (output, removed) = mp4::strip(input, remove_content_credentials)?;
         return finish(output, ContainerKind::IsoBmff, removed);
