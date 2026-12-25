@@ -443,6 +443,28 @@ mod tests {
         assert!(compare_candidate(&a, &b).is_none());
     }
 
+ 
+    #[test]
+    fn sampled_frame_hashes_require_five_positions_and_normalize_rotation() {
+        use image::imageops;
+        let original = image::GrayImage::from_fn(32, 24, |x, y| {
+            image::Luma([((x * 11 + y * 17 + (x * y) % 31) % 255) as u8])
+        });
+        let base = FRAME_POINTS.iter().map(|point| DecodedFrame {
+            position_percent: *point,
+            pixels: original.clone(),
+        }).collect::<Vec<_>>();
+        let rotated = FRAME_POINTS.iter().map(|point| DecodedFrame {
+            position_percent: *point,
+            pixels: imageops::rotate270(&original),
+        }).collect::<Vec<_>>();
+        assert_eq!(
+            fingerprint_sampled_frames(&base, 0).unwrap(),
+            fingerprint_sampled_frames(&rotated, 90).unwrap()
+        );
+        assert!(fingerprint_sampled_frames(&base[..4], 0).is_none());
+    }
+
     #[test]
     fn exact_recall_is_independent_of_filename() {
         let report = scan(&[sample("camera.mp4", "same"), sample("messenger.mp4", "same"), sample("third.mp4", "other")], 0.99);
