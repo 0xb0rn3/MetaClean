@@ -84,6 +84,42 @@ impl SqliteIndex {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn persists_pair_score_and_explanation() {
+        let index = SqliteIndex::open_memory().unwrap();
+        let pair = super::super::DuplicatePair {
+            left: "a.mp4".into(),
+            right: "b.mp4".into(),
+            score: 1.0,
+            reason: "exact BLAKE3".into(),
+            evidence: super::super::PairEvidence {
+                exact_blake3_match: true,
+                edge_hash_match: true,
+                matching_frames: 0,
+                frame_distances: Vec::new(),
+                median_frame_distance: None,
+                audio_hamming_distance: None,
+                video_similarity: 1.0,
+                audio_similarity: 1.0,
+                duration_similarity: 1.0,
+                container_metadata_similarity: 1.0,
+                filename_similarity: 0.0,
+            },
+        };
+        let report = DedupReport {
+            exact_duplicate_pairs: 1,
+            candidate_pairs: 1,
+            grouped_pairs: vec![pair],
+            clusters: Vec::new(),
+        };
+        index.store_report(&report).unwrap();
+        let (score, reason, evidence) = index.score("a.mp4", "b.mp4").unwrap().unwrap();
+        assert_eq!(score, 1.0);
+        assert_eq!(reason, "exact BLAKE3");
+        assert!(evidence.contains("exact_blake3_match"));
+    }
+
     #[test]
     fn persists_fingerprints_and_pair_scores() {
         let index = SqliteIndex::open_memory().unwrap();
