@@ -3,6 +3,8 @@ pub mod audio;
 pub mod ooxml;
 pub mod mp4;
 pub mod mp4_stream;
+pub mod mkv;
+pub mod avi;
 pub mod png;
 pub mod gif;
 pub mod webp;
@@ -10,7 +12,7 @@ pub mod webp;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ContainerKind { Jpeg, Png, WebP, IsoBmff, Audio, Ooxml, Gif }
+pub enum ContainerKind { Jpeg, Png, WebP, IsoBmff, Matroska, WebM, Avi, Audio, Ooxml, Gif }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CleanResult {

@@ -8,6 +8,11 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use super::{mp4, ContainerError};
 
+const XMP_UUID: [u8; 16] = [
+    0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8,
+    0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC,
+];
+const DRM_MARKERS: [&[u8; 4]; 7] = [b"pssh", b"sinf", b"schm", b"tenc", b"senc", b"encv", b"enca"];
 const C2PA_UUID: [u8; 16] = [
     0xD8, 0xFE, 0xC3, 0xD6, 0x1B, 0x0E, 0x48, 0x3C,
     0x92, 0x97, 0x58, 0x28, 0x87, 0x7E, 0xC4, 0x81,
@@ -21,6 +26,8 @@ pub enum StreamError {
     Io(#[from] io::Error),
     #[error(transparent)]
     Container(#[from] ContainerError),
+    #[error("unsupported MP4: {0}")]
+    Unsupported(String),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -126,6 +133,54 @@ fn has_c2pa_uuid<R: Read + Seek>(
     Ok(uuid == C2PA_UUID)
 }
 
+fn box_payload_uuid<R: Read + Seek>(
+    reader: &mut R, payload_offset: u64, payload_len: u64, uuid: &[u8; 16]
+) -> Result<bool, StreamError> {
+    if payload_len < 16 { return Ok(false); }
+    reader.seek(SeekFrom::Start(payload_offset))?;
+    let mut actual = [0u8; 16];
+    reader.read_exact(&mut actual)?;
+    Ok(actual == *uuid)
+}
+
+fn unsafe_reason<R: Read + Seek>(
+    reader: &mut R, scope_offset: u64, scope_len: u64, depth: usize
+) -> Result<Option<&'static str>, StreamError> {
+    if depth > 16 { return Ok(Some("BMFF box nesting exceeds the safe parser limit")); }
+    let mut source_position = 0u64;
+    while source_position < scope_len {
+        let remaining = scope_len - source_position;
+        let box_offset = scope_offset.checked_add(source_position).ok_or(ContainerError::LimitExceeded)?;
+        let header = read_box_header(reader, box_offset, remaining)?;
+        let payload_len = header.box_len - header.header_len;
+        let payload_offset = box_offset.checked_add(header.header_len).ok_or(ContainerError::LimitExceeded)?;
+        if matches!(&header.kind, b"moof" | b"mfra" | b"mvex" | b"tfhd" | b"trun" | b"trex") {
+            return Ok(Some("fragmented MP4 is not safely supported"));
+        }
+        if DRM_MARKERS.iter().any(|marker| marker.as_slice() == header.kind) {
+            return Ok(Some("DRM-protected MP4 is not supported"));
+        }
+        if header.kind == *b"stsd" {
+            const MAX_STSD_SCAN: u64 = 16 * 1024 * 1024;
+            if payload_len > MAX_STSD_SCAN { return Ok(Some("sample-description box exceeds the safe inspection limit")); }
+            let mut payload = vec![0u8; usize::try_from(payload_len).map_err(|_| ContainerError::LimitExceeded)?];
+            reader.seek(SeekFrom::Start(payload_offset))?;
+            reader.read_exact(&mut payload)?;
+            if DRM_MARKERS.iter().any(|marker| payload.windows(4).any(|part| part == marker.as_slice())) {
+                return Ok(Some("encrypted sample descriptions are not supported"));
+            }
+        }
+        if header.kind == *b"meta" {
+            if payload_len < 4 { return Err(ContainerError::Invalid.into()); }
+            if let Some(reason) = unsafe_reason(reader, payload_offset + 4, payload_len - 4, depth + 1)? { return Ok(Some(reason)); }
+        } else if is_container(&header.kind) {
+            if let Some(reason) = unsafe_reason(reader, payload_offset, payload_len, depth + 1)? { return Ok(Some(reason)); }
+        }
+        source_position = source_position.checked_add(header.box_len).ok_or(ContainerError::LimitExceeded)?;
+    }
+    Ok(None)
+}
+
 fn write_free_box<W: Write>(writer: &mut W, header: BoxHeader) -> Result<(), StreamError> {
     // Replacing metadata with a same-size free box keeps every later mdat
     // offset stable, including stco/co64 indexes in files with moov before mdat.
@@ -221,6 +276,7 @@ fn rewrite_scope<R: Read + Seek, W: Write + Seek>(
 
         let remove_box = header.kind == *b"udta"
             || (in_meta && is_meta_payload(&header.kind))
+            || (header.kind == *b"uuid" && box_payload_uuid(reader, payload_offset, payload_len, &XMP_UUID)?)
             || (remove_c2pa && header.kind == *b"uuid" && has_c2pa_uuid(reader, payload_offset, payload_len)?);
 
         if remove_box {
@@ -302,6 +358,10 @@ pub fn strip_stream<R: Read + Seek, W: Write + Seek>(
     reader.read_exact(&mut probe)?;
     if !mp4::is_supported_video(&probe) {
         return Err(ContainerError::Unsupported.into());
+    }
+
+    if let Some(reason) = unsafe_reason(reader, 0, input_len, 0)? {
+        return Err(StreamError::Unsupported(reason.to_string()));
     }
 
     let output_start = writer.seek(SeekFrom::End(0))?;
