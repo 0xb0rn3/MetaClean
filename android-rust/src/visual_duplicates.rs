@@ -5,6 +5,8 @@
 
 use std::io::{BufRead, Seek};
 use std::path::PathBuf;
+#[cfg(feature = "visual-ai")]
+use std::sync::{Mutex, OnceLock};
 
 use image::{DynamicImage, GrayImage, ImageReader, RgbImage, imageops::FilterType};
 
@@ -12,11 +14,11 @@ const MAX_SOURCE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IMAGE_PIXELS: u64 = 60_000_000;
 const MAX_DIMENSION: u32 = 16_384;
 const MAX_SCAN_ITEMS: usize = 5_000;
-const DHASH_THRESHOLD: u32 = 8;
-const PHASH_THRESHOLD: u32 = 12;
-const AI_COSINE_THRESHOLD: f32 = 0.64;
+const DHASH_THRESHOLD: u32 = 5;
+const PHASH_THRESHOLD: u32 = 7;
+const AI_COSINE_THRESHOLD: f32 = 0.92;
 const AI_SIGNATURE_BITS: usize = 128;
-const AI_SIGNATURE_CANDIDATE_DISTANCE: u32 = 48;
+const AI_SIGNATURE_CANDIDATE_DISTANCE: u32 = 30;
 const AI_EMBEDDING_DIM: usize = 1_024;
 const AI_INPUT_SIDE: u32 = 224;
 
@@ -203,6 +205,9 @@ struct VisualAiEngine {
 }
 
 #[cfg(feature = "visual-ai")]
+static VISUAL_AI_ENGINE: OnceLock<Result<Mutex<VisualAiEngine>, String>> = OnceLock::new();
+
+#[cfg(feature = "visual-ai")]
 impl VisualAiEngine {
     fn load() -> Result<Self, String> {
         const MODEL: &[u8] = include_bytes!("../models/mnv3s_feat_fp16.onnx");
@@ -218,6 +223,15 @@ impl VisualAiEngine {
             .map_err(|error| format!("The embedded vision model could not start: {error}"))?;
 
         Ok(Self { model })
+    }
+
+    /// Load and optimise the embedded model once per process. Repeated gallery
+    /// scans reuse the same Rust inference plan instead of rebuilding it.
+    fn shared() -> Result<&'static Mutex<Self>, String> {
+        match VISUAL_AI_ENGINE.get_or_init(|| Self::load().map(Mutex::new)) {
+            Ok(engine) => Ok(engine),
+            Err(error) => Err(error.clone()),
+        }
     }
 
     fn embedding(&self, image: &RgbImage) -> Result<Vec<f32>, String> {
@@ -438,7 +452,7 @@ where
     R: BufRead + Seek,
     F: FnMut(&VisualSource) -> Result<R, String>,
 {
-    let model = VisualAiEngine::load()?;
+    let model = VisualAiEngine::shared()?;
     let mut report = VisualScan {
         limit_reached: sources.len() > limit.min(MAX_SCAN_ITEMS),
         ..VisualScan::default()
@@ -477,7 +491,10 @@ where
             }
         };
         let (difference_hash, perceptual_hash) = image_hashes(&decoded);
-        let embedding = model.embedding(&decoded.to_rgb8())?;
+        let embedding = model
+            .lock()
+            .map_err(|_| "The offline vision model lock was poisoned.".to_string())?
+            .embedding(&decoded.to_rgb8())?;
         let ai_signature = ai_signature(&embedding);
 
         images.push(ScannedImage {
