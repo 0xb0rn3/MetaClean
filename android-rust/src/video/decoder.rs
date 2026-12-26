@@ -201,6 +201,36 @@ pub use ffmpeg::{decode_video_path, fingerprint_video_path};
 mod tests {
     use super::*;
 
+    #[cfg(all(feature = "desktop", not(target_os = "android")))]
+    #[test]
+    fn ffmpeg_decoder_extracts_five_timed_samples_from_a_generated_clip() {
+        use std::process::Command;
+
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("video-sample-test.mp4");
+        let ffmpeg = std::env::var_os("METACLEAN_FFMPEG").unwrap_or_else(|| "ffmpeg".into());
+        let generated = Command::new(ffmpeg)
+            .args([
+                "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "testsrc=size=96x64:rate=10:duration=10",
+                "-t", "10", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-y",
+            ])
+            .arg(&source)
+            .status()
+            .expect("FFmpeg must be installed in the native CI test image");
+        assert!(generated.success(), "FFmpeg failed to generate the decoder fixture");
+
+        let decoded = decode_video_path(&source).unwrap();
+        assert!((9_000..=11_000).contains(&decoded.duration_ms));
+        assert_eq!(decoded.frames.len(), 5);
+        assert_eq!(
+            decoded.frames.iter().map(|frame| frame.position_percent).collect::<Vec<_>>(),
+            [10, 30, 50, 70, 90]
+        );
+        assert!(decoded.frames.iter().all(|frame| frame.pixels.dimensions() == (32, 32)));
+        assert!(decoded.frames.windows(2).any(|pair| pair[0].pixels != pair[1].pixels));
+    }
+
     #[test]
     fn raw_video_samples_must_contain_exactly_five_complete_frames() {
         let bytes = vec![127u8; FRAME_BYTES * 5];
