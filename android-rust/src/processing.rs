@@ -46,6 +46,8 @@ pub struct CleanSummary {
 pub enum ProcessingError {
     #[error("file system error: {0}")]
     Io(#[from] io::Error),
+    #[error("Not cleaned — unsupported container")]
+    UnsupportedContainer,
     #[error("unsupported or invalid media: {0}")]
     Container(#[from] ContainerError),
     #[error("cleaning failed: {0}")]
@@ -225,7 +227,11 @@ fn clean_mp4_to_copy_streaming(
                 source_bytes,
                 &mut output,
                 remove_content_credentials,
-            ).map_err(|error| ProcessingError::Clean(error.to_string()))?;
+            ).map_err(|error| match error {
+                crate::containers::mp4_stream::StreamError::Unsupported(_) => ProcessingError::UnsupportedContainer,
+                crate::containers::mp4_stream::StreamError::Container(ContainerError::Unsupported) => ProcessingError::UnsupportedContainer,
+                other => ProcessingError::Clean(other.to_string()),
+            })?;
         output.sync_all()?;
         drop(output);
 
@@ -326,6 +332,7 @@ pub fn clean_to_copy(
         Err(CleanError::Container(ContainerError::NothingToClean)) => {
             (mapped.to_vec(), 0, false)
         }
+        Err(CleanError::Container(ContainerError::Unsupported)) => return Err(ProcessingError::UnsupportedContainer),
         Err(error) => return Err(ProcessingError::Clean(error.to_string())),
     };
 

@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::FromRawFd;
 use std::path::Path;
 
@@ -662,6 +662,18 @@ pub fn export_identity_copy(
     Ok(destination_uri)
 }
 
+fn is_quicktime_file(source: &mut File) -> Result<bool, String> {
+    let mut bytes = [0u8; 4096];
+    source.seek(SeekFrom::Start(0)).map_err(|error| error.to_string())?;
+    let count = source.read(&mut bytes).map_err(|error| error.to_string())?;
+    source.seek(SeekFrom::Start(0)).map_err(|error| error.to_string())?;
+    if count < 16 || &bytes[4..8] != b"ftyp" { return Ok(false); }
+    let box_size = u32::from_be_bytes(bytes[..4].try_into().map_err(|_| "invalid ftyp size")?) as usize;
+    let end = count.min(box_size.max(16));
+    if &bytes[8..12] == b"qt  " { return Ok(true); }
+    Ok(bytes[16..end].chunks_exact(4).any(|brand| brand == b"qt  "))
+}
+
 /// Create a verified, non-destructive cleaned copy for a scanned MediaStore
 /// image/video. The original URI is opened read-only and is never updated or deleted.
 pub fn export_clean_copy(
@@ -678,25 +690,45 @@ pub fn export_clean_copy(
     }
     let extension = Path::new(original_name).extension().and_then(|value| value.to_str())
         .unwrap_or("").to_ascii_lowercase();
-    let (mime_type, relative_path) = match (is_image, extension.as_str()) {
-        (true, "jpg" | "jpeg") => ("image/jpeg", "Pictures/MetaClean"),
-        (true, "png") => ("image/png", "Pictures/MetaClean"),
-        (true, "webp") => ("image/webp", "Pictures/MetaClean"),
-        (true, "gif") => ("image/gif", "Pictures/MetaClean"),
-        (false, "m4a" | "m4b") if is_audio => ("audio/mp4", "Music/MetaClean"),
-        (false, "mp4" | "m4v") => ("video/mp4", "Movies/MetaClean"),
-        (false, "mov") => ("video/quicktime", "Movies/MetaClean"),
-        (false, "mp3") if is_audio => ("audio/mpeg", "Music/MetaClean"),
-        (false, "flac") if is_audio => ("audio/flac", "Music/MetaClean"),
-        (false, "wav") if is_audio => ("audio/wav", "Music/MetaClean"),
-        _ => return Err("This container is indexed but does not yet have a verified Rust writer. The source was not changed.".into()),
-    };
-
     let mut source = open_media_file(app, content_uri)?;
     let source_size = source.metadata().map_err(|error| error.to_string())?.len();
+    let detected_video = if is_video {
+        let mut header = vec![0u8; usize::try_from(source_size.min(4096)).unwrap_or(4096)];
+        source.seek(SeekFrom::Start(0)).map_err(|error| error.to_string())?;
+        source.read_exact(&mut header).map_err(|error| error.to_string())?;
+        source.seek(SeekFrom::Start(0)).map_err(|error| error.to_string())?;
+        Some(crate::video::sniff_container(&header).ok_or_else(|| "Not cleaned — unsupported container".to_string())?)
+    } else { None };
+    let (mime_type, relative_path) = if let Some(container) = detected_video {
+        let mime = match container {
+            crate::video::VideoContainer::IsoBmff => {
+                if is_quicktime_file(&mut source)? { "video/quicktime" } else { "video/mp4" }
+            }
+            crate::video::VideoContainer::Matroska => "video/x-matroska",
+            crate::video::VideoContainer::WebM => "video/webm",
+            crate::video::VideoContainer::Avi => "video/x-msvideo",
+        };
+        (mime, "Movies/MetaClean")
+    } else {
+        match (is_image, extension.as_str()) {
+            (true, "jpg" | "jpeg") => ("image/jpeg", "Pictures/MetaClean"),
+            (true, "png") => ("image/png", "Pictures/MetaClean"),
+            (true, "webp") => ("image/webp", "Pictures/MetaClean"),
+            (true, "gif") => ("image/gif", "Pictures/MetaClean"),
+            (false, "m4a" | "m4b") if is_audio => ("audio/mp4", "Music/MetaClean"),
+            (false, "mp3") if is_audio => ("audio/mpeg", "Music/MetaClean"),
+            (false, "flac") if is_audio => ("audio/flac", "Music/MetaClean"),
+            (false, "wav") if is_audio => ("audio/wav", "Music/MetaClean"),
+            _ => return Err("Not cleaned — unsupported container".into()),
+        }
+    };
     let limit = crate::processing::max_rewrite_bytes();
     if source_size == 0 || source_size > limit || source_size > isize::MAX as u64 {
-        return Err(format!("Media is empty or exceeds the per-file rewrite limit ({} bytes).", limit));
+        return Err(if is_video {
+            "Not cleaned — unsupported container (file exceeds the safe Android rewrite limit)".into()
+        } else {
+            format!("Media is empty or exceeds the per-file rewrite limit ({} bytes).", limit)
+        });
     }
     let before = crate::hash::sha256_seekable(&mut source)
         .map_err(|error| error.to_string())?;
@@ -710,6 +742,9 @@ pub fn export_clean_copy(
     let (output, removed) = match crate::clean::stage_bytes(&mapped, &options) {
         Ok((bytes, result)) => (bytes, result.removed_segments),
         Err(crate::clean::CleanError::Container(crate::containers::ContainerError::NothingToClean)) => (mapped.to_vec(), 0),
+        Err(crate::clean::CleanError::Container(crate::containers::ContainerError::Unsupported)) => {
+            return Err("Not cleaned — unsupported container".into());
+        }
         Err(error) => return Err(format!("No safe cleaned copy was produced: {error}")),
     };
     drop(mapped);
@@ -721,7 +756,7 @@ pub fn export_clean_copy(
     match crate::containers::clean_metadata(&output, remove_content_credentials) {
         Err(crate::containers::ContainerError::NothingToClean) => {}
         Ok(_) => return Err("Residual removable metadata remains after the clean pass. No output was published.".into()),
-        Err(crate::containers::ContainerError::Unsupported) => return Err("The staged output is no longer a recognized safe container.".into()),
+        Err(crate::containers::ContainerError::Unsupported) => return Err("Not cleaned — unsupported container".into()),
         Err(error) => return Err(format!("The staged output did not pass the container verifier: {error}")),
     }
     let expected = crate::hash::sha256_reader(std::io::Cursor::new(&output))

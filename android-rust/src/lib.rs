@@ -4,8 +4,11 @@ pub mod android_bridge;
 pub mod clean;
 pub mod containers;
 pub mod duplicates;
+pub mod dedup;
 pub mod hash;
 pub mod media;
+pub mod media_engine;
+pub mod video;
 pub mod metadata;
 pub mod receipt;
 pub mod settings;
@@ -587,7 +590,11 @@ fn android_main(app: slint::android::AndroidApp) {
                     } else {
                         format!("Cleaning finished · {success_count} CLEANED · {kept_count} KEEP · {failures} NOT CLEANED. {short_error}. Unsuccessful files were left untouched.")
                     };
-                    let status = format!("CLEANED {success_count} · KEEP {kept_count} · NOT CLEANED {failures} · {post_trash_pending} awaiting Trash approval");
+                    let status = if failures == 0 {
+                        format!("CLEANED {success_count} · KEEP {kept_count} · {post_trash_pending} awaiting Trash approval")
+                    } else {
+                        format!("NOT CLEANED · {short_error} · {failures} failed; originals unchanged")
+                    };
                     let items_for_ui = next_items.clone();
                     let cache_for_ui = Arc::clone(&thumbnails_after);
                     let tab_for_queue = tab_after.clone();
@@ -613,6 +620,7 @@ fn android_main(app: slint::android::AndroidApp) {
                             } else {
                                 format!("{success_count} copies created; {failures} failed. Review Activity for details.").into()
                             });
+                            window.set_status_kind(if failures == 0 { "success".into() } else { "warning".into() });
                             window.set_status_message(status.into());
                             window.set_can_delete_selected(false);
                             window.set_has_selection(false);
@@ -1089,7 +1097,8 @@ fn android_main(app: slint::android::AndroidApp) {
                                     let count = report.groups.len();
                                     let scanned = report.scanned;
                                     let skipped = report.skipped;
-                                    window.set_activity_summary(lines.join("\n").into());
+                                    window.set_activity_summary(lines.join("
+").into());
                                     window.set_status_message(format!(
                                         "Offline visual review finished · {scanned} analysed · {skipped} skipped · {count} candidate groups · originals untouched."
                                     ).into());
@@ -1170,7 +1179,9 @@ fn android_main(app: slint::android::AndroidApp) {
             "Settings" => {
                 if let Some(window) = weak_window.upgrade() {
                     window.set_inspection_summary(format!(
-                        "This device's gallery access is permission-scoped.\nIdentity profiles are stored in app-private files.\nPer-file rewrite limit: {}.",
+                        "This device's gallery access is permission-scoped.
+Identity profiles are stored in app-private files.
+Per-file rewrite limit: {}.",
                         format_bytes(processing::max_rewrite_bytes())
                     ).into());
                     window.set_status_message("Settings and identity profiles are stored locally.".into());
@@ -1488,6 +1499,7 @@ fn export_android_identity_copy(
                     }
                     Err(error) => {
                         window.set_activity_summary(format!("NOT CLEANED · {error}. Original unchanged.").into());
+                        window.set_status_kind("warning".into());
                         window.set_status_message(format!("NOT CLEANED · {error}").into());
                     }
                 }
@@ -1503,6 +1515,10 @@ fn is_photo(kind: MediaKind) -> bool {
 
 #[cfg(target_os = "android")]
 fn can_clean_android(item: &MediaItem) -> bool {
+    if item.kind == MediaKind::Video {
+        return item.state != MediaState::CleanedByMetaClean
+            && !item.display_name.to_ascii_lowercase().starts_with("cleaned-");
+    }
     if item.state == MediaState::CleanedByMetaClean
         || item.display_name.to_ascii_lowercase().starts_with("cleaned-")
     {
@@ -1684,13 +1700,15 @@ fn format_inspection_summary(
 
     let overview = if categories.is_empty() {
         format!(
-            "{} · {}\nNo supported details were found by this check. Some hidden or unsupported details may still remain.",
+            "{} · {}
+No supported details were found by this check. Some hidden or unsupported details may still remain.",
             report.format,
             format_bytes(bytes)
         )
     } else {
         format!(
-            "{} · {}\nFound: {}",
+            "{} · {}
+Found: {}",
             report.format,
             format_bytes(bytes),
             categories.join(" · ")
@@ -1725,7 +1743,8 @@ fn format_inspection_summary(
     if report.findings.iter().any(|finding| finding.content_credentials) {
         details.push("Proof-of-origin information was found. Removing it is optional.".into());
     }
-    (overview, details.join("\n"))
+    (overview, details.join("
+"))
 }
 
 #[cfg(target_os = "android")]

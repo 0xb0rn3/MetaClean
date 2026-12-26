@@ -144,6 +144,15 @@ fn media_kind(extension: &str) -> DesktopKind {
     }
 }
 
+fn can_clean_desktop_item(item: &DesktopItem) -> bool {
+    if item.kind == DesktopKind::Video {
+        // Let the content sniffer / sanitizer decide support. Unknown video
+        // containers must be selectable so the result is visibly Unsupported.
+        return true;
+    }
+    matches!(item.extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "mp3" | "flac" | "wav")
+}
+
 fn scan_library(root: &Path) -> Result<Vec<DesktopItem>, String> {
     if !root.is_dir() {
         return Err("Choose a folder that exists and can be read.".into());
@@ -670,6 +679,8 @@ fn start_profile_copy(
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(window) = weak.upgrade() {
                         window.set_activity_summary(format!("NOT CLEANED · {error}").into());
+                        window.set_status_kind("warning".into());
+                        window.set_status_kind("warning".into());
                         window.set_status_message(format!("NOT CLEANED · {error}").into());
                     }
                 });
@@ -868,7 +879,7 @@ fn start_folder_monitor(
 ) -> Result<crate::monitor::MonitorHandle, String> {
     crate::monitor::MonitorHandle::start(folder, interval, move |path| {
         let extension = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
-        if !matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav" | "docx" | "xlsx" | "pptx") {
+        if !matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "mp3" | "flac" | "wav" | "docx" | "xlsx" | "pptx") {
             return;
         }
         let destination = clean_copy_destination(&path);
@@ -1017,8 +1028,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     window.set_show_file_details(false);
                     window.set_cleaning_style("Remove".into());
                     window.set_can_delete_selected(true);
-                    window.set_can_clean_selected(matches!(item.extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav"));
+                    window.set_can_clean_selected(can_clean_desktop_item(&item));
                     window.set_can_edit_identity(item.kind == DesktopKind::Photo && matches!(item.extension.as_str(), "jpg" | "jpeg" | "png" | "webp"));
+                    window.set_status_kind("neutral".into());
                     window.set_status_message(format!("Inspecting {}…", item.name).into());
                     window.set_inspection_summary("Checking which details are stored in this file…".into());
                     window.set_file_details_summary("".into());
@@ -1125,7 +1137,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 "clean-copy" => {
                     let Some(window) = weak_window.upgrade() else { return; };
                     if !window.get_can_clean_selected() {
-                        window.set_status_message("This file type is currently inspection-only; the source was not changed.".into());
+                        window.set_status_kind("warning".into());
+                        window.set_status_message("Not cleaned — unsupported container".into());
                         return;
                     }
                     let id = window.get_selected_media_id().to_string();
@@ -1136,6 +1149,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                     let Some(item) = selected_item(&items, &id) else { return; };
                     let Some(selected_root) = root.lock().ok().and_then(|value| value.clone()) else {
+                        window.set_status_kind("neutral".into());
                         window.set_status_message("Choose a library folder before cleaning.".into());
                         return;
                     };

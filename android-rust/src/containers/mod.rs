@@ -3,6 +3,8 @@ pub mod audio;
 pub mod ooxml;
 pub mod mp4;
 pub mod mp4_stream;
+pub mod mkv;
+pub mod avi;
 pub mod png;
 pub mod gif;
 pub mod webp;
@@ -10,7 +12,7 @@ pub mod webp;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ContainerKind { Jpeg, Png, WebP, IsoBmff, Audio, Ooxml, Gif }
+pub enum ContainerKind { Jpeg, Png, WebP, IsoBmff, Matroska, WebM, Avi, Audio, Ooxml, Gif }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CleanResult {
@@ -58,6 +60,15 @@ pub fn clean_metadata(input: &[u8], remove_content_credentials: bool) -> Result<
     if input.starts_with(b"RIFF") && input.get(8..12) == Some(&b"WEBP"[..]) {
         let (output, removed) = webp::strip(input, remove_content_credentials)?;
         return finish(output, ContainerKind::WebP, removed);
+    }
+    if mkv::sniff(input) {
+        let (output, removed) = mkv::strip(input)?;
+        let kind = if mkv::is_webm(input) { ContainerKind::WebM } else { ContainerKind::Matroska };
+        return finish(output, kind, removed);
+    }
+    if avi::sniff(input) {
+        let (output, removed) = avi::strip(input)?;
+        return finish(output, ContainerKind::Avi, removed);
     }
     if mp4::is_supported_video(input) {
         let (output, removed) = mp4::strip(input, remove_content_credentials)?;

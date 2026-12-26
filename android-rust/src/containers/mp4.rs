@@ -1,5 +1,11 @@
 use super::ContainerError;
 
+const XMP_UUID: [u8; 16] = [
+    0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8,
+    0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC,
+];
+const DRM_MARKERS: [&[u8; 4]; 7] = [b"pssh", b"sinf", b"schm", b"tenc", b"senc", b"encv", b"enca"];
+
 const C2PA_UUID: [u8; 16] = [
     0xD8, 0xFE, 0xC3, 0xD6, 0x1B, 0x0E, 0x48, 0x3C,
     0x92, 0x97, 0x58, 0x28, 0x87, 0x7E, 0xC4, 0x81,
@@ -62,8 +68,19 @@ fn rewrite_boxes(data: &[u8], remove_c2pa: bool, depth: usize) -> Result<(Vec<u8
         if end > data.len() { return Err(ContainerError::Invalid); }
         let payload = &data[pos + header_len..end];
 
+        if matches!(&kind, b"moof" | b"mfra" | b"mvex" | b"tfhd" | b"trun" | b"trex") {
+            return Err(ContainerError::Unsupported);
+        }
+        if DRM_MARKERS.iter().any(|tag| tag.as_slice() == kind) {
+            return Err(ContainerError::Unsupported);
+        }
+        if kind == *b"stsd" && DRM_MARKERS.iter().any(|tag| payload.windows(4).any(|part| part == tag.as_slice())) {
+            return Err(ContainerError::Unsupported);
+        }
+
         let c2pa_box = kind == *b"uuid" && payload.len() >= 16 && payload[..16] == C2PA_UUID;
-        if kind == *b"udta" || (remove_c2pa && c2pa_box) {
+        let xmp_box = kind == *b"uuid" && payload.len() >= 16 && payload[..16] == XMP_UUID;
+        if kind == *b"udta" || xmp_box || (remove_c2pa && c2pa_box) {
             append_free_box(&mut output, box_size, large_size)?;
             removed += 1;
             pos = end;
@@ -205,6 +222,63 @@ mod tests {
         assert_eq!(removed, 1);
         assert!(!out.windows(8).any(|w| w == b"manifest"));
     }
+
+    #[test]
+    fn fragmented_mp4_is_explicitly_unsupported() {
+        let ftyp = box_bytes(b"ftyp", b"isom\0\0\0\0isom");
+        let moof = box_bytes(b"moof", b"fragment");
+        assert_eq!(strip(&[ftyp, moof].concat(), false).unwrap_err(), ContainerError::Unsupported);
+    }
+
+    #[test]
+    fn encrypted_sample_description_is_explicitly_unsupported() {
+        let ftyp = box_bytes(b"ftyp", b"isom\0\0\0\0isom");
+        let pssh = box_bytes(b"pssh", b"drm-init-data");
+        assert_eq!(strip(&[ftyp, pssh].concat(), false).unwrap_err(), ContainerError::Unsupported);
+    }
+
+    #[test]
+    fn xmp_uuid_is_removed_without_changing_box_offsets() {
+        let ftyp = box_bytes(b"ftyp", b"isom\0\0\0\0isom");
+        let mut payload = XMP_UUID.to_vec();
+        payload.extend_from_slice(b"xmp-payload");
+        let uuid = box_bytes(b"uuid", &payload);
+        let mdat = box_bytes(b"mdat", b"video-payload");
+        let input = [ftyp, uuid, mdat].concat();
+        let (output, removed) = strip(&input, false).unwrap();
+        assert_eq!(removed, 1);
+        assert_eq!(output.len(), input.len());
+        assert!(!output.windows(11).any(|window| window == b"xmp-payload"));
+        assert!(output.windows(13).any(|window| window == b"video-payload"));
+    }
+
+    #[test]
+    fn moov_first_and_last_with_co64_and_multiple_tracks_preserve_payload() {
+        let ftyp = box_bytes(b"ftyp", b"isom\0\0\0\0isom");
+        let mut co64_payload = vec![0, 0, 0, 0, 0, 0, 0, 1];
+        co64_payload.extend_from_slice(&128u64.to_be_bytes());
+        let co64 = box_bytes(b"co64", &co64_payload);
+        let stbl = box_bytes(b"stbl", &co64);
+        let minf = box_bytes(b"minf", &stbl);
+        let mdia = box_bytes(b"mdia", &minf);
+        let track_a = box_bytes(b"trak", &mdia);
+        let track_b = box_bytes(b"trak", &mdia);
+        let udta = box_bytes(b"udta", b"private-title");
+        let moov = box_bytes(b"moov", &[track_a, track_b, udta].concat());
+        let mdat = box_bytes(b"mdat", b"media-data");
+
+        for input in [
+            [ftyp.clone(), moov.clone(), mdat.clone()].concat(),
+            [ftyp.clone(), mdat.clone(), moov.clone()].concat(),
+        ] {
+            let (output, removed) = strip(&input, false).unwrap();
+            assert_eq!(removed, 1);
+            assert_eq!(output.len(), input.len());
+            assert!(output.windows(10).any(|part| part == b"media-data"));
+            assert!(!output.windows(13).any(|part| part == b"private-title"));
+        }
+    }
+
     #[test]
     fn m4a_brand_is_accepted_as_iso_bmff_audio() {
         let m4a = box_bytes(b"ftyp", b"M4A \0\0\0\0M4A isom");

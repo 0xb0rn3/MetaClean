@@ -82,3 +82,16 @@ No gradients, neon, glowing outlines or decorative background orbs.
 - Reduced motion, 200% zoom and narrow viewport operation are required.
 - Avoid remote images, analytics, trackers, external font requests and nonessential cookies on the static site.
 - A release or privacy claim must match a tested artifact and actual deployment state.
+
+## Native mobile application surfaces
+
+The Android UI shares this system through Slint. Keep the existing graphite / silver / restrained mint identity; use mint only for verified success, amber for review or unsupported states, and red only for destructive actions.
+
+- **Navigation:** Gallery, Activity and Settings remain the primary destinations. Back navigation is separate from destination switching.
+- **System geometry:** the Slint window owns the actual Android activity viewport. Apply runtime status-bar and navigation-bar insets; scroll content and bottom actions must remain outside gesture and three-button navigation areas. Never substitute a fixed device-height or hard-coded bottom offset for runtime insets.
+- **Touch and text:** use at least 48dp hit areas, allow long filenames and status messages to wrap, and respect Android font scaling. Keep labels readable at compact phone widths.
+- **Processing states:** distinguish Cleaned, Already clean, Unsupported and Failed. An unsupported container must read “Not cleaned — unsupported container”; never present it as success.
+- **Review and deletion:** all duplicate matches remain review-only. Exact hash matches may be selected for reversible system Trash only after the keeper and extras are re-verified.
+- **Accessibility:** provide visible pressed / selected states, accessible labels, clear focus, and a non-gesture path for every important action.
+
+Implementation follows the product-specific mobile guidance in 0xb0rn3/web-design (AGENTS.md and skills/13-mobile-app-ui.md). Gallery shots are research references, not production specifications.
