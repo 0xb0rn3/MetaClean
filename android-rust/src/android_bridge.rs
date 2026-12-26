@@ -394,6 +394,158 @@ pub fn open_media_file(app: &AndroidApp, content_uri: &str) -> Result<File, Stri
     }).map_err(|error| error.to_string())
 }
 
+/// Decode five presentation-time frames directly from an Android MediaStore URI.
+/// The platform MediaMetadataRetriever uses the codecs installed on the device;
+/// no video copy, network request, or third-party decoder binary is needed.
+pub fn decode_video_samples(
+    app: &AndroidApp,
+    content_uri: &str,
+) -> Result<crate::video::decoder::DecodedVideo, String> {
+    if !content_uri.starts_with("content://media/external/video/media/") {
+        return Err("Only scanned MediaStore video items can be decoded.".into());
+    }
+
+    with_activity(app, |env, activity| {
+        let retriever = env.new_object(
+            jni::jni_str!("android/media/MediaMetadataRetriever"),
+            jni::jni_sig!("()V"),
+            &[],
+        )?;
+        let decode_result = (|| -> jni::errors::Result<crate::video::decoder::DecodedVideo> {
+            let uri_string = env.new_string(content_uri)?;
+            let uri = env.call_static_method(
+                jni::jni_str!("android/net/Uri"),
+                jni::jni_str!("parse"),
+                jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                &[JValue::Object(&uri_string)],
+            )?.l()?;
+            env.call_method(
+                &retriever,
+                jni::jni_str!("setDataSource"),
+                jni::jni_sig!("(Landroid/content/Context;Landroid/net/Uri;)V"),
+                &[JValue::Object(activity), JValue::Object(&uri)],
+            )?;
+
+            let duration_object = env.call_method(
+                &retriever,
+                jni::jni_str!("extractMetadata"),
+                jni::jni_sig!("(I)Ljava/lang/String;"),
+                &[JValue::Int(9)], // MediaMetadataRetriever.METADATA_KEY_DURATION
+            )?.l()?;
+            if duration_object.is_null() {
+                return Err(jni::errors::Error::NullPtr("Video duration metadata is unavailable"));
+            }
+            let duration_text = env.as_cast::<JString>(&duration_object)?.to_string();
+            let duration_ms = duration_text.parse::<u64>()
+                .map_err(|_| jni::errors::Error::NullPtr("Video duration metadata is invalid"))?;
+            if duration_ms == 0 {
+                return Err(jni::errors::Error::NullPtr("Video duration is zero"));
+            }
+
+            let rotation_object = env.call_method(
+                &retriever,
+                jni::jni_str!("extractMetadata"),
+                jni::jni_sig!("(I)Ljava/lang/String;"),
+                &[JValue::Int(24)], // MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION
+            )?.l()?;
+            let rotation_degrees = if rotation_object.is_null() {
+                0
+            } else {
+                let value = env.as_cast::<JString>(&rotation_object)?.to_string();
+                value.parse::<u16>().unwrap_or(0)
+            };
+            if !matches!(rotation_degrees, 0 | 90 | 180 | 270) {
+                return Err(jni::errors::Error::NullPtr("Video rotation metadata is invalid"));
+            }
+
+            let mut frames = Vec::with_capacity(crate::dedup::FRAME_SAMPLE_POINTS.len());
+            for position in crate::dedup::FRAME_SAMPLE_POINTS {
+                let time_us = (duration_ms as u128)
+                    .saturating_mul(1_000)
+                    .saturating_mul(u128::from(position))
+                    .saturating_div(100)
+                    .min(i64::MAX as u128) as i64;
+                let pixels = env.with_local_frame(32, |frame_env| {
+                    let bitmap = frame_env.call_method(
+                        &retriever,
+                        jni::jni_str!("getFrameAtTime"),
+                        jni::jni_sig!("(JI)Landroid/graphics/Bitmap;"),
+                        &[JValue::Long(time_us), JValue::Int(3)], // OPTION_CLOSEST
+                    )?.l()?;
+                    if bitmap.is_null() {
+                        return Err(jni::errors::Error::NullPtr("A representative video frame could not be decoded"));
+                    }
+
+                    let scaled = frame_env.call_static_method(
+                        jni::jni_str!("android/graphics/Bitmap"),
+                        jni::jni_str!("createScaledBitmap"),
+                        jni::jni_sig!("(Landroid/graphics/Bitmap;IIZ)Landroid/graphics/Bitmap;"),
+                        &[
+                            JValue::Object(&bitmap),
+                            JValue::Int(crate::video::decoder::FRAME_WIDTH as i32),
+                            JValue::Int(crate::video::decoder::FRAME_HEIGHT as i32),
+                            JValue::Bool(1),
+                        ],
+                    )?.l()?;
+                    if scaled.is_null() {
+                        return Err(jni::errors::Error::NullPtr("Android could not scale a decoded video frame"));
+                    }
+
+                    let stream = frame_env.new_object(
+                        jni::jni_str!("java/io/ByteArrayOutputStream"),
+                        jni::jni_sig!("()V"),
+                        &[],
+                    )?;
+                    let png = frame_env.get_static_field(
+                        jni::jni_str!("android/graphics/Bitmap$CompressFormat"),
+                        jni::jni_str!("PNG"),
+                        jni::jni_sig!("Landroid/graphics/Bitmap$CompressFormat;"),
+                    )?.l()?;
+                    let compressed = frame_env.call_method(
+                        &scaled,
+                        jni::jni_str!("compress"),
+                        jni::jni_sig!("(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z"),
+                        &[JValue::Object(&png), JValue::Int(100), JValue::Object(&stream)],
+                    )?.z()?;
+                    if !compressed {
+                        return Err(jni::errors::Error::NullPtr("Android could not encode a decoded video frame"));
+                    }
+                    let bytes_object = frame_env.call_method(
+                        &stream,
+                        jni::jni_str!("toByteArray"),
+                        jni::jni_sig!("()[B"),
+                        &[],
+                    )?.l()?;
+                    let bytes_array = frame_env.as_cast::<jni::objects::JByteArray>(&bytes_object)?;
+                    let bytes = frame_env.convert_byte_array(bytes_array)?;
+                    image::load_from_memory(&bytes)
+                        .map(|image| image.to_luma8())
+                        .map_err(|_| jni::errors::Error::NullPtr("Android returned an invalid decoded frame"))
+                })?;
+                frames.push(crate::dedup::DecodedFrame {
+                    position_percent: position,
+                    pixels,
+                });
+            }
+
+            Ok(crate::video::decoder::DecodedVideo {
+                duration_ms,
+                rotation_degrees,
+                frames,
+            })
+        })();
+        let release_result = env.call_method(
+            &retriever,
+            jni::jni_str!("release"),
+            jni::jni_sig!("()V"),
+            &[],
+        );
+        let decoded = decode_result?;
+        release_result?;
+        Ok(decoded)
+    }).map_err(|error| format!("Android video decoder: {error}"))
+}
+
 fn values_put_string(
     env: &mut Env<'_>,
     values: &JObject<'_>,
