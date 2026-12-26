@@ -1686,20 +1686,32 @@ fn is_photo(kind: MediaKind) -> bool {
 }
 
 #[cfg(target_os = "android")]
-fn can_clean_android(item: &MediaItem) -> bool {
-    if item.kind == MediaKind::Video {
-        return item.state != MediaState::CleanedByMetaClean
-            && !item.display_name.to_ascii_lowercase().starts_with("cleaned-");
-    }
+fn is_cleaned_android(item: &MediaItem) -> bool {
     if item.state == MediaState::CleanedByMetaClean
         || item.display_name.to_ascii_lowercase().starts_with("cleaned-")
     {
+        return true;
+    }
+    item.relative_path.as_deref().is_some_and(|path| {
+        let normalized = path.replace('\\\\', "/").to_ascii_lowercase();
+        normalized.split('/').collect::<Vec<_>>()
+            .windows(2)
+            .any(|parts| parts[0] == "metaclean" && parts[1] == "cleaned")
+    })
+}
+
+#[cfg(target_os = "android")]
+fn can_clean_android(item: &MediaItem) -> bool {
+    if is_cleaned_android(item) {
         return false;
     }
-    matches!(
-        item.extension.as_deref().unwrap_or("").to_ascii_lowercase().as_str(),
-        "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav"
-    )
+    let extension = item.extension.as_deref().unwrap_or("").to_ascii_lowercase();
+    match item.kind {
+        MediaKind::Video => matches!(extension.as_str(), "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi"),
+        MediaKind::Audio => matches!(extension.as_str(), "mp3" | "flac" | "wav" | "m4a" | "m4b"),
+        MediaKind::Photo | MediaKind::AnimatedImage => matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif"),
+        MediaKind::RawPhoto | MediaKind::Unknown => false,
+    }
 }
 
 #[cfg(target_os = "android")]
