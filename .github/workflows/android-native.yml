@@ -455,3 +455,36 @@ jobs:
           done
           echo "::error::Could not push the updated download page after five attempts."
           exit 1
+
+
+      - name: Remove superseded preview releases and version tags
+        shell: bash
+        env:
+          GH_TOKEN: \${{ github.token }}
+          CURRENT_TAG: \${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          echo "Keeping the newly published release: $CURRENT_TAG"
+
+          # Runs only after binaries, checksums and the public download page
+          # for the new release have been published successfully.
+          while IFS= read -r old_tag; do
+            [[ -z "$old_tag" || "$old_tag" == "$CURRENT_TAG" ]] && continue
+            if [[ "$old_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ ]]; then
+              echo "Deleting superseded release $old_tag"
+              gh release delete "$old_tag" --yes --cleanup-tag
+            fi
+          done < <(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+
+          # Also remove orphaned old version tags that have no GitHub release.
+          git fetch --prune --tags origin
+          while IFS= read -r old_tag; do
+            [[ -z "$old_tag" || "$old_tag" == "$CURRENT_TAG" ]] && continue
+            [[ "$old_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ ]] || continue
+            if git ls-remote --tags origin "refs/tags/$old_tag" | grep -q .; then
+              echo "Deleting orphaned version tag $old_tag"
+              git push origin ":refs/tags/$old_tag"
+            fi
+          done < <(git tag --list 'v*')
+
+          echo "Only $CURRENT_TAG remains as a published MetaClean version."
