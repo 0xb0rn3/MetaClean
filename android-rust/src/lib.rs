@@ -1792,7 +1792,7 @@ fn rows_for(
     limit: usize,
 ) -> (Vec<MediaRow>, usize) {
     let query = query.trim().to_ascii_lowercase();
-    let filtered: Vec<&MediaItem> = items.iter()
+    let mut filtered: Vec<&MediaItem> = items.iter()
         .filter(|item| match tab {
             "Videos" => item.kind == MediaKind::Video,
             "Audio" => item.kind == MediaKind::Audio,
@@ -1802,6 +1802,19 @@ fn rows_for(
             || item.display_name.to_ascii_lowercase().contains(&query)
             || item.relative_path.as_deref().is_some_and(|path| path.to_ascii_lowercase().contains(&query)))
         .collect();
+    // Keep the gallery state order stable. Verified replacements are grouped
+    // together first, then actionable files, review items and unsupported media.
+    // This avoids old uncleaned originals being scattered by date sorting.
+    filtered.sort_by_key(|item| match item.state {
+        MediaState::CleanedByMetaClean => 0,
+        MediaState::New if can_clean_android(item) => 1,
+        MediaState::ReadyToClean => 1,
+        MediaState::NeedsReview => 2,
+        MediaState::HasMetadata => 3,
+        MediaState::New | MediaState::Unsupported => 4,
+        MediaState::PermissionLost => 5,
+        MediaState::Error => 6,
+    });
     let total = filtered.len();
     let rows = filtered.into_iter().take(limit.min(50_000))
         .map(|item| {
@@ -1835,12 +1848,26 @@ fn rows_for(
                 media_id: item.media_store_id.clone().into(),
                 display_name: item.display_name.clone().into(),
                 media_kind: kind.into(),
-                detail: format!(
-                    "{} · {} · {}",
-                    mime,
-                    if item.size_bytes == 0 { "size to be verified" .to_string() } else { format_bytes(item.size_bytes) },
-                    item.relative_path.as_deref().unwrap_or("Media")
-                ).into(),
+                detail: {
+                    let status_detail = match item.state {
+                        MediaState::CleanedByMetaClean => "Verified replacement · originals are removed only after Android approval",
+                        MediaState::NeedsReview => "Not ready · the media container needs review",
+                        MediaState::Unsupported => "Not cleaned · this container is not supported by the safe cleaner",
+                        MediaState::PermissionLost => "Not checked · Android media access is unavailable",
+                        MediaState::Error => "Not checked · the media could not be read",
+                        MediaState::New if !can_clean_android(item) && item.size_bytes > crate::processing::max_rewrite_bytes() => "Not cleaned · file exceeds the safe rewrite limit",
+                        MediaState::New if !can_clean_android(item) => "Not cleaned · this format is not supported yet",
+                        _ => "",
+                    };
+                    format!(
+                        "{} · {} · {}{}{}",
+                        mime,
+                        if item.size_bytes == 0 { "size to be verified".to_string() } else { format_bytes(item.size_bytes) },
+                        item.relative_path.as_deref().unwrap_or("Media"),
+                        if status_detail.is_empty() { "" } else { " · " },
+                        status_detail
+                    ).into()
+                },
                 state: state.into(),
                 thumbnail: thumbnail.clone().unwrap_or_default(),
                 has_thumbnail: thumbnail.is_some(),
