@@ -860,14 +860,14 @@ pub fn export_clean_copy(
             crate::video::VideoContainer::WebM => "video/webm",
             crate::video::VideoContainer::Avi => "video/x-msvideo",
         };
-        (mime, "Movies/MetaClean")
+        (mime, "Movies/MetaClean/CLEANED")
     } else {
         match (is_image, extension.as_str()) {
-            (true, "jpg" | "jpeg") => ("image/jpeg", "Pictures/MetaClean"),
+            (true, "jpg" | "jpeg") => ("image/jpeg", "Pictures/MetaClean/CLEANED"),
             (true, "png") => ("image/png", "Pictures/MetaClean"),
             (true, "webp") => ("image/webp", "Pictures/MetaClean"),
             (true, "gif") => ("image/gif", "Pictures/MetaClean"),
-            (false, "m4a" | "m4b") if is_audio => ("audio/mp4", "Music/MetaClean"),
+            (false, "m4a" | "m4b") if is_audio => ("audio/mp4", "Music/MetaClean/CLEANED"),
             (false, "mp3") if is_audio => ("audio/mpeg", "Music/MetaClean"),
             (false, "flac") if is_audio => ("audio/flac", "Music/MetaClean"),
             (false, "wav") if is_audio => ("audio/wav", "Music/MetaClean"),
@@ -916,15 +916,18 @@ pub fn export_clean_copy(
     if expected.sha256 == before.sha256 && expected.bytes_read == before.bytes_read {
         return Ok((content_uri.to_string(), 0, source_size));
     }
-    let base = exported_name(original_name);
-    let destination_name = format!("cleaned-{}", base);
-    let (destination_uri, raw_fd) = if is_image {
-        insert_pending_media(app, "content://media/external/images/media", relative_path, &destination_name, mime_type)?
+    // The cleaned file keeps the user's original filename, but lives in a
+    // dedicated CLEANED folder so it is easy to identify and safely replace.
+    let destination_name = original_name.to_string();
+    let collection = if is_image {
+        "content://media/external/images/media"
     } else if is_video {
-        insert_pending_video(app, &destination_name, mime_type)?
+        "content://media/external/video/media"
     } else {
-        insert_pending_media(app, "content://media/external/audio/media", relative_path, &destination_name, mime_type)?
+        "content://media/external/audio/media"
     };
+    let (destination_uri, raw_fd) =
+        insert_pending_media(app, collection, relative_path, &destination_name, mime_type)?;
     let write_result = (|| -> Result<(), String> {
         // SAFETY: MediaStore transferred ownership of this pending item's writable descriptor.
         let mut destination = unsafe { File::from_raw_fd(raw_fd) };
@@ -968,16 +971,33 @@ pub fn supports_delete_requests(app: &AndroidApp) -> bool {
 /// Ask Android to display its system confirmation UI for deleting one selected
 /// gallery item. MetaClean never directly removes the original MediaStore row.
 pub fn request_delete_media(app: &AndroidApp, content_uri: &str) -> Result<(), String> {
-    let allowed = content_uri.starts_with("content://media/external/images/media/")
-        || content_uri.starts_with("content://media/external/video/media/")
-        || content_uri.starts_with("content://media/external/audio/media/");
-    if !allowed {
-        return Err("Only a currently indexed MediaStore item can be selected for deletion.".into());
+    request_delete_media_batch(app, &[content_uri.to_string()])
+}
+
+/// Ask Android to display one system confirmation for a verified batch of
+/// replacement originals. Android owns the final deletion decision.
+pub fn request_delete_media_batch(app: &AndroidApp, content_uris: &[String]) -> Result<(), String> {
+    if content_uris.is_empty() {
+        return Err("There are no original media items awaiting replacement approval.".into());
+    }
+    if content_uris.len() > 2_000 {
+        return Err(format!(
+            "Android allows at most 2,000 items in one Delete approval. {} originals remain unchanged; clean a smaller selection.",
+            content_uris.len()
+        ));
+    }
+    for content_uri in content_uris {
+        let allowed = content_uri.starts_with("content://media/external/images/media/")
+            || content_uri.starts_with("content://media/external/video/media/")
+            || content_uri.starts_with("content://media/external/audio/media/");
+        if !allowed {
+            return Err("Only currently indexed MediaStore originals can be selected for deletion.".into());
+        }
     }
     let sdk = with_activity(app, |env, _activity| sdk_version(env))
         .map_err(|error| error.to_string())?;
     if sdk < 30 {
-        return Err("Android 10 and older does not support this scoped delete-confirmation path. The original was not deleted.".into());
+        return Err("Android 10 and older does not support this scoped Delete confirmation. The originals were kept.".into());
     }
 
     with_activity(app, |env, activity| {
@@ -987,24 +1007,26 @@ pub fn request_delete_media(app: &AndroidApp, content_uri: &str) -> Result<(), S
             jni::jni_sig!("()Landroid/content/ContentResolver;"),
             &[],
         )?.l()?;
-        let uri_string = env.new_string(content_uri)?;
-        let uri = env.call_static_method(
-            jni::jni_str!("android/net/Uri"),
-            jni::jni_str!("parse"),
-            jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
-            &[JValue::Object(&uri_string)],
-        )?.l()?;
         let uris = env.new_object(
             jni::jni_str!("java/util/ArrayList"),
             jni::jni_sig!("()V"),
             &[],
         )?;
-        env.call_method(
-            &uris,
-            jni::jni_str!("add"),
-            jni::jni_sig!("(Ljava/lang/Object;)Z"),
-            &[JValue::Object(&uri)],
-        )?;
+        for content_uri in content_uris {
+            let uri_string = env.new_string(content_uri)?;
+            let uri = env.call_static_method(
+                jni::jni_str!("android/net/Uri"),
+                jni::jni_str!("parse"),
+                jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                &[JValue::Object(&uri_string)],
+            )?.l()?;
+            env.call_method(
+                &uris,
+                jni::jni_str!("add"),
+                jni::jni_sig!("(Ljava/lang/Object;)Z"),
+                &[JValue::Object(&uri)],
+            )?;
+        }
         let pending = env.call_static_method(
             jni::jni_str!("android/provider/MediaStore"),
             jni::jni_str!("createDeleteRequest"),
@@ -1032,7 +1054,7 @@ pub fn request_delete_media(app: &AndroidApp, content_uri: &str) -> Result<(), S
             ],
         )?;
         Ok(())
-    }).map_err(|error| format!("Android could not open its delete confirmation: {error}"))
+    }).map_err(|error| format!("Android could not open its Delete confirmation: {error}"))
 }
 
 /// Whether this Android release exposes the scoped MediaStore trash-consent API.
