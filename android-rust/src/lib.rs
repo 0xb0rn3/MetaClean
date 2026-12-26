@@ -3,9 +3,12 @@ pub mod ai_metadata;
 pub mod android_bridge;
 pub mod clean;
 pub mod containers;
-pub mod duplicates;\npub mod dedup;
+pub mod duplicates;
+pub mod dedup;
 pub mod hash;
-pub mod media;\npub mod media_engine;\npub mod video;
+pub mod media;
+pub mod media_engine;
+pub mod video;
 pub mod metadata;
 pub mod receipt;
 pub mod settings;
@@ -1094,7 +1097,8 @@ fn android_main(app: slint::android::AndroidApp) {
                                     let count = report.groups.len();
                                     let scanned = report.scanned;
                                     let skipped = report.skipped;
-                                    window.set_activity_summary(lines.join("\n").into());
+                                    window.set_activity_summary(lines.join("
+").into());
                                     window.set_status_message(format!(
                                         "Offline visual review finished · {scanned} analysed · {skipped} skipped · {count} candidate groups · originals untouched."
                                     ).into());
@@ -1175,7 +1179,9 @@ fn android_main(app: slint::android::AndroidApp) {
             "Settings" => {
                 if let Some(window) = weak_window.upgrade() {
                     window.set_inspection_summary(format!(
-                        "This device's gallery access is permission-scoped.\nIdentity profiles are stored in app-private files.\nPer-file rewrite limit: {}.",
+                        "This device's gallery access is permission-scoped.
+Identity profiles are stored in app-private files.
+Per-file rewrite limit: {}.",
                         format_bytes(processing::max_rewrite_bytes())
                     ).into());
                     window.set_status_message("Settings and identity profiles are stored locally.".into());
@@ -1694,13 +1700,15 @@ fn format_inspection_summary(
 
     let overview = if categories.is_empty() {
         format!(
-            "{} · {}\nNo supported details were found by this check. Some hidden or unsupported details may still remain.",
+            "{} · {}
+No supported details were found by this check. Some hidden or unsupported details may still remain.",
             report.format,
             format_bytes(bytes)
         )
     } else {
         format!(
-            "{} · {}\nFound: {}",
+            "{} · {}
+Found: {}",
             report.format,
             format_bytes(bytes),
             categories.join(" · ")
@@ -1735,7 +1743,8 @@ fn format_inspection_summary(
     if report.findings.iter().any(|finding| finding.content_credentials) {
         details.push("Proof-of-origin information was found. Removing it is optional.".into());
     }
-    (overview, details.join("\n"))
+    (overview, details.join("
+"))
 }
 
 #[cfg(target_os = "android")]
