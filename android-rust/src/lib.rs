@@ -1764,18 +1764,24 @@ fn is_cleaned_android(item: &MediaItem) -> bool {
 
 #[cfg(target_os = "android")]
 fn can_clean_android(item: &MediaItem) -> bool {
-    if is_cleaned_android(item) {
+    if is_cleaned_android(item)
+        || matches!(item.state, MediaState::Unsupported | MediaState::PermissionLost | MediaState::Error)
+        || item.size_bytes == 0
+        || item.size_bytes > crate::processing::max_rewrite_bytes()
+    {
         return false;
     }
     let extension = item.extension.as_deref().unwrap_or("").to_ascii_lowercase();
     match item.kind {
-        MediaKind::Video => matches!(extension.as_str(), "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi"),
+        MediaKind::Video => {
+            item.state != MediaState::NeedsReview
+                && matches!(extension.as_str(), "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi")
+        }
         MediaKind::Audio => matches!(extension.as_str(), "mp3" | "flac" | "wav" | "m4a" | "m4b"),
         MediaKind::Photo | MediaKind::AnimatedImage => matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif"),
         MediaKind::RawPhoto | MediaKind::Unknown => false,
     }
 }
-
 #[cfg(target_os = "android")]
 fn rows_for(
     items: &[MediaItem],
@@ -1815,7 +1821,8 @@ fn rows_for(
                 slint::Image::from_rgba8(pixels)
             });
             let state = match item.state {
-                MediaState::New => "SUPPORTED",
+                MediaState::New if can_clean_android(item) => "READY",
+                MediaState::New => "UNSUPPORTED",
                 MediaState::NeedsReview => "REVIEW",
                 MediaState::HasMetadata => "METADATA",
                 MediaState::ReadyToClean => "READY",
