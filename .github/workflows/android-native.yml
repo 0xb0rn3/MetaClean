@@ -442,7 +442,7 @@ jobs:
           from pathlib import Path
 
           release_tag = sys.argv[1]
-          current_version = re.compile(r"v[0-9]+\\.[0-9]+\\.[0-9]+-preview\\.[0-9]+")
+          current_version = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+")
           for filename in ("README.md", "site/index.html"):
               path = Path(filename)
               source = path.read_text(encoding="utf-8")
