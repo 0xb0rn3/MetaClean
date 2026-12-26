@@ -670,6 +670,22 @@ mod tests {
     }
 
     #[test]
+    fn video_candidate_blocking_does_not_require_similar_file_sizes() {
+        let mut left = sample("camera-a.mp4", "hash-a");
+        left.edge_hash = "different-edge-a".into();
+        let mut right = sample("messenger-copy.mp4", "hash-b");
+        right.size_bytes = 80 * 1024 * 1024;
+        right.edge_hash = "different-edge-b".into();
+        right.duration_ms = Some(10_300);
+
+        let report = scan(&[left, right], DEFAULT_REVIEW_THRESHOLD);
+        assert_eq!(report.candidate_pairs, 1);
+        assert_eq!(report.grouped_pairs.len(), 1);
+        assert!(!report.grouped_pairs[0].evidence.exact_blake3_match);
+        assert_eq!(report.grouped_pairs[0].evidence.frame_distances.len(), 5);
+    }
+
+    #[test]
     fn exact_recall_is_independent_of_filename() {
         let report = scan(&[sample("camera.mp4", "same"), sample("messenger.mp4", "same"), sample("third.mp4", "other")], 0.99);
         assert_eq!(report.exact_duplicate_pairs, 1);
