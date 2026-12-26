@@ -102,7 +102,7 @@ pub fn perceptual_hash(image: &GrayImage) -> u64 {
         }
         table
     });
-    let reduced = image::imageops::resize(image, SIDE as u32, SIDE as u32, FilterType::Triangle);
+    let reduced = image::imageops::resize(image, SIDE as u32, SIDE as u32, FilterType::Lanczos3);
 
     // Separable 2-D DCT: O(LOW * SIDE^2) rather than re-reading every pixel
     // for every coefficient. The hash remains the same low-frequency 8x8 DCT.
