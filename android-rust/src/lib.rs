@@ -580,16 +580,22 @@ fn android_main(app: slint::android::AndroidApp) {
                         }
                     }
                     let mut delete_approval_opened = false;
+                    let mut delete_approved = false;
                     if !replacement_originals.is_empty() {
                         match android_bridge::request_delete_media_batch(&app, &replacement_originals) {
-                            Ok(()) => delete_approval_opened = true,
+                            Ok(()) => {
+                                delete_approval_opened = true;
+                                // Android resolves this confirmation asynchronously.
+                                // Poll one source on this worker thread so the app
+                                // refreshes only after deletion is actually confirmed.
+                                delete_approved = wait_for_android_delete_result(&app, &replacement_originals);
+                            }
                             Err(error) => failed.push(format!("Original deletion approval: {error}")),
                         }
                     }
 
-                    // Avoid stacking a Trash dialog over Android's Delete approval.
-                    // Any newly-created exact duplicates remain discoverable through
-                    // the normal Duplicate review after the user finishes this prompt.
+                    // Never stack a Trash confirmation over an unresolved Delete
+                    // prompt. The gallery refresh below runs after the result check.
                     let mut post_trash_pending = 0usize;
                     if success_count > 0 && !delete_approval_opened {
                         match android_bridge::scan_gallery(&app) {
@@ -632,8 +638,10 @@ fn android_main(app: slint::android::AndroidApp) {
                     let short_error: String = common_error.chars().take(112).collect();
                     let delete_note = if replacement_originals.is_empty() {
                         "No originals needed replacing.".to_string()
+                    } else if delete_approval_opened && delete_approved {
+                        format!("Android confirmed deletion of {} originals. The gallery has been refreshed.", replacement_originals.len())
                     } else if delete_approval_opened {
-                        format!("Android Delete approval is open for {} originals; confirm it to reclaim the space.", replacement_originals.len())
+                        format!("Delete approval was not confirmed within the check window. {} originals remain.", replacement_originals.len())
                     } else {
                         format!("{} originals were kept because Android Delete approval could not be opened.", replacement_originals.len())
                     };
@@ -648,8 +656,10 @@ fn android_main(app: slint::android::AndroidApp) {
                         format!("Cleaning finished · {success_count} verified replacements · {kept_count} KEEP · {failures} NOT CLEANED. {short_error}. Unsuccessful originals were left untouched. {delete_note}{ai_note}")
                     };
                     let status = if failures == 0 {
-                        if delete_approval_opened {
-                            format!("REPLACED {success_count} · APPROVE DELETE for {} originals · AI REVIEW {ai_visual_groups}", replacement_originals.len())
+                        if delete_approval_opened && delete_approved {
+                            format!("REPLACED {success_count} · ORIGINALS DELETED {} · AI REVIEW {ai_visual_groups}", replacement_originals.len())
+                        } else if delete_approval_opened {
+                            format!("CLEANED {success_count} · ORIGINALS KEPT {} · DELETE NOT CONFIRMED", replacement_originals.len())
                         } else {
                             format!("CLEANED {success_count} · KEEP {kept_count} · {post_trash_pending} awaiting Trash · AI REVIEW {ai_visual_groups}")
                         }
@@ -675,8 +685,10 @@ fn android_main(app: slint::android::AndroidApp) {
                             window.set_selection_summary("0 selected".into());
                             window.set_clean_count(cleaned.to_string().into());
                             window.set_activity_summary(summary.into());
-                            window.set_inspection_summary(if delete_approval_opened {
-                                format!("{success_count} cleaned files were verified in MetaClean/CLEANED. Android is asking permission to delete {} originals. Approve the system prompt to finish replacing them; if you cancel, originals remain.", replacement_originals.len()).into()
+                            window.set_inspection_summary(if delete_approval_opened && delete_approved {
+                                format!("{success_count} verified replacements are in MetaClean/CLEANED. Android confirmed deletion of {} originals and the gallery has been refreshed.", replacement_originals.len()).into()
+                            } else if delete_approval_opened {
+                                format!("{success_count} verified replacements are in MetaClean/CLEANED. Android did not confirm deletion of {} originals; they remain available.", replacement_originals.len()).into()
                             } else if failures == 0 {
                                 format!("{success_count} verified replacements saved in MetaClean/CLEANED. {kept_count} files were already clean. Originals without Android approval were left untouched.").into()
                             } else {
@@ -1745,6 +1757,24 @@ fn export_android_identity_copy(
 #[cfg(target_os = "android")]
 fn is_photo(kind: MediaKind) -> bool {
     matches!(kind, MediaKind::Photo | MediaKind::AnimatedImage | MediaKind::RawPhoto)
+}
+
+#[cfg(target_os = "android")]
+fn wait_for_android_delete_result(
+    app: &slint::android::AndroidApp,
+    originals: &[String],
+) -> bool {
+    let Some(first_original) = originals.first() else {
+        return false;
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if android_bridge::open_media_file(app, first_original).is_err() {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(target_os = "android")]
