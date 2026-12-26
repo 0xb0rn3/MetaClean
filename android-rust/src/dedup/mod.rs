@@ -308,23 +308,35 @@ pub fn fingerprint_reader<R: Read + Seek>(
 
 fn candidate_key(item: &MediaFingerprint) -> CandidateKey {
     CandidateKey {
-        container: item.container.clone(),
-        size_bucket: item.size_bytes.max(1).ilog2(),
-        duration_bucket: item.duration_ms.unwrap_or(u64::MAX) / 5_000,
+        container: if item.has_video { "video".to_string() } else { item.container.clone() },
+        // Re-encoded videos can vary greatly in size. Use duration blocking
+        // for video, while still retaining size blocking for still images.
+        size_bucket: if item.has_video { 0 } else { item.size_bytes.max(1).ilog2() },
+        duration_bucket: item.duration_ms.unwrap_or(u64::MAX) / 10_000,
     }
 }
 
 fn pair_indices(items: &[MediaFingerprint]) -> HashSet<(usize, usize)> {
+    const MAX_CANDIDATE_PAIRS: usize = 100_000;
     let mut blocks: HashMap<CandidateKey, Vec<usize>> = HashMap::new();
+    let mut video_duration: HashMap<u64, Vec<usize>> = HashMap::new();
     let mut edges: HashMap<&str, Vec<usize>> = HashMap::new();
     for (index, item) in items.iter().enumerate() {
         blocks.entry(candidate_key(item)).or_default().push(index);
+        if item.has_video {
+            if let Some(duration) = item.duration_ms {
+                video_duration.entry(duration / 10_000).or_default().push(index);
+            }
+        }
         edges.entry(item.edge_hash.as_str()).or_default().push(index);
     }
     let mut pairs = HashSet::new();
-    for members in blocks.values().chain(edges.values()) {
+    for members in blocks.values().chain(video_duration.values()).chain(edges.values()) {
         for left in 0..members.len() {
             for right in (left + 1)..members.len() {
+                if pairs.len() >= MAX_CANDIDATE_PAIRS {
+                    return pairs;
+                }
                 let a = members[left];
                 let b = members[right];
                 pairs.insert((a.min(b), a.max(b)));
