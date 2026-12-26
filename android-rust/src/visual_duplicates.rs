@@ -205,8 +205,10 @@ fn checked_dimensions(width: u32, height: u32) -> Result<(), VisualError> {
 }
 
 fn image_hashes(decoded: &DynamicImage) -> (u64, u64) {
-    let gray = decoded.to_luma8();
-    (difference_hash(&gray), perceptual_hash(&gray))
+    // Resize before grayscale conversion so large gallery originals do not
+    // allocate a second full-resolution pixel buffer just for cheap hashes.
+    let reduced = decoded.thumbnail(64, 64).to_luma8();
+    (difference_hash(&reduced), perceptual_hash(&reduced))
 }
 
 #[cfg(feature = "visual-ai")]
@@ -480,21 +482,6 @@ where
             continue;
         }
 
-        let dimensions = match open(source)
-            .and_then(|reader| ImageReader::new(reader).with_guessed_format().map_err(|e| e.to_string()))
-            .and_then(|reader| reader.into_dimensions().map_err(|e| e.to_string()))
-        {
-            Ok(dimensions) => dimensions,
-            Err(_) => {
-                report.skipped += 1;
-                continue;
-            }
-        };
-        if checked_dimensions(dimensions.0, dimensions.1).is_err() {
-            report.skipped += 1;
-            continue;
-        }
-
         let decoded = match open(source)
             .and_then(|reader| ImageReader::new(reader).with_guessed_format().map_err(|e| e.to_string()))
             .and_then(|reader| reader.decode().map_err(|e| e.to_string()))
@@ -505,6 +492,10 @@ where
                 continue;
             }
         };
+        if checked_dimensions(decoded.width(), decoded.height()).is_err() {
+            report.skipped += 1;
+            continue;
+        }
         let (difference_hash, perceptual_hash) = image_hashes(&decoded);
         images.push(ScannedImage {
             candidate: VisualCandidate {
