@@ -126,7 +126,7 @@ mod ffmpeg {
         let sample_rate = crate::dedup::FRAME_SAMPLE_POINTS.len() as f64 / duration_seconds;
         let start_time = duration_seconds * 0.10;
         let filter = format!(
-            "fps=fps={sample_rate:.12}:start_time={start_time:.6},scale=32:32:force_original_aspect_ratio=decrease,pad=32:32:(ow-iw)/2:(oh-ih)/2:black"
+            "setpts=PTS-STARTPTS-{start_time:.6}/TB,fps=fps={sample_rate:.12},scale=32:32:force_original_aspect_ratio=decrease,pad=32:32:(ow-iw)/2:(oh-ih)/2:black"
         );
 
         let ffmpeg = executable("METACLEAN_FFMPEG", "ffmpeg");
