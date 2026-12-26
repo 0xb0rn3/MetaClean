@@ -553,6 +553,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     let mut success_count = 0usize;
                     let mut kept_count = 0usize;
                     let mut failed = Vec::new();
+                    let mut failed_media_ids = HashSet::<String>::new();
                     let mut replacement_originals = Vec::<String>::new();
                     let mut removed_total = 0usize;
                     let mut bytes_total = 0u64;
@@ -576,7 +577,10 @@ fn android_main(app: slint::android::AndroidApp) {
                                 removed_total += removed;
                                 bytes_total = bytes_total.saturating_add(bytes);
                             }
-                            Err(error) => failed.push(format!("{}: {}", item.display_name, error.lines().next().unwrap_or("Unknown error"))),
+                            Err(error) => {
+                                failed_media_ids.insert(item.media_store_id.clone());
+                                failed.push(format!("{}: {}", item.display_name, error.lines().next().unwrap_or("Unknown error")));
+                            }
                         }
                     }
                     let mut delete_approval_opened = false;
@@ -623,7 +627,14 @@ fn android_main(app: slint::android::AndroidApp) {
                         }
                     }
                     let refreshed = android_bridge::scan_gallery(&app).ok();
-                    let next_items = refreshed.unwrap_or_else(|| items_after.lock().map(|saved| saved.clone()).unwrap_or_default());
+                    let mut next_items = refreshed.unwrap_or_else(|| items_after.lock().map(|saved| saved.clone()).unwrap_or_default());
+                    // Preserve per-item failures in the refreshed gallery for this
+                    // run. A failed source stays visible as ERROR, not READY/SUPPORTED.
+                    for item in &mut next_items {
+                        if failed_media_ids.contains(&item.media_store_id) {
+                            item.state = MediaState::Error;
+                        }
+                    }
                     if let Ok(mut saved) = items_after.lock() { *saved = next_items.clone(); }
                     if let Ok(mut selected) = selected_after.lock() { selected.clear(); }
                     if let Ok(mut cache) = thumbnails_after.lock() { cache.clear(); }
@@ -1896,7 +1907,7 @@ fn rows_for(
                         MediaState::NeedsReview => "Not ready · the media container needs review",
                         MediaState::Unsupported => "Not cleaned · this container is not supported by the safe cleaner",
                         MediaState::PermissionLost => "Not checked · Android media access is unavailable",
-                        MediaState::Error => "Not checked · the media could not be read",
+                        MediaState::Error => "Not cleaned · processing or verification failed; original retained",
                         MediaState::New if !can_clean_android(item) && item.size_bytes > crate::processing::max_rewrite_bytes() => "Not cleaned · file exceeds the safe rewrite limit",
                         MediaState::New if !can_clean_android(item) => "Not cleaned · this format is not supported yet",
                         _ => "",
