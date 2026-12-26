@@ -150,6 +150,7 @@ jobs:
           cp "$APK" dist/MetaClean-android-universal-debug.apk
           (cd dist && sha256sum MetaClean-android-universal-debug.apk > MetaClean-android-universal-debug.apk.sha256)
       - name: Upload Android APK for release
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v4
         with:
           name: metaclean-android-${{ github.run_number }}
@@ -334,6 +335,7 @@ jobs:
           test "$(rpm -qp --qf '%{ARCH}' "MetaClean-linux-$ARCH.rpm")" = "$RPM_ARCH"
           rpm -qpl "MetaClean-linux-$ARCH.rpm" | grep -Fx "/usr/bin/metaclean"
       - name: Upload verified desktop packages for release
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v4
         with:
           name: metaclean-desktop-${{ github.run_number }}-${{ matrix.package }}-${{ matrix.architecture }}
