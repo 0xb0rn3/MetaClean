@@ -241,10 +241,37 @@ pub fn fingerprint_file(
 ) -> Result<MediaFingerprint, std::io::Error> {
     let mut file = File::open(path)?;
     let size_bytes = file.metadata()?.len();
+    let filename = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    fingerprint_reader(
+        &mut file,
+        path.to_string_lossy().into_owned(),
+        filename,
+        size_bytes,
+        container.into(),
+        duration_ms,
+        has_video,
+        has_audio,
+    )
+}
+
+/// Build a complete fingerprint from an already-open local file descriptor.
+/// Android passes a read-only MediaStore descriptor here; desktop passes a
+/// normal file. The descriptor is rewound before returning.
+pub fn fingerprint_reader<R: Read + Seek>(
+    reader: &mut R,
+    path: String,
+    filename: String,
+    size_bytes: u64,
+    container: String,
+    duration_ms: Option<u64>,
+    has_video: bool,
+    has_audio: bool,
+) -> Result<MediaFingerprint, std::io::Error> {
     let mut hasher = blake3::Hasher::new();
     let mut buffer = [0u8; 128 * 1024];
+    reader.seek(SeekFrom::Start(0))?;
     loop {
-        let count = file.read(&mut buffer)?;
+        let count = reader.read(&mut buffer)?;
         if count == 0 { break; }
         hasher.update(&buffer[..count]);
     }
@@ -252,22 +279,22 @@ pub fn fingerprint_file(
     let edge_len = usize::try_from(size_bytes.min(EDGE_BYTES as u64)).unwrap_or(EDGE_BYTES);
     let mut edge_hasher = blake3::Hasher::new();
     edge_hasher.update(&size_bytes.to_le_bytes());
-    file.seek(SeekFrom::Start(0))?;
+    reader.seek(SeekFrom::Start(0))?;
     let mut edge = vec![0u8; edge_len];
-    file.read_exact(&mut edge)?;
+    reader.read_exact(&mut edge)?;
     edge_hasher.update(&edge);
     if size_bytes > EDGE_BYTES as u64 {
-        file.seek(SeekFrom::End(-(EDGE_BYTES as i64)))?;
+        reader.seek(SeekFrom::End(-(EDGE_BYTES as i64)))?;
         let mut tail = vec![0u8; EDGE_BYTES];
-        file.read_exact(&mut tail)?;
+        reader.read_exact(&mut tail)?;
         edge_hasher.update(&tail);
     }
-    let filename = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    reader.seek(SeekFrom::Start(0))?;
     Ok(MediaFingerprint {
-        path: path.to_string_lossy().into_owned(),
+        path,
         filename,
         size_bytes,
-        container: container.into(),
+        container,
         duration_ms,
         has_video,
         has_audio,
@@ -397,8 +424,16 @@ pub fn compare_candidate(left: &MediaFingerprint, right: &MediaFingerprint) -> O
     let duration_sim = duration_similarity(left, right);
     let container_sim = container_similarity(left, right);
     let name_sim = filename_similarity(&left.filename, &right.filename);
-    let score = (0.45 * video_similarity + 0.25 * audio_sim + 0.15 * duration_sim
-        + 0.10 * container_sim + 0.05 * name_sim).clamp(0.0, 1.0);
+    // Video frame scans currently have no audio fingerprint. In that case,
+    // omit the audio weight instead of silently rewarding two unmeasured
+    // audio tracks as a perfect match.
+    let score = if audio_hamming_distance.is_some() {
+        (0.45 * video_similarity + 0.25 * audio_sim + 0.15 * duration_sim
+            + 0.10 * container_sim + 0.05 * name_sim).clamp(0.0, 1.0)
+    } else {
+        ((0.45 * video_similarity + 0.15 * duration_sim
+            + 0.10 * container_sim + 0.05 * name_sim) / 0.75).clamp(0.0, 1.0)
+    };
     if score < DEFAULT_REVIEW_THRESHOLD { return None; }
 
     let reason = if !frame_distances.is_empty() {
@@ -512,6 +547,37 @@ pub fn scan(items: &[MediaFingerprint], threshold: f64) -> DedupReport {
     }
 }
 
+
+/// Render an explainable, read-only summary of exact and perceptual candidates.
+pub fn format_explanation(report: &DedupReport) -> String {
+    let mut lines = vec![
+        format!("{} exact duplicate pairs · {} review candidates", report.exact_duplicate_pairs, report.grouped_pairs.len().saturating_sub(report.exact_duplicate_pairs)),
+        format!("{} candidate comparisons evaluated", report.candidate_pairs),
+        "Visual similarity is evidence for review only. This report never deletes or trashes media.".to_string(),
+    ];
+    for (index, cluster) in report.clusters.iter().take(100).enumerate() {
+        lines.push(format!(
+            "{}. {} files · best match {:.0}%",
+            index + 1,
+            cluster.members.len(),
+            cluster.best_score * 100.0
+        ));
+        for pair in cluster.pairs.iter().take(8) {
+            lines.push(format!(
+                "   {} ↔ {} · {:.0}% · {}",
+                pair.left,
+                pair.right,
+                pair.score * 100.0,
+                pair.reason
+            ));
+        }
+    }
+    if report.clusters.len() > 100 {
+        lines.push(format!("… {} more groups not shown", report.clusters.len() - 100));
+    }
+    lines.join("\n")
+}
+
 #[cfg(feature = "dedup-sqlite")]
 pub mod sqlite;
 
@@ -530,7 +596,7 @@ mod tests {
     }
 
     #[test]
-    fn exact_bLAKE3_pairs_have_perfect_score_and_reason() {
+    fn exact_blake3_pairs_have_perfect_score_and_reason() {
         let report = scan(&[sample("a.mp4", "same"), sample("b.mp4", "same")], 0.99);
         assert_eq!(report.exact_duplicate_pairs, 1);
         assert_eq!(report.grouped_pairs[0].score, 1.0);
