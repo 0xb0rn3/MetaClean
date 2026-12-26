@@ -5,8 +5,6 @@
 
 use std::io::{BufRead, Seek};
 use std::path::PathBuf;
-#[cfg(feature = "visual-ai")]
-use std::sync::{Mutex, OnceLock};
 
 use image::{DynamicImage, GrayImage, ImageReader, RgbImage, imageops::FilterType};
 
@@ -107,23 +105,22 @@ pub fn perceptual_hash(image: &GrayImage) -> u64 {
     // Separable 2-D DCT: O(LOW * SIDE^2) rather than re-reading every pixel
     // for every coefficient. The hash remains the same low-frequency 8x8 DCT.
     let mut horizontal = [[0.0f32; LOW]; SIDE];
-    for y in 0..SIDE {
-        for frequency in 0..LOW {
+    for (y, row) in horizontal.iter_mut().enumerate() {
+        for (frequency, output) in row.iter_mut().enumerate() {
             let mut sum = 0.0f32;
-            for x in 0..SIDE {
-                sum += f32::from(reduced.get_pixel(x as u32, y as u32)[0])
-                    * cosine[frequency][x];
+            for (x, weight) in cosine[frequency].iter().enumerate() {
+                sum += f32::from(reduced.get_pixel(x as u32, y as u32)[0]) * weight;
             }
-            horizontal[y][frequency] = sum;
+            *output = sum;
         }
     }
 
     let mut coefficients = [0.0f32; LOW * LOW];
-    for vertical in 0..LOW {
-        for horizontal_frequency in 0..LOW {
+    for (vertical, cosine_row) in cosine.iter().enumerate() {
+        for (horizontal_frequency, _) in cosine.iter().enumerate() {
             let mut sum = 0.0f32;
-            for y in 0..SIDE {
-                sum += horizontal[y][horizontal_frequency] * cosine[vertical][y];
+            for (y, row) in horizontal.iter().enumerate() {
+                sum += row[horizontal_frequency] * cosine_row[y];
             }
             coefficients[vertical * LOW + horizontal_frequency] = sum;
         }
@@ -217,9 +214,6 @@ struct VisualAiEngine {
 }
 
 #[cfg(feature = "visual-ai")]
-static VISUAL_AI_ENGINE: OnceLock<Result<Mutex<VisualAiEngine>, String>> = OnceLock::new();
-
-#[cfg(feature = "visual-ai")]
 impl VisualAiEngine {
     fn load() -> Result<Self, String> {
         const MODEL: &[u8] = include_bytes!("../models/mnv3s_feat_fp16.onnx");
@@ -235,15 +229,6 @@ impl VisualAiEngine {
             .map_err(|error| format!("The embedded vision model could not start: {error}"))?;
 
         Ok(Self { model })
-    }
-
-    /// Load and optimise the embedded model once per process. Repeated gallery
-    /// scans reuse the same Rust inference plan instead of rebuilding it.
-    fn shared() -> Result<&'static Mutex<Self>, String> {
-        match VISUAL_AI_ENGINE.get_or_init(|| Self::load().map(Mutex::new)) {
-            Ok(engine) => Ok(engine),
-            Err(error) => Err(error.clone()),
-        }
     }
 
     fn embedding(&self, image: &RgbImage) -> Result<Vec<f32>, String> {
