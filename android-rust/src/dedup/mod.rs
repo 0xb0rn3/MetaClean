@@ -619,8 +619,8 @@ mod tests {
     fn five_frame_near_match_has_explainable_evidence() {
         let a = sample("a.mp4", "hash-a");
         let mut b = sample("b.mp4", "hash-b");
-        b.frames[4].dhash = 0x1234 ^ 0x1f;
-        b.frames[4].phash = 0x4321 ^ 0x1f;
+        b.frames[4].dhash = 0x1234 ^ 0x1ff;
+        b.frames[4].phash = 0x4321 ^ 0x1ff;
         let pair = compare_candidate(&a, &b).unwrap();
         assert_eq!(pair.evidence.frame_distances.len(), 5);
         assert_eq!(pair.evidence.matching_frames, 4);
