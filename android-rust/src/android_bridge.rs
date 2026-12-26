@@ -484,7 +484,7 @@ pub fn decode_video_samples(
                             JValue::Object(&bitmap),
                             JValue::Int(crate::video::decoder::FRAME_WIDTH as i32),
                             JValue::Int(crate::video::decoder::FRAME_HEIGHT as i32),
-                            JValue::Bool(1),
+                            JValue::Bool(true),
                         ],
                     )?.l()?;
                     if scaled.is_null() {
