@@ -658,11 +658,11 @@ fn insert_pending_media(
 }
 
 fn insert_pending_image(app: &AndroidApp, display_name: &str, mime_type: &str) -> Result<(String, i32), String> {
-    insert_pending_media(app, "content://media/external/images/media", "Pictures/MetaClean", display_name, mime_type)
+    insert_pending_media(app, "content://media/external/images/media", "Pictures/MetaClean/CLEANED", display_name, mime_type)
 }
 
 fn insert_pending_video(app: &AndroidApp, display_name: &str, mime_type: &str) -> Result<(String, i32), String> {
-    insert_pending_media(app, "content://media/external/video/media", "Movies/MetaClean", display_name, mime_type)
+    insert_pending_media(app, "content://media/external/video/media", "Movies/MetaClean/CLEANED", display_name, mime_type)
 }
 
 fn set_image_pending(app: &AndroidApp, uri_text: &str, pending: bool) -> Result<(), String> {
@@ -864,13 +864,13 @@ pub fn export_clean_copy(
     } else {
         match (is_image, extension.as_str()) {
             (true, "jpg" | "jpeg") => ("image/jpeg", "Pictures/MetaClean/CLEANED"),
-            (true, "png") => ("image/png", "Pictures/MetaClean"),
-            (true, "webp") => ("image/webp", "Pictures/MetaClean"),
-            (true, "gif") => ("image/gif", "Pictures/MetaClean"),
+            (true, "png") => ("image/png", "Pictures/MetaClean/CLEANED"),
+            (true, "webp") => ("image/webp", "Pictures/MetaClean/CLEANED"),
+            (true, "gif") => ("image/gif", "Pictures/MetaClean/CLEANED"),
             (false, "m4a" | "m4b") if is_audio => ("audio/mp4", "Music/MetaClean/CLEANED"),
-            (false, "mp3") if is_audio => ("audio/mpeg", "Music/MetaClean"),
-            (false, "flac") if is_audio => ("audio/flac", "Music/MetaClean"),
-            (false, "wav") if is_audio => ("audio/wav", "Music/MetaClean"),
+            (false, "mp3") if is_audio => ("audio/mpeg", "Music/MetaClean/CLEANED"),
+            (false, "flac") if is_audio => ("audio/flac", "Music/MetaClean/CLEANED"),
+            (false, "wav") if is_audio => ("audio/wav", "Music/MetaClean/CLEANED"),
             _ => return Err("Not cleaned — unsupported container".into()),
         }
     };
