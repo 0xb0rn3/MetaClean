@@ -1693,7 +1693,7 @@ fn is_cleaned_android(item: &MediaItem) -> bool {
         return true;
     }
     item.relative_path.as_deref().is_some_and(|path| {
-        let normalized = path.replace('\\\\', "/").to_ascii_lowercase();
+        let normalized = path.replace('\\', "/").to_ascii_lowercase();
         normalized.split('/').collect::<Vec<_>>()
             .windows(2)
             .any(|parts| parts[0] == "metaclean" && parts[1] == "cleaned")
