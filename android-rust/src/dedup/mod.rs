@@ -24,6 +24,132 @@ pub struct FrameFingerprint {
     pub phash: u64,
 }
 
+/// A decoded grayscale video frame supplied by a local media decoder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedFrame {
+    /// Position in the source video, expressed from 0 through 100.
+    pub position_percent: u8,
+    /// Grayscale pixels after decoding and before orientation normalization.
+    pub pixels: image::GrayImage,
+}
+
+/// Compute a 64-bit horizontal difference hash.
+fn difference_hash(image: &image::GrayImage) -> u64 {
+    let resized = image::imageops::resize(image, 9, 8, image::imageops::FilterType::Triangle);
+    let mut hash = 0u64;
+    for y in 0..8 {
+        for x in 0..8 {
+            if resized.get_pixel(x, y)[0] > resized.get_pixel(x + 1, y)[0] {
+                hash |= 1u64 << (y * 8 + x);
+            }
+        }
+    }
+    hash
+}
+
+/// Compute a 64-bit perceptual hash from the low-frequency 2-D DCT.
+fn perceptual_hash(image: &image::GrayImage) -> u64 {
+    const SIZE: u32 = 32;
+    const LOW_FREQUENCIES: usize = 8;
+    let resized = image::imageops::resize(
+        image,
+        SIZE,
+        SIZE,
+        image::imageops::FilterType::Triangle,
+    );
+    let basis: [[f64; SIZE as usize]; LOW_FREQUENCIES] =
+        std::array::from_fn(|frequency| {
+            std::array::from_fn(|position| {
+                let phase = ((2 * position + 1) * frequency) as f64
+                    * std::f64::consts::PI
+                    / (2.0 * f64::from(SIZE));
+                phase.cos()
+            })
+        });
+
+    let mut coefficients = [[0.0f64; LOW_FREQUENCIES]; LOW_FREQUENCIES];
+    for (v, row) in coefficients.iter_mut().enumerate() {
+        for (u, coefficient) in row.iter_mut().enumerate() {
+            let mut sum = 0.0;
+            for y in 0..SIZE {
+                let vertical = basis[v][y as usize];
+                for x in 0..SIZE {
+                    sum += f64::from(resized.get_pixel(x, y)[0])
+                        * vertical
+                        * basis[u][x as usize];
+                }
+            }
+            *coefficient = sum;
+        }
+    }
+
+    // Exclude the DC coefficient so overall brightness does not dominate the
+    // threshold. The 63 remaining coefficients define the median.
+    let mut ac_coefficients = coefficients
+        .iter()
+        .flatten()
+        .skip(1)
+        .copied()
+        .collect::<Vec<_>>();
+    ac_coefficients.sort_by(f64::total_cmp);
+    let median = ac_coefficients[ac_coefficients.len() / 2];
+
+    let mut hash = 0u64;
+    for (v, row) in coefficients.iter().enumerate() {
+        for (u, coefficient) in row.iter().enumerate() {
+            let bit = v * LOW_FREQUENCIES + u;
+            if bit != 0 && *coefficient > median {
+                hash |= 1u64 << bit;
+            }
+        }
+    }
+    hash
+}
+
+/// Fingerprint exactly five canonical video frames after applying the
+/// container/display rotation. Rotation degrees are clockwise and must be
+/// 0, 90, 180 or 270. Callers supply decoded grayscale frames locally; this
+/// function performs no network requests and does not alter source media.
+pub fn fingerprint_sampled_frames(
+    frames: &[DecodedFrame],
+    rotation_degrees: u16,
+) -> Option<Vec<FrameFingerprint>> {
+    if !matches!(rotation_degrees, 0 | 90 | 180 | 270)
+        || frames.len() != FRAME_POINTS.len()
+    {
+        return None;
+    }
+
+    let mut by_position = HashMap::with_capacity(frames.len());
+    for frame in frames {
+        if !FRAME_POINTS.contains(&frame.position_percent)
+            || frame.pixels.width() == 0
+            || frame.pixels.height() == 0
+            || by_position.insert(frame.position_percent, frame).is_some()
+        {
+            return None;
+        }
+    }
+
+    let mut fingerprints = Vec::with_capacity(FRAME_POINTS.len());
+    for position in FRAME_POINTS {
+        let frame = by_position.get(&position)?;
+        let normalized = match rotation_degrees {
+            0 => frame.pixels.clone(),
+            90 => image::imageops::rotate90(&frame.pixels),
+            180 => image::imageops::rotate180(&frame.pixels),
+            270 => image::imageops::rotate270(&frame.pixels),
+            _ => return None,
+        };
+        fingerprints.push(FrameFingerprint {
+            position_percent: position,
+            dhash: difference_hash(&normalized),
+            phash: perceptual_hash(&normalized),
+        });
+    }
+    Some(fingerprints)
+}
+
 /// A compact audio fingerprint. It is an evidence input, not a deletion signal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioFingerprint {
