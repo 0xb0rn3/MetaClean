@@ -1197,7 +1197,36 @@ pub fn scan_gallery(app: &AndroidApp) -> Result<Vec<MediaItem>, String> {
             )?.into_iter().take(remaining));
         }
         Ok(items)
-    }).map_err(|e| e.to_string())
+    }).map_err(|e| e.to_string())?;
+
+    // A suffix is not proof that a media container can be rewritten. Sniff
+    // real file signatures before marking videos as ready, so the gallery does
+    // not invite a Clean action that will only fail later.
+    const MAX_CONTAINER_SNIFFS: usize = 2_000;
+    let mut checked_videos = 0usize;
+    for item in items.iter_mut().filter(|item| item.kind == MediaKind::Video
+        && item.state != MediaState::CleanedByMetaClean)
+    {
+        if checked_videos >= MAX_CONTAINER_SNIFFS {
+            item.state = MediaState::NeedsReview;
+            continue;
+        }
+        checked_videos += 1;
+        let supported = (|| -> Result<bool, String> {
+            if item.size_bytes == 0 || item.size_bytes > crate::processing::max_rewrite_bytes() {
+                return Ok(false);
+            }
+            let mut source = open_media_file(app, &item.content_uri)?;
+            let mut header = [0u8; 4096];
+            let read = source.read(&mut header).map_err(|error| error.to_string())?;
+            Ok(crate::video::sniff_container(&header[..read]).is_some())
+        })().unwrap_or(false);
+        if !supported {
+            item.state = MediaState::Unsupported;
+        }
+    }
+
+    Ok(items)
 }
 
 fn query_collection<'local>(
