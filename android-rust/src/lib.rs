@@ -1777,9 +1777,13 @@ fn wait_for_android_delete_result(
     while std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(500));
         if android_bridge::open_media_file(app, first_original).is_err() {
-            // A confirmation may be partially applied on Android. Report success
-            // only when every requested original is no longer readable.
-            return originals.iter().all(|uri| android_bridge::open_media_file(app, uri).is_err());
+            // A confirmation may be partially applied on Android. Keep polling
+            // until every requested original is no longer readable, or the
+            // bounded timeout expires. A partial deletion is never reported as
+            // a completed batch replacement.
+            if originals.iter().all(|uri| android_bridge::open_media_file(app, uri).is_err()) {
+                return true;
+            }
         }
     }
     false
