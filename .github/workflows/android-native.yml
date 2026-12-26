@@ -435,9 +435,41 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/update-download-page.py --tag "$RELEASE_TAG"
+          python - "$RELEASE_TAG" <<'PY'
+          import re
+          import sys
+          from datetime import date
+          from pathlib import Path
+
+          release_tag = sys.argv[1]
+          current_version = re.compile(r"v[0-9]+\\.[0-9]+\\.[0-9]+-preview\\.[0-9]+")
+          for filename in ("README.md", "site/index.html"):
+              path = Path(filename)
+              source = path.read_text(encoding="utf-8")
+              updated, count = current_version.subn(lambda _: release_tag, source)
+              if count == 0:
+                  raise SystemExit(f"No current release reference found in {filename}")
+              if filename == "README.md":
+                  updated = updated.replace(
+                      "https://metaclean-29n.pages.dev/download",
+                      "https://metaclean.pages.dev/download.html",
+                  )
+                  today = date.today().strftime("%d %B %Y").lstrip("0")
+                  updated = re.sub(
+                      r"published on [0-9]{1,2} [A-Z][a-z]+ [0-9]{4}",
+                      f"published on {today}",
+                      updated,
+                  )
+                  if "metaclean-29n.pages.dev" in updated:
+                      raise SystemExit("README still contains the obsolete Pages hostname")
+              if release_tag not in updated:
+                  raise SystemExit(f"Failed to write the current release tag into {filename}")
+              path.write_text(updated, encoding="utf-8")
+              print(f"Updated {filename} to {release_tag}")
+          PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add site/download.html
+          git add site/download.html README.md site/index.html
           if git diff --cached --quiet; then
             echo "Download page already points to $RELEASE_TAG."
             exit 0
