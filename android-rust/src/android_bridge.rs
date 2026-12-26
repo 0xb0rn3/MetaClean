@@ -1150,7 +1150,7 @@ pub fn request_trash_media(app: &AndroidApp, content_uris: &[String]) -> Result<
 /// Query scoped MediaStore image/video collections. The scanner never crawls the
 /// raw filesystem and never requests MANAGE_EXTERNAL_STORAGE.
 pub fn scan_gallery(app: &AndroidApp) -> Result<Vec<MediaItem>, String> {
-    with_activity(app, |env, activity| {
+    let mut items = with_activity(app, |env, activity| {
         let sdk = sdk_version(env)?;
         let access = gallery_access_from_env(env, activity, sdk)?;
         if !access.can_read_any() {
