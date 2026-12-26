@@ -42,7 +42,7 @@ jobs:
             libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev \
             libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev
+            libwayland-dev ffmpeg
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
