@@ -1566,6 +1566,120 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         });
                     });
                 }
+                "video-duplicates" => {
+                    const VIDEO_SCAN_LIMIT: usize = 1_000;
+                    let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
+                    let videos: Vec<DesktopItem> = saved.iter()
+                        .filter(|item| item.kind == DesktopKind::Video)
+                        .take(VIDEO_SCAN_LIMIT)
+                        .cloned()
+                        .collect();
+                    let total_videos = saved.iter().filter(|item| item.kind == DesktopKind::Video).count();
+                    if let Some(window) = weak_window.upgrade() {
+                        window.set_status_message(format!(
+                            "Decoding five frames from up to {} videos with local FFmpeg…",
+                            videos.len()
+                        ).into());
+                        window.set_activity_summary("Video samples are decoded locally. Similarity matches are review-only; no file can be sent to Trash from this report.".into());
+                    }
+                    let weak_video = weak_window.clone();
+                    std::thread::spawn(move || {
+                        let mut fingerprints = Vec::with_capacity(videos.len());
+                        let mut skipped = 0usize;
+                        let mut first_error = None;
+                        for (index, item) in videos.iter().enumerate() {
+                            match crate::video::decoder::fingerprint_video_path(&item.path) {
+                                Ok(fingerprint) => fingerprints.push(fingerprint),
+                                Err(error) => {
+                                    skipped += 1;
+                                    if first_error.is_none() {
+                                        first_error = Some(format!("{}: {error}", item.name));
+                                    }
+                                    if error.contains("Install FFmpeg") || error.contains("Install FFmpeg (including ffprobe)") {
+                                        break;
+                                    }
+                                }
+                            }
+                            if (index + 1) % 10 == 0 || index + 1 == videos.len() {
+                                let done = index + 1;
+                                let total = videos.len();
+                                let weak_progress = weak_video.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(window) = weak_progress.upgrade() {
+                                        window.set_status_message(format!(
+                                            "Decoded {done} of {total} videos · five local frame samples per file"
+                                        ).into());
+                                    }
+                                });
+                            }
+                        }
+
+                        let report = crate::dedup::scan(
+                            &fingerprints,
+                            crate::dedup::DEFAULT_REVIEW_THRESHOLD,
+                        );
+                        let labels: std::collections::HashMap<String, String> = videos.iter()
+                            .map(|item| (item.path.to_string_lossy().into_owned(), item.name.clone()))
+                            .collect();
+                        let mut lines = vec![
+                            format!("Video frame review · {} decoded · {} skipped", fingerprints.len(), skipped),
+                            "Five presentation-time frames per video · dHash + pHash · local FFmpeg decoding. Similarity candidates are suggestions; no files were changed or deleted.".into(),
+                        ];
+                        if total_videos > VIDEO_SCAN_LIMIT {
+                            lines.push(format!(
+                                "This scan is capped at {VIDEO_SCAN_LIMIT} videos. {} more videos were not scanned.",
+                                total_videos - VIDEO_SCAN_LIMIT
+                            ));
+                        }
+                        if report.exact_duplicate_pairs > 0 {
+                            lines.push(format!(
+                                "{} byte-identical video pairs were also found. Use Find duplicate files to manage exact copies.",
+                                report.exact_duplicate_pairs
+                            ));
+                        }
+                        let mut group_count = 0usize;
+                        for cluster in &report.clusters {
+                            let pairs: Vec<_> = cluster.pairs.iter()
+                                .filter(|pair| !pair.evidence.exact_blake3_match)
+                                .collect();
+                            if pairs.is_empty() { continue; }
+                            group_count += 1;
+                            let pair = pairs[0];
+                            let left = labels.get(&pair.left).map(String::as_str).unwrap_or(&pair.left);
+                            let right = labels.get(&pair.right).map(String::as_str).unwrap_or(&pair.right);
+                            lines.push(format!(
+                                "{}. Similar video candidates · {:.0}% · {} ↔ {} · {}",
+                                group_count, pair.score * 100.0, left, right, pair.reason
+                            ));
+                            for additional in pairs.iter().skip(1).take(3) {
+                                let left = labels.get(&additional.left).map(String::as_str).unwrap_or(&additional.left);
+                                let right = labels.get(&additional.right).map(String::as_str).unwrap_or(&additional.right);
+                                lines.push(format!(
+                                    "   {:.0}% · {} ↔ {}",
+                                    additional.score * 100.0, left, right
+                                ));
+                            }
+                        }
+                        if group_count == 0 && first_error.is_none() {
+                            lines.push("No visually similar video groups met the review threshold. Originals are untouched.".into());
+                        }
+                        if let Some(error) = first_error {
+                            lines.push(format!("Example skipped item: {error}"));
+                        }
+                        let summary = lines.join("\n");
+                        let decoded = fingerprints.len();
+                        let total = total_videos;
+                        let weak_done = weak_video.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak_done.upgrade() {
+                                window.set_activity_summary(summary.into());
+                                window.set_status_message(format!(
+                                    "Video frame review complete · {decoded}/{total} available · {skipped} skipped · {group_count} review groups · originals untouched."
+                                ).into());
+                            }
+                        });
+                    });
+                }
                 "visual-duplicates" => {
                     let saved = items.lock().map(|items| items.clone()).unwrap_or_default();
                     let paths: Vec<PathBuf> = saved.iter()
