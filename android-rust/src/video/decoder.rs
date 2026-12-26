@@ -27,7 +27,9 @@ pub fn frames_from_gray_bytes(bytes: &[u8]) -> Result<Vec<DecodedFrame>, String>
     }
 
     bytes
-        .chunks_exact(FRAME_BYTES)
+        .as_chunks::<FRAME_BYTES>()
+        .0
+        .iter()
         .zip(crate::dedup::FRAME_SAMPLE_POINTS)
         .map(|(pixels, position_percent)| {
             let image = image::GrayImage::from_raw(FRAME_WIDTH, FRAME_HEIGHT, pixels.to_vec())
@@ -178,13 +180,15 @@ mod ffmpeg {
         let filename = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let mut fingerprint = dedup::fingerprint_reader(
             &mut file,
-            path.to_string_lossy().into_owned(),
-            filename,
-            metadata.len(),
-            "video".to_string(),
-            Some(decoded.duration_ms),
-            true,
-            false,
+            dedup::FingerprintMetadata {
+                path: path.to_string_lossy().into_owned(),
+                filename,
+                size_bytes: metadata.len(),
+                container: "video".to_string(),
+                duration_ms: Some(decoded.duration_ms),
+                has_video: true,
+                has_audio: false,
+            },
         ).map_err(|error| error.to_string())?;
         fingerprint.frames = dedup::fingerprint_sampled_frames(
             &decoded.frames,
