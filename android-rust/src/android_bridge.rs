@@ -1296,7 +1296,13 @@ fn query_collection<'local>(
                 MediaKind::Audio => "audio",
                 _ => "images",
             };
-            let media_state = if name.to_ascii_lowercase().starts_with("cleaned-") {
+            let cleaned_folder = relative_path.as_deref().is_some_and(|path| {
+                let normalized = path.replace('\\\\', "/").to_ascii_lowercase();
+                normalized.split('/').collect::<Vec<_>>()
+                    .windows(2)
+                    .any(|parts| parts[0] == "metaclean" && parts[1] == "cleaned")
+            });
+            let media_state = if cleaned_folder || name.to_ascii_lowercase().starts_with("cleaned-") {
                 MediaState::CleanedByMetaClean
             } else {
                 MediaState::New
