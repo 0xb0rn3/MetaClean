@@ -12,7 +12,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 const EDGE_BYTES: usize = 64 * 1024;
-const FRAME_POINTS: [u8; 5] = [10, 30, 50, 70, 90];
+pub const FRAME_SAMPLE_POINTS: [u8; 5] = [10, 30, 50, 70, 90];
 const FRAME_HAMMING_LIMIT: u32 = 8;
 pub const DEFAULT_REVIEW_THRESHOLD: f64 = 0.88;
 
@@ -115,14 +115,14 @@ pub fn fingerprint_sampled_frames(
     rotation_degrees: u16,
 ) -> Option<Vec<FrameFingerprint>> {
     if !matches!(rotation_degrees, 0 | 90 | 180 | 270)
-        || frames.len() != FRAME_POINTS.len()
+        || frames.len() != FRAME_SAMPLE_POINTS.len()
     {
         return None;
     }
 
     let mut by_position = HashMap::with_capacity(frames.len());
     for frame in frames {
-        if !FRAME_POINTS.contains(&frame.position_percent)
+        if !FRAME_SAMPLE_POINTS.contains(&frame.position_percent)
             || frame.pixels.width() == 0
             || frame.pixels.height() == 0
             || by_position.insert(frame.position_percent, frame).is_some()
@@ -131,8 +131,8 @@ pub fn fingerprint_sampled_frames(
         }
     }
 
-    let mut fingerprints = Vec::with_capacity(FRAME_POINTS.len());
-    for position in FRAME_POINTS {
+    let mut fingerprints = Vec::with_capacity(FRAME_SAMPLE_POINTS.len());
+    for position in FRAME_SAMPLE_POINTS {
         let frame = by_position.get(&position)?;
         let normalized = match rotation_degrees {
             0 => frame.pixels.clone(),
@@ -351,7 +351,7 @@ fn frame_evidence(left: &MediaFingerprint, right: &MediaFingerprint) -> (usize, 
     let mut distances = Vec::new();
     let mut combined = Vec::new();
     let mut matches = 0usize;
-    for point in FRAME_POINTS {
+    for point in FRAME_SAMPLE_POINTS {
         let a = left.frames.iter().find(|frame| frame.position_percent == point);
         let b = right.frames.iter().find(|frame| frame.position_percent == point);
         if let (Some(a), Some(b)) = (a, b) {
@@ -409,8 +409,8 @@ fn filename_similarity(left: &str, right: &str) -> f64 {
 }
 
 fn valid_samples(item: &MediaFingerprint) -> bool {
-    item.frames.len() == FRAME_POINTS.len()
-        && FRAME_POINTS.iter().all(|point| item.frames.iter().filter(|frame| frame.position_percent == *point).count() == 1)
+    item.frames.len() == FRAME_SAMPLE_POINTS.len()
+        && FRAME_SAMPLE_POINTS.iter().all(|point| item.frames.iter().filter(|frame| frame.position_percent == *point).count() == 1)
 }
 
 /// Score a non-exact candidate using the review weights specified by MetaClean.
@@ -590,7 +590,7 @@ mod tests {
             path: path.into(), filename: path.into(), size_bytes: 4096, container: "mp4".into(),
             duration_ms: Some(10_000), has_video: true, has_audio: false,
             blake3: hash.into(), edge_hash: "edges".into(),
-            frames: FRAME_POINTS.iter().map(|point| FrameFingerprint { position_percent: *point, dhash: 0x1234, phash: 0x4321 }).collect(),
+            frames: FRAME_SAMPLE_POINTS.iter().map(|point| FrameFingerprint { position_percent: *point, dhash: 0x1234, phash: 0x4321 }).collect(),
             audio: None, metadata_signature: "video-track".into(),
         }
     }
@@ -642,11 +642,11 @@ mod tests {
         let original = image::GrayImage::from_fn(32, 24, |x, y| {
             image::Luma([((x * 11 + y * 17 + (x * y) % 31) % 255) as u8])
         });
-        let base = FRAME_POINTS.iter().map(|point| DecodedFrame {
+        let base = FRAME_SAMPLE_POINTS.iter().map(|point| DecodedFrame {
             position_percent: *point,
             pixels: original.clone(),
         }).collect::<Vec<_>>();
-        let rotated = FRAME_POINTS.iter().map(|point| DecodedFrame {
+        let rotated = FRAME_SAMPLE_POINTS.iter().map(|point| DecodedFrame {
             position_percent: *point,
             pixels: imageops::rotate270(&original),
         }).collect::<Vec<_>>();
