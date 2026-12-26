@@ -161,6 +161,7 @@ fn android_main(app: slint::android::AndroidApp) {
                             revisions_for_scan.fetch_add(1, Ordering::Relaxed);
                             let photos = scanned.iter().filter(|item| is_photo(item.kind)).count();
                             let videos = scanned.iter().filter(|item| item.kind == MediaKind::Video).count();
+                            let cleaned = scanned.iter().filter(|item| is_cleaned_android(item)).count();
                             let total = scanned.len();
                             let summary = if access.is_full() {
                                 format!("Indexed {total} accessible items · browse in pages of 48.")
@@ -179,6 +180,7 @@ fn android_main(app: slint::android::AndroidApp) {
                                     );
                                     window.set_photo_count(photos.to_string().into());
                                     window.set_video_count(videos.to_string().into());
+                                    window.set_clean_count(cleaned.to_string().into());
                                     window.set_gallery_summary(summary.into());
                                     window.set_media_items(slint::ModelRc::from(rows.as_slice()));
                                     window.set_visible_media_limit(48);
@@ -450,7 +452,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     window.set_has_selection(true);
                 }
                 let total = targets.len();
-                window.set_activity_summary(format!("Preparing {total} verified cleaned copies. Originals remain read-only.").into());
+                window.set_activity_summary(format!("Preparing {total} media items. Each replacement is verified before Android asks to remove its original.").into());
                 window.set_status_message(format!("Starting clean · 0/{total} complete").into());
 
                 let app = bridge_app.clone();
@@ -522,6 +524,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     let mut success_count = 0usize;
                     let mut kept_count = 0usize;
                     let mut failed = Vec::new();
+                    let mut replacement_originals = Vec::<String>::new();
                     let mut removed_total = 0usize;
                     let mut bytes_total = 0u64;
                     let total = targets.len();
@@ -540,18 +543,30 @@ fn android_main(app: slint::android::AndroidApp) {
                             }
                             Ok((_uri, removed, bytes)) => {
                                 success_count += 1;
+                                replacement_originals.push(item.content_uri.clone());
                                 removed_total += removed;
                                 bytes_total = bytes_total.saturating_add(bytes);
                             }
                             Err(error) => failed.push(format!("{}: {}", item.display_name, error.lines().next().unwrap_or("Unknown error"))),
                         }
                     }
+                    let mut delete_approval_opened = false;
+                    if !replacement_originals.is_empty() {
+                        match android_bridge::request_delete_media_batch(&app, &replacement_originals) {
+                            Ok(()) => delete_approval_opened = true,
+                            Err(error) => failed.push(format!("Original deletion approval: {error}")),
+                        }
+                    }
+
+                    // Avoid stacking a Trash dialog over Android's Delete approval.
+                    // Any newly-created exact duplicates remain discoverable through
+                    // the normal Duplicate review after the user finishes this prompt.
                     let mut post_trash_pending = 0usize;
-                    if success_count > 0 {
+                    if success_count > 0 && !delete_approval_opened {
                         match android_bridge::scan_gallery(&app) {
                             Ok(fresh) => {
                                 let preferred_cleaned_ids: HashSet<String> = fresh.iter()
-                                    .filter(|item| item.display_name.to_ascii_lowercase().starts_with("cleaned-"))
+                                    .filter(|item| is_cleaned_android(item))
                                     .map(|item| item.media_store_id.clone())
                                     .collect();
                                 match android_duplicate_trash_preflight(&app, &preferred_cleaned_ids, None) {
@@ -568,7 +583,7 @@ fn android_main(app: slint::android::AndroidApp) {
                         if notifications_enabled {
                             android_bridge::post_notification(
                                 &app, "MetaClean · cleaning finished".into(),
-                                format!("{} cleaned copies · {} already clean · {} duplicate copies awaiting Trash approval · {} bytes.", success_count, kept_count, post_trash_pending, format_bytes(bytes_total)),
+                                format!("{} verified replacements · {} already clean · {} originals awaiting Delete approval · {} exact duplicates awaiting Trash · {} bytes.", success_count, kept_count, replacement_originals.len(), post_trash_pending, format_bytes(bytes_total)),
                             );
                         }
                     }
@@ -580,20 +595,37 @@ fn android_main(app: slint::android::AndroidApp) {
                     revision_after.fetch_add(1, Ordering::Relaxed);
                     let photos = next_items.iter().filter(|item| is_photo(item.kind)).count();
                     let videos = next_items.iter().filter(|item| item.kind == MediaKind::Video).count();
+                    let cleaned = next_items.iter().filter(|item| is_cleaned_android(item)).count();
                     let failures = failed.len();
                     let common_error = failed.first()
                         .and_then(|entry| entry.rsplit_once(": ").map(|(_, reason)| reason))
                         .unwrap_or("Some files could not be cleaned");
                     let short_error: String = common_error.chars().take(112).collect();
-                    let summary = if failures == 0 {
-                        format!("Cleaning complete · {success_count} CLEANED copies · {kept_count} KEEP (already clean) · {} metadata segments removed · {} processed bytes · {post_trash_pending} duplicate copies awaiting Android Trash approval.", removed_total, format_bytes(bytes_total))
+                    let delete_note = if replacement_originals.is_empty() {
+                        "No originals needed replacing.".to_string()
+                    } else if delete_approval_opened {
+                        format!("Android Delete approval is open for {} originals; confirm it to reclaim the space.", replacement_originals.len())
                     } else {
-                        format!("Cleaning finished · {success_count} CLEANED · {kept_count} KEEP · {failures} NOT CLEANED. {short_error}. Unsuccessful files were left untouched.")
+                        format!("{} originals were kept because Android Delete approval could not be opened.", replacement_originals.len())
+                    };
+                    let ai_note = if ai_visual_groups > 0 {
+                        format!(" {} AI visual-match groups found in the selected photos; review only, not auto-deleted.", ai_visual_groups)
+                    } else {
+                        String::new()
+                    };
+                    let summary = if failures == 0 {
+                        format!("Cleaning complete · {success_count} verified replacements in CLEANED · {kept_count} KEEP (already clean) · {} metadata segments removed · {} processed bytes. {delete_note} {post_trash_pending} exact duplicates awaiting Trash approval.{ai_note}", removed_total, format_bytes(bytes_total))
+                    } else {
+                        format!("Cleaning finished · {success_count} verified replacements · {kept_count} KEEP · {failures} NOT CLEANED. {short_error}. Unsuccessful originals were left untouched. {delete_note}{ai_note}")
                     };
                     let status = if failures == 0 {
-                        format!("CLEANED {success_count} · KEEP {kept_count} · {post_trash_pending} awaiting Trash approval")
+                        if delete_approval_opened {
+                            format!("REPLACED {success_count} · APPROVE DELETE for {} originals · AI REVIEW {ai_visual_groups}", replacement_originals.len())
+                        } else {
+                            format!("CLEANED {success_count} · KEEP {kept_count} · {post_trash_pending} awaiting Trash · AI REVIEW {ai_visual_groups}")
+                        }
                     } else {
-                        format!("NOT CLEANED · {short_error} · {failures} failed; originals unchanged")
+                        format!("NOT CLEANED · {short_error} · {failures} failed; originals kept")
                     };
                     let items_for_ui = next_items.clone();
                     let cache_for_ui = Arc::clone(&thumbnails_after);
@@ -612,13 +644,14 @@ fn android_main(app: slint::android::AndroidApp) {
                             window.set_visible_media_count(rows.len() as i32);
                             window.set_total_media_count(total_visible as i32);
                             window.set_selection_summary("0 selected".into());
-                            let previous = window.get_clean_count().parse::<u64>().unwrap_or(0);
-                            window.set_clean_count(previous.saturating_add(success_count as u64).to_string().into());
+                            window.set_clean_count(cleaned.to_string().into());
                             window.set_activity_summary(summary.into());
-                            window.set_inspection_summary(if failures == 0 {
-                                format!("{success_count} verified copies saved in your gallery. Original files were not modified.").into()
+                            window.set_inspection_summary(if delete_approval_opened {
+                                format!("{success_count} cleaned files were verified in MetaClean/CLEANED. Android is asking permission to delete {} originals. Approve the system prompt to finish replacing them; if you cancel, originals remain.", replacement_originals.len()).into()
+                            } else if failures == 0 {
+                                format!("{success_count} verified replacements saved in MetaClean/CLEANED. {kept_count} files were already clean. Originals without Android approval were left untouched.").into()
                             } else {
-                                format!("{success_count} copies created; {failures} failed. Review Activity for details.").into()
+                                format!("{success_count} replacements created; {failures} files were not cleaned. Review Activity for details.").into()
                             });
                             window.set_status_kind(if failures == 0 { "success".into() } else { "warning".into() });
                             window.set_status_message(status.into());
