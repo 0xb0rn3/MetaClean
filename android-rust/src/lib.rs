@@ -618,7 +618,7 @@ fn android_main(app: slint::android::AndroidApp) {
                         if notifications_enabled {
                             android_bridge::post_notification(
                                 &app, "MetaClean · cleaning finished".into(),
-                                format!("{} verified replacements · {} already clean · {} originals awaiting Delete approval · {} exact duplicates awaiting Trash · {} bytes.", success_count, kept_count, replacement_originals.len(), post_trash_pending, format_bytes(bytes_total)),
+                                format!("{} verified replacements · {} already clean · {} originals confirmed deleted · {} exact duplicates awaiting Trash · {} bytes.", success_count, kept_count, if delete_approved { replacement_originals.len() } else { 0 }, post_trash_pending, format_bytes(bytes_total)),
                             );
                         }
                     }
@@ -641,7 +641,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     } else if delete_approval_opened && delete_approved {
                         format!("Android confirmed deletion of {} originals. The gallery has been refreshed.", replacement_originals.len())
                     } else if delete_approval_opened {
-                        format!("Delete approval was not confirmed within the check window. {} originals remain.", replacement_originals.len())
+                        format!("Android did not confirm deletion of {} originals. They remain in the gallery; approve the system prompt and refresh to retry.", replacement_originals.len())
                     } else {
                         format!("{} originals were kept because Android Delete approval could not be opened.", replacement_originals.len())
                     };
@@ -694,7 +694,13 @@ fn android_main(app: slint::android::AndroidApp) {
                             } else {
                                 format!("{success_count} replacements created; {failures} files were not cleaned. Review Activity for details.").into()
                             });
-                            window.set_status_kind(if failures == 0 { "success".into() } else { "warning".into() });
+                            window.set_status_kind(
+                                if failures == 0 && (!delete_approval_opened || delete_approved) {
+                                    "success".into()
+                                } else {
+                                    "warning".into()
+                                }
+                            );
                             window.set_status_message(status.into());
                             window.set_can_delete_selected(false);
                             window.set_has_selection(false);
@@ -1771,7 +1777,9 @@ fn wait_for_android_delete_result(
     while std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(500));
         if android_bridge::open_media_file(app, first_original).is_err() {
-            return true;
+            // A confirmation may be partially applied on Android. Report success
+            // only when every requested original is no longer readable.
+            return originals.iter().all(|uri| android_bridge::open_media_file(app, uri).is_err());
         }
     }
     false
