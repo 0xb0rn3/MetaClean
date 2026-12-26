@@ -521,6 +521,35 @@ fn android_main(app: slint::android::AndroidApp) {
                         return;
                     }
 
+                    // Reuse the same bundled MobileNetV3 on-device model used
+                    // by Visual Duplicate Review. It only flags visually similar
+                    // selected photos; it never authorizes a deletion.
+                    let ai_sources = targets.iter()
+                        .filter(|item| is_photo(item.kind))
+                        .map(|item| crate::visual_duplicates::VisualSource {
+                            id: item.content_uri.clone(),
+                            name: item.display_name.clone(),
+                            path: std::path::PathBuf::from(&item.content_uri),
+                            size_bytes: item.size_bytes,
+                        })
+                        .collect::<Vec<_>>();
+                    let ai_visual_groups = if ai_sources.len() >= 2 {
+                        match crate::visual_duplicates::scan_sources_with_ai(
+                            &ai_sources,
+                            ai_sources.len().min(1_000),
+                            |source| android_bridge::open_media_file(&app, &source.id)
+                                .map(std::io::BufReader::new),
+                        ) {
+                            Ok(report) => report.groups.len(),
+                            Err(error) => {
+                                eprintln!("MetaClean on-device visual preflight was unavailable: {error}");
+                                0
+                            }
+                        }
+                    } else {
+                        0
+                    };
+
                     let mut success_count = 0usize;
                     let mut kept_count = 0usize;
                     let mut failed = Vec::new();
