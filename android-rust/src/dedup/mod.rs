@@ -156,6 +156,18 @@ pub struct AudioFingerprint {
     pub signature: u64,
 }
 
+/// Source metadata needed to build a fingerprint from an open reader.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FingerprintMetadata {
+    pub path: String,
+    pub filename: String,
+    pub size_bytes: u64,
+    pub container: String,
+    pub duration_ms: Option<u64>,
+    pub has_video: bool,
+    pub has_audio: bool,
+}
+
 /// File facts plus optional decoder-produced frame/audio evidence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaFingerprint {
@@ -244,13 +256,15 @@ pub fn fingerprint_file(
     let filename = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     fingerprint_reader(
         &mut file,
-        path.to_string_lossy().into_owned(),
-        filename,
-        size_bytes,
-        container.into(),
-        duration_ms,
-        has_video,
-        has_audio,
+        FingerprintMetadata {
+            path: path.to_string_lossy().into_owned(),
+            filename,
+            size_bytes,
+            container: container.into(),
+            duration_ms,
+            has_video,
+            has_audio,
+        },
     )
 }
 
@@ -259,14 +273,17 @@ pub fn fingerprint_file(
 /// normal file. The descriptor is rewound before returning.
 pub fn fingerprint_reader<R: Read + Seek>(
     reader: &mut R,
-    path: String,
-    filename: String,
-    size_bytes: u64,
-    container: String,
-    duration_ms: Option<u64>,
-    has_video: bool,
-    has_audio: bool,
+    metadata: FingerprintMetadata,
 ) -> Result<MediaFingerprint, std::io::Error> {
+    let FingerprintMetadata {
+        path,
+        filename,
+        size_bytes,
+        container,
+        duration_ms,
+        has_video,
+        has_audio,
+    } = metadata;
     let mut hasher = blake3::Hasher::new();
     let mut buffer = [0u8; 128 * 1024];
     reader.seek(SeekFrom::Start(0))?;
@@ -323,10 +340,8 @@ fn pair_indices(items: &[MediaFingerprint]) -> HashSet<(usize, usize)> {
     let mut edges: HashMap<&str, Vec<usize>> = HashMap::new();
     for (index, item) in items.iter().enumerate() {
         blocks.entry(candidate_key(item)).or_default().push(index);
-        if item.has_video {
-            if let Some(duration) = item.duration_ms {
-                video_duration.entry(duration / 10_000).or_default().push(index);
-            }
+        if item.has_video && let Some(duration) = item.duration_ms {
+            video_duration.entry(duration / 10_000).or_default().push(index);
         }
         edges.entry(item.edge_hash.as_str()).or_default().push(index);
     }
@@ -545,8 +560,10 @@ pub fn scan(items: &[MediaFingerprint], threshold: f64) -> DedupReport {
     let candidate_count = candidates.len();
     for (left, right) in candidates {
         if exact_indices.contains(&(left, right)) { continue; }
-        if let Some(pair) = compare_candidate(&items[left], &items[right]) {
-            if pair.score >= threshold { grouped_pairs.push(pair); }
+        if let Some(pair) = compare_candidate(&items[left], &items[right])
+            && pair.score >= threshold
+        {
+            grouped_pairs.push(pair);
         }
     }
     grouped_pairs.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.left.cmp(&b.left)).then_with(|| a.right.cmp(&b.right)));
