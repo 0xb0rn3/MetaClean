@@ -913,9 +913,10 @@ pub fn export_clean_copy(
     }
     let expected = crate::hash::sha256_reader(std::io::Cursor::new(&output))
         .map_err(|error| error.to_string())?;
-    if expected.sha256 == before.sha256 && expected.bytes_read == before.bytes_read {
-        return Ok((content_uri.to_string(), 0, source_size));
-    }
+    // Even a file with no removable metadata is staged into the dedicated
+    // CLEANED folder. The read-back digest is identical by design; the batch
+    // replacement flow can then ask Android to remove the old gallery entry
+    // only after this separate copy has been published and verified.
     // The cleaned file keeps the user's original filename, but lives in a
     // dedicated CLEANED folder so it is easy to identify and safely replace.
     let destination_name = original_name.to_string();
