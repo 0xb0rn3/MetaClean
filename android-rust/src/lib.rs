@@ -1081,13 +1081,15 @@ fn android_main(app: slint::android::AndroidApp) {
                             };
                             let mut fingerprint = match crate::dedup::fingerprint_reader(
                                 &mut file,
-                                item.content_uri.clone(),
-                                item.display_name.clone(),
-                                size,
-                                "video".to_string(),
-                                Some(decoded.duration_ms),
-                                true,
-                                false,
+                                crate::dedup::FingerprintMetadata {
+                                    path: item.content_uri.clone(),
+                                    filename: item.display_name.clone(),
+                                    size_bytes: size,
+                                    container: "video".to_string(),
+                                    duration_ms: Some(decoded.duration_ms),
+                                    has_video: true,
+                                    has_audio: false,
+                                },
                             ) {
                                 Ok(fingerprint) => fingerprint,
                                 Err(error) => {
