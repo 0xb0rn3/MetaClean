@@ -1220,9 +1220,14 @@ pub fn scan_gallery(app: &AndroidApp) -> Result<Vec<MediaItem>, String> {
             let mut header = [0u8; 4096];
             let read = source.read(&mut header).map_err(|error| error.to_string())?;
             Ok(crate::video::sniff_container(&header[..read]).is_some())
-        })().unwrap_or(false);
-        if !supported {
-            item.state = MediaState::Unsupported;
+        })();
+        match supported {
+            Ok(true) => {}
+            Ok(false) => item.state = MediaState::Unsupported,
+            Err(error) => {
+                eprintln!("MetaClean could not inspect video {}: {}", item.display_name, error);
+                item.state = MediaState::PermissionLost;
+            }
         }
     }
 
