@@ -14,5 +14,6 @@ pub fn sniff_container(bytes: &[u8]) -> Option<VideoContainer> {
     None
 }
 
+pub mod decoder;
 pub mod engine;
 pub use engine::VideoEngine;

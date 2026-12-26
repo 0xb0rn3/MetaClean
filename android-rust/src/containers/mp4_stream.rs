@@ -173,8 +173,10 @@ fn unsafe_reason<R: Read + Seek>(
         if header.kind == *b"meta" {
             if payload_len < 4 { return Err(ContainerError::Invalid.into()); }
             if let Some(reason) = unsafe_reason(reader, payload_offset + 4, payload_len - 4, depth + 1)? { return Ok(Some(reason)); }
-        } else if is_container(&header.kind) {
-            if let Some(reason) = unsafe_reason(reader, payload_offset, payload_len, depth + 1)? { return Ok(Some(reason)); }
+        } else if is_container(&header.kind)
+            && let Some(reason) = unsafe_reason(reader, payload_offset, payload_len, depth + 1)?
+        {
+            return Ok(Some(reason));
         }
         source_position = source_position.checked_add(header.box_len).ok_or(ContainerError::LimitExceeded)?;
     }

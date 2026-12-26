@@ -1191,8 +1191,22 @@ export component MainWindow inherits Window {
                             Text { text: "Review visually similar photos · offline AI"; color: Theme.text; font-size: 12px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
+                    Rectangle {
+                        height: 46px;
+                        vertical-stretch: 0;
+                        background: Theme.raised;
+                        border-color: Theme.line;
+                        border-width: 1px;
+                        border-radius: 8px;
+                        TouchArea {
+                            width: parent.width;
+                            height: parent.height;
+                            clicked => { root.action("video-duplicates"); }
+                            Text { text: "Review similar videos · frame analysis"; color: Theme.text; font-size: 12px; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                    }
                     Text {
-                        text: "Only byte-identical SHA-256 matches qualify for bulk Trash. Visual matches use dHash, pHash and offline AI embeddings for review only; similar-looking photos are never automatically removed." ;
+                        text: "Only byte-identical SHA-256 matches qualify for bulk Trash. Photo AI and video frame matches are review-only suggestions; visually similar media is never automatically removed." ;
                         color: Theme.dim;
                         font-size: 11px;
                         wrap: word-wrap;

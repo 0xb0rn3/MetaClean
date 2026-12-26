@@ -4,11 +4,11 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light"><meta name="theme-color" content="#050708">
   <meta name="description" content="Download the latest verified MetaClean v0.1.1-preview.5 prerelease for Android, Windows and Linux, with SHA-256 checksums.">
-  <link rel="canonical" href="https://metaclean-29n.pages.dev/download.html">
+  <link rel="canonical" href="https://metaclean.pages.dev/download.html">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <meta property="og:title" content="MetaClean · Platform downloads">
   <meta property="og:description" content="Public Android APK, Windows desktop executable and Linux desktop packages, with SHA-256 checksums.">
-  <meta property="og:image" content="https://metaclean-29n.pages.dev/og-image.svg">
+  <meta property="og:image" content="https://metaclean.pages.dev/og-image.svg">
   <meta name="twitter:card" content="summary_large_image"><link rel="stylesheet" href="site.css"><script src="site.js" defer></script>
   <title>MetaClean · Platform downloads</title>
 </head>
@@ -38,6 +38,14 @@
       <p>MetaClean combines dHash and pHash image fingerprints with a bundled MobileNetV3-Small AI model to identify visually similar photos. The model runs locally in the Android, Windows and Linux native apps; after installation, visual scans do not require an internet connection and photos are not sent to an AI service.</p>
       <p><strong>Visual matches are suggestions, not confirmed duplicates.</strong> Similar scenes, crops, burst shots and different angles can match, so visual candidates are never moved to Trash automatically. Bulk KEEP selection and system Trash remain exclusive to verified exact SHA-256 duplicates.</p>
       <p>The visual scan currently supports BMP, GIF (first frame), JPEG, PNG, TIFF and WebP, with a limit of 5,000 images per scan. HEIC/HEIF, AVIF and camera RAW files are skipped.</p>
+    </section>
+
+    <section class="page-panel" id="video-similarity" aria-labelledby="video-similarity-title">
+      <span class="download-state"><span class="state-dot" aria-hidden="true"></span> Local video frame review</span>
+      <h2 id="video-similarity-title">Review similar videos · five sampled frames</h2>
+      <p>The Activity screen can decode five presentation-time frames from each accessible video, then compare dHash and pHash fingerprints. Android reads the original MediaStore URI with the phone's built-in video decoder. It does not create temporary video copies.</p>
+      <p>Windows and Linux use a local FFmpeg and FFprobe installation. Both executables must be on PATH, or configured with METACLEAN_FFMPEG and METACLEAN_FFPROBE. Debian and RPM packages declare FFmpeg as a runtime dependency; portable archives and Windows builds require it to be installed separately.</p>
+      <p><strong>Video matches are review-only.</strong> Each run samples up to 1,000 videos. Unsupported or unreadable files are skipped with an explanation. No visual match can be moved to Trash; only verified byte-identical SHA-256 copies qualify for the separate reversible duplicate-cleanup workflow. Decoding and matching stay local.</p>
     </section>
 
     <section class="page-panel" id="android-downloads" aria-labelledby="android-release-state">

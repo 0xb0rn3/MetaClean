@@ -1026,6 +1026,178 @@ fn android_main(app: slint::android::AndroidApp) {
                     });
                 });
             }
+            "video-duplicates" => {
+                let Some(window) = weak_window.upgrade() else { return; };
+                window.set_status_message("Refreshing the video gallery and starting local frame decoding…".into());
+                window.set_activity_summary("Five frames are sampled from each video using Android's built-in decoder. Originals remain untouched.".into());
+                let app = bridge_app.clone();
+                let items_store = Arc::clone(&items);
+                let weak_video = weak_window.clone();
+                std::thread::spawn(move || {
+                    const VIDEO_SCAN_LIMIT: usize = 1_000;
+                    let result = (|| -> Result<(String, usize, usize, usize, usize), String> {
+                        let scanned = android_bridge::scan_gallery(&app)?;
+                        let videos: Vec<MediaItem> = scanned.iter()
+                            .filter(|item| item.kind == MediaKind::Video)
+                            .take(VIDEO_SCAN_LIMIT)
+                            .cloned()
+                            .collect();
+                        let total_videos = scanned.iter().filter(|item| item.kind == MediaKind::Video).count();
+                        if let Ok(mut saved) = items_store.lock() { *saved = scanned; }
+                        if videos.is_empty() {
+                            return Ok((
+                                "No accessible videos were found in the current gallery.".into(),
+                                0, 0, 0, 0
+                            ));
+                        }
+
+                        let mut fingerprints = Vec::with_capacity(videos.len());
+                        let mut skipped = 0usize;
+                        let mut first_error = None;
+                        for (index, item) in videos.iter().enumerate() {
+                            let decoded = match android_bridge::decode_video_samples(&app, &item.content_uri) {
+                                Ok(decoded) => decoded,
+                                Err(error) => {
+                                    skipped += 1;
+                                    if first_error.is_none() { first_error = Some(format!("{}: {error}", item.display_name)); }
+                                    continue;
+                                }
+                            };
+                            let mut file = match android_bridge::open_media_file(&app, &item.content_uri) {
+                                Ok(file) => file,
+                                Err(error) => {
+                                    skipped += 1;
+                                    if first_error.is_none() { first_error = Some(format!("{}: could not open for hashing ({error})", item.display_name)); }
+                                    continue;
+                                }
+                            };
+                            let size = match file.metadata() {
+                                Ok(metadata) => metadata.len(),
+                                Err(error) => {
+                                    skipped += 1;
+                                    if first_error.is_none() { first_error = Some(format!("{}: file size could not be read ({error})", item.display_name)); }
+                                    continue;
+                                }
+                            };
+                            let mut fingerprint = match crate::dedup::fingerprint_reader(
+                                &mut file,
+                                crate::dedup::FingerprintMetadata {
+                                    path: item.content_uri.clone(),
+                                    filename: item.display_name.clone(),
+                                    size_bytes: size,
+                                    container: "video".to_string(),
+                                    duration_ms: Some(decoded.duration_ms),
+                                    has_video: true,
+                                    has_audio: false,
+                                },
+                            ) {
+                                Ok(fingerprint) => fingerprint,
+                                Err(error) => {
+                                    skipped += 1;
+                                    if first_error.is_none() { first_error = Some(format!("{}: fingerprint failed ({error})", item.display_name)); }
+                                    continue;
+                                }
+                            };
+                            fingerprint.frames = match crate::dedup::fingerprint_sampled_frames(
+                                &decoded.frames,
+                                decoded.rotation_degrees,
+                            ) {
+                                Some(frames) => frames,
+                                None => {
+                                    skipped += 1;
+                                    if first_error.is_none() { first_error = Some(format!("{}: decoder returned incomplete frame samples", item.display_name)); }
+                                    continue;
+                                }
+                            };
+                            fingerprints.push(fingerprint);
+                            if (index + 1) % 10 == 0 || index + 1 == videos.len() {
+                                let done = index + 1;
+                                let total = videos.len();
+                                let weak_progress = weak_video.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(window) = weak_progress.upgrade() {
+                                        window.set_status_message(format!("Decoded {done} of {total} videos · five local frame samples per file").into());
+                                    }
+                                });
+                            }
+                        }
+
+                        let report = crate::dedup::scan(
+                            &fingerprints,
+                            crate::dedup::DEFAULT_REVIEW_THRESHOLD,
+                        );
+                        let labels: HashMap<String, String> = videos.iter()
+                            .map(|item| (item.content_uri.clone(), item.display_name.clone()))
+                            .collect();
+                        let mut lines = vec![
+                            format!(
+                                "Video frame review · {} decoded · {} skipped",
+                                fingerprints.len(), skipped
+                            ),
+                            "Five presentation-time frames per video · dHash + pHash · local processing only. Similarity candidates are suggestions; nothing can be sent to Trash from this report.".into(),
+                        ];
+                        if total_videos > VIDEO_SCAN_LIMIT {
+                            lines.push(format!(
+                                "This scan is capped at {VIDEO_SCAN_LIMIT} videos. {} more videos were not scanned.",
+                                total_videos - VIDEO_SCAN_LIMIT
+                            ));
+                        }
+                        if report.exact_duplicate_pairs > 0 {
+                            lines.push(format!(
+                                "{} byte-identical video pairs were also found. Use Find duplicate files to manage exact copies.",
+                                report.exact_duplicate_pairs
+                            ));
+                        }
+                        let mut group_count = 0usize;
+                        for cluster in &report.clusters {
+                            let pairs: Vec<_> = cluster.pairs.iter()
+                                .filter(|pair| !pair.evidence.exact_blake3_match)
+                                .collect();
+                            if pairs.is_empty() { continue; }
+                            group_count += 1;
+                            let pair = pairs[0];
+                            let left = labels.get(&pair.left).map(String::as_str).unwrap_or(&pair.left);
+                            let right = labels.get(&pair.right).map(String::as_str).unwrap_or(&pair.right);
+                            lines.push(format!(
+                                "{}. Similar video candidates · {:.0}% · {} ↔ {} · {}",
+                                group_count, pair.score * 100.0, left, right, pair.reason
+                            ));
+                            for additional in pairs.iter().skip(1).take(3) {
+                                let left = labels.get(&additional.left).map(String::as_str).unwrap_or(&additional.left);
+                                let right = labels.get(&additional.right).map(String::as_str).unwrap_or(&additional.right);
+                                lines.push(format!(
+                                    "   {:.0}% · {} ↔ {}",
+                                    additional.score * 100.0, left, right
+                                ));
+                            }
+                        }
+                        if group_count == 0 {
+                            lines.push("No visually similar video groups met the review threshold. Originals are untouched.".into());
+                        }
+                        if let Some(error) = first_error {
+                            lines.push(format!("Example skipped item: {error}"));
+                        }
+                        Ok((lines.join("\n"), fingerprints.len(), skipped, group_count, total_videos))
+                    })();
+
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(window) = weak_video.upgrade() {
+                            match result {
+                                Ok((summary, decoded, skipped, groups, total)) => {
+                                    window.set_activity_summary(summary.into());
+                                    window.set_status_message(format!(
+                                        "Video frame review complete · {decoded}/{total} decoded · {skipped} skipped · {groups} review groups · no files changed."
+                                    ).into());
+                                }
+                                Err(error) => {
+                                    window.set_activity_summary(format!("Video review could not run: {error}").into());
+                                    window.set_status_message("Video frame review stopped. No files were changed.".into());
+                                }
+                            }
+                        }
+                    });
+                });
+            }
             "visual-duplicates" => {
                 let Some(window) = weak_window.upgrade() else { return; };
                 window.set_status_message("Refreshing photos for offline AI visual review…".into());

@@ -41,6 +41,17 @@ The AI model is fetched at build time from a pinned upstream revision, SHA-256 v
 
 Visual matches are review-only. Similar scenes, burst shots, different angles, crops and unrelated photos can look alike, so MetaClean never sends visual candidates to Trash automatically. Exact-copy cleanup remains a separate SHA-256 workflow. The visual decoder currently covers BMP, GIF (first frame), JPEG, PNG, TIFF and WebP; HEIC/HEIF, AVIF and RAW require additional decoder support and are skipped by this scan. Each scan is currently capped at 5,000 images.
 
+
+## Similar-video review
+
+The Activity screen includes a separate **Review similar videos** action. It refreshes the accessible video gallery, decodes five frames at 10%, 30%, 50%, 70% and 90% of each video's duration, and compares normalized grayscale dHash/pHash fingerprints. Runs are capped at 1,000 videos to bound decoder work and device heat; unsupported or unreadable items are reported as skipped.
+
+- **Android:** frames are decoded directly from read-only MediaStore content URIs with Android's `MediaMetadataRetriever`. No video copies are written.
+- **Windows/Linux:** the native app invokes a local FFmpeg + FFprobe installation. Put both executables on `PATH`, or set `METACLEAN_FFMPEG` and `METACLEAN_FFPROBE` to their paths. FFmpeg performs one local decode pass and emits five 32×32 grayscale samples.
+- **Privacy and safety:** frame decoding, hashes and comparisons remain on the device/computer. Video similarity is review-only and can never trigger Trash. The separate exact SHA-256 workflow is still the only duplicate flow that can select extras for reversible system Trash.
+
+Android decoder support depends on the codecs provided by the device. Desktop decoding uses the formats/codecs enabled in the installed FFmpeg build. Unsupported inputs are skipped with an explanation rather than treated as matches.
+
 ## Native desktop app
 
 The desktop edition is built from `android-rust/` using the `desktop` Cargo feature. It indexes a folder locally, inspects supported images and videos, hashes files in parallel, groups exact duplicates, creates verified cleaned copies, and can replace an original only after confirmation and a recovery backup.

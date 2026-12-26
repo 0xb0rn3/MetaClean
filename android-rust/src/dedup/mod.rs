@@ -12,7 +12,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 const EDGE_BYTES: usize = 64 * 1024;
-const FRAME_POINTS: [u8; 5] = [10, 30, 50, 70, 90];
+pub const FRAME_SAMPLE_POINTS: [u8; 5] = [10, 30, 50, 70, 90];
 const FRAME_HAMMING_LIMIT: u32 = 8;
 pub const DEFAULT_REVIEW_THRESHOLD: f64 = 0.88;
 
@@ -24,10 +24,148 @@ pub struct FrameFingerprint {
     pub phash: u64,
 }
 
+/// A decoded grayscale video frame supplied by a local media decoder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedFrame {
+    /// Position in the source video, expressed from 0 through 100.
+    pub position_percent: u8,
+    /// Grayscale pixels after decoding and before orientation normalization.
+    pub pixels: image::GrayImage,
+}
+
+/// Compute a 64-bit horizontal difference hash.
+fn difference_hash(image: &image::GrayImage) -> u64 {
+    let resized = image::imageops::resize(image, 9, 8, image::imageops::FilterType::Triangle);
+    let mut hash = 0u64;
+    for y in 0..8 {
+        for x in 0..8 {
+            if resized.get_pixel(x, y)[0] > resized.get_pixel(x + 1, y)[0] {
+                hash |= 1u64 << (y * 8 + x);
+            }
+        }
+    }
+    hash
+}
+
+/// Compute a 64-bit perceptual hash from the low-frequency 2-D DCT.
+fn perceptual_hash(image: &image::GrayImage) -> u64 {
+    const SIZE: u32 = 32;
+    const LOW_FREQUENCIES: usize = 8;
+    let resized = image::imageops::resize(
+        image,
+        SIZE,
+        SIZE,
+        image::imageops::FilterType::Triangle,
+    );
+    let basis: [[f64; SIZE as usize]; LOW_FREQUENCIES] =
+        std::array::from_fn(|frequency| {
+            std::array::from_fn(|position| {
+                let phase = ((2 * position + 1) * frequency) as f64
+                    * std::f64::consts::PI
+                    / (2.0 * f64::from(SIZE));
+                phase.cos()
+            })
+        });
+
+    let mut coefficients = [[0.0f64; LOW_FREQUENCIES]; LOW_FREQUENCIES];
+    for (v, row) in coefficients.iter_mut().enumerate() {
+        for (u, coefficient) in row.iter_mut().enumerate() {
+            let mut sum = 0.0;
+            for y in 0..SIZE {
+                let vertical = basis[v][y as usize];
+                for x in 0..SIZE {
+                    sum += f64::from(resized.get_pixel(x, y)[0])
+                        * vertical
+                        * basis[u][x as usize];
+                }
+            }
+            *coefficient = sum;
+        }
+    }
+
+    // Exclude the DC coefficient so overall brightness does not dominate the
+    // threshold. The 63 remaining coefficients define the median.
+    let mut ac_coefficients = coefficients
+        .iter()
+        .flatten()
+        .skip(1)
+        .copied()
+        .collect::<Vec<_>>();
+    ac_coefficients.sort_by(f64::total_cmp);
+    let median = ac_coefficients[ac_coefficients.len() / 2];
+
+    let mut hash = 0u64;
+    for (v, row) in coefficients.iter().enumerate() {
+        for (u, coefficient) in row.iter().enumerate() {
+            let bit = v * LOW_FREQUENCIES + u;
+            if bit != 0 && *coefficient > median {
+                hash |= 1u64 << bit;
+            }
+        }
+    }
+    hash
+}
+
+/// Fingerprint exactly five canonical video frames after applying the
+/// container/display rotation. Rotation degrees are clockwise and must be
+/// 0, 90, 180 or 270. Callers supply decoded grayscale frames locally; this
+/// function performs no network requests and does not alter source media.
+pub fn fingerprint_sampled_frames(
+    frames: &[DecodedFrame],
+    rotation_degrees: u16,
+) -> Option<Vec<FrameFingerprint>> {
+    if !matches!(rotation_degrees, 0 | 90 | 180 | 270)
+        || frames.len() != FRAME_SAMPLE_POINTS.len()
+    {
+        return None;
+    }
+
+    let mut by_position = HashMap::with_capacity(frames.len());
+    for frame in frames {
+        if !FRAME_SAMPLE_POINTS.contains(&frame.position_percent)
+            || frame.pixels.width() == 0
+            || frame.pixels.height() == 0
+            || by_position.insert(frame.position_percent, frame).is_some()
+        {
+            return None;
+        }
+    }
+
+    let mut fingerprints = Vec::with_capacity(FRAME_SAMPLE_POINTS.len());
+    for position in FRAME_SAMPLE_POINTS {
+        let frame = by_position.get(&position)?;
+        let normalized = match rotation_degrees {
+            0 => frame.pixels.clone(),
+            90 => image::imageops::rotate90(&frame.pixels),
+            180 => image::imageops::rotate180(&frame.pixels),
+            270 => image::imageops::rotate270(&frame.pixels),
+            _ => return None,
+        };
+        fingerprints.push(FrameFingerprint {
+            position_percent: position,
+            dhash: difference_hash(&normalized),
+            phash: perceptual_hash(&normalized),
+        });
+    }
+    Some(fingerprints)
+}
+
 /// A compact audio fingerprint. It is an evidence input, not a deletion signal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioFingerprint {
     pub signature: u64,
+}
+
+/// Source metadata needed to build a fingerprint from an open reader.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FingerprintMetadata {
+    pub path: String,
+    pub filename: String,
+    pub size_bytes: u64,
+    pub container: String,
+    pub duration_ms: Option<u64>,
+    pub has_video: bool,
+    pub has_audio: bool,
 }
 
 /// File facts plus optional decoder-produced frame/audio evidence.
@@ -115,10 +253,42 @@ pub fn fingerprint_file(
 ) -> Result<MediaFingerprint, std::io::Error> {
     let mut file = File::open(path)?;
     let size_bytes = file.metadata()?.len();
+    let filename = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    fingerprint_reader(
+        &mut file,
+        FingerprintMetadata {
+            path: path.to_string_lossy().into_owned(),
+            filename,
+            size_bytes,
+            container: container.into(),
+            duration_ms,
+            has_video,
+            has_audio,
+        },
+    )
+}
+
+/// Build a complete fingerprint from an already-open local file descriptor.
+/// Android passes a read-only MediaStore descriptor here; desktop passes a
+/// normal file. The descriptor is rewound before returning.
+pub fn fingerprint_reader<R: Read + Seek>(
+    reader: &mut R,
+    metadata: FingerprintMetadata,
+) -> Result<MediaFingerprint, std::io::Error> {
+    let FingerprintMetadata {
+        path,
+        filename,
+        size_bytes,
+        container,
+        duration_ms,
+        has_video,
+        has_audio,
+    } = metadata;
     let mut hasher = blake3::Hasher::new();
     let mut buffer = [0u8; 128 * 1024];
+    reader.seek(SeekFrom::Start(0))?;
     loop {
-        let count = file.read(&mut buffer)?;
+        let count = reader.read(&mut buffer)?;
         if count == 0 { break; }
         hasher.update(&buffer[..count]);
     }
@@ -126,22 +296,22 @@ pub fn fingerprint_file(
     let edge_len = usize::try_from(size_bytes.min(EDGE_BYTES as u64)).unwrap_or(EDGE_BYTES);
     let mut edge_hasher = blake3::Hasher::new();
     edge_hasher.update(&size_bytes.to_le_bytes());
-    file.seek(SeekFrom::Start(0))?;
+    reader.seek(SeekFrom::Start(0))?;
     let mut edge = vec![0u8; edge_len];
-    file.read_exact(&mut edge)?;
+    reader.read_exact(&mut edge)?;
     edge_hasher.update(&edge);
     if size_bytes > EDGE_BYTES as u64 {
-        file.seek(SeekFrom::End(-(EDGE_BYTES as i64)))?;
+        reader.seek(SeekFrom::End(-(EDGE_BYTES as i64)))?;
         let mut tail = vec![0u8; EDGE_BYTES];
-        file.read_exact(&mut tail)?;
+        reader.read_exact(&mut tail)?;
         edge_hasher.update(&tail);
     }
-    let filename = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    reader.seek(SeekFrom::Start(0))?;
     Ok(MediaFingerprint {
-        path: path.to_string_lossy().into_owned(),
+        path,
         filename,
         size_bytes,
-        container: container.into(),
+        container,
         duration_ms,
         has_video,
         has_audio,
@@ -155,23 +325,33 @@ pub fn fingerprint_file(
 
 fn candidate_key(item: &MediaFingerprint) -> CandidateKey {
     CandidateKey {
-        container: item.container.clone(),
-        size_bucket: item.size_bytes.max(1).ilog2(),
-        duration_bucket: item.duration_ms.unwrap_or(u64::MAX) / 5_000,
+        container: if item.has_video { "video".to_string() } else { item.container.clone() },
+        // Re-encoded videos can vary greatly in size. Use duration blocking
+        // for video, while still retaining size blocking for still images.
+        size_bucket: if item.has_video { 0 } else { item.size_bytes.max(1).ilog2() },
+        duration_bucket: item.duration_ms.unwrap_or(u64::MAX) / 10_000,
     }
 }
 
 fn pair_indices(items: &[MediaFingerprint]) -> HashSet<(usize, usize)> {
+    const MAX_CANDIDATE_PAIRS: usize = 100_000;
     let mut blocks: HashMap<CandidateKey, Vec<usize>> = HashMap::new();
+    let mut video_duration: HashMap<u64, Vec<usize>> = HashMap::new();
     let mut edges: HashMap<&str, Vec<usize>> = HashMap::new();
     for (index, item) in items.iter().enumerate() {
         blocks.entry(candidate_key(item)).or_default().push(index);
+        if item.has_video && let Some(duration) = item.duration_ms {
+            video_duration.entry(duration / 10_000).or_default().push(index);
+        }
         edges.entry(item.edge_hash.as_str()).or_default().push(index);
     }
     let mut pairs = HashSet::new();
-    for members in blocks.values().chain(edges.values()) {
+    for members in blocks.values().chain(video_duration.values()).chain(edges.values()) {
         for left in 0..members.len() {
             for right in (left + 1)..members.len() {
+                if pairs.len() >= MAX_CANDIDATE_PAIRS {
+                    return pairs;
+                }
                 let a = members[left];
                 let b = members[right];
                 pairs.insert((a.min(b), a.max(b)));
@@ -198,7 +378,7 @@ fn frame_evidence(left: &MediaFingerprint, right: &MediaFingerprint) -> (usize, 
     let mut distances = Vec::new();
     let mut combined = Vec::new();
     let mut matches = 0usize;
-    for point in FRAME_POINTS {
+    for point in FRAME_SAMPLE_POINTS {
         let a = left.frames.iter().find(|frame| frame.position_percent == point);
         let b = right.frames.iter().find(|frame| frame.position_percent == point);
         if let (Some(a), Some(b)) = (a, b) {
@@ -256,8 +436,8 @@ fn filename_similarity(left: &str, right: &str) -> f64 {
 }
 
 fn valid_samples(item: &MediaFingerprint) -> bool {
-    item.frames.len() == FRAME_POINTS.len()
-        && FRAME_POINTS.iter().all(|point| item.frames.iter().filter(|frame| frame.position_percent == *point).count() == 1)
+    item.frames.len() == FRAME_SAMPLE_POINTS.len()
+        && FRAME_SAMPLE_POINTS.iter().all(|point| item.frames.iter().filter(|frame| frame.position_percent == *point).count() == 1)
 }
 
 /// Score a non-exact candidate using the review weights specified by MetaClean.
@@ -271,8 +451,16 @@ pub fn compare_candidate(left: &MediaFingerprint, right: &MediaFingerprint) -> O
     let duration_sim = duration_similarity(left, right);
     let container_sim = container_similarity(left, right);
     let name_sim = filename_similarity(&left.filename, &right.filename);
-    let score = (0.45 * video_similarity + 0.25 * audio_sim + 0.15 * duration_sim
-        + 0.10 * container_sim + 0.05 * name_sim).clamp(0.0, 1.0);
+    // Video frame scans currently have no audio fingerprint. In that case,
+    // omit the audio weight instead of silently rewarding two unmeasured
+    // audio tracks as a perfect match.
+    let score = if audio_hamming_distance.is_some() {
+        (0.45 * video_similarity + 0.25 * audio_sim + 0.15 * duration_sim
+            + 0.10 * container_sim + 0.05 * name_sim).clamp(0.0, 1.0)
+    } else {
+        ((0.45 * video_similarity + 0.15 * duration_sim
+            + 0.10 * container_sim + 0.05 * name_sim) / 0.75).clamp(0.0, 1.0)
+    };
     if score < DEFAULT_REVIEW_THRESHOLD { return None; }
 
     let reason = if !frame_distances.is_empty() {
@@ -372,8 +560,10 @@ pub fn scan(items: &[MediaFingerprint], threshold: f64) -> DedupReport {
     let candidate_count = candidates.len();
     for (left, right) in candidates {
         if exact_indices.contains(&(left, right)) { continue; }
-        if let Some(pair) = compare_candidate(&items[left], &items[right]) {
-            if pair.score >= threshold { grouped_pairs.push(pair); }
+        if let Some(pair) = compare_candidate(&items[left], &items[right])
+            && pair.score >= threshold
+        {
+            grouped_pairs.push(pair);
         }
     }
     grouped_pairs.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.left.cmp(&b.left)).then_with(|| a.right.cmp(&b.right)));
@@ -384,6 +574,37 @@ pub fn scan(items: &[MediaFingerprint], threshold: f64) -> DedupReport {
         grouped_pairs,
         clusters,
     }
+}
+
+
+/// Render an explainable, read-only summary of exact and perceptual candidates.
+pub fn format_explanation(report: &DedupReport) -> String {
+    let mut lines = vec![
+        format!("{} exact duplicate pairs · {} review candidates", report.exact_duplicate_pairs, report.grouped_pairs.len().saturating_sub(report.exact_duplicate_pairs)),
+        format!("{} candidate comparisons evaluated", report.candidate_pairs),
+        "Visual similarity is evidence for review only. This report never deletes or trashes media.".to_string(),
+    ];
+    for (index, cluster) in report.clusters.iter().take(100).enumerate() {
+        lines.push(format!(
+            "{}. {} files · best match {:.0}%",
+            index + 1,
+            cluster.members.len(),
+            cluster.best_score * 100.0
+        ));
+        for pair in cluster.pairs.iter().take(8) {
+            lines.push(format!(
+                "   {} ↔ {} · {:.0}% · {}",
+                pair.left,
+                pair.right,
+                pair.score * 100.0,
+                pair.reason
+            ));
+        }
+    }
+    if report.clusters.len() > 100 {
+        lines.push(format!("… {} more groups not shown", report.clusters.len() - 100));
+    }
+    lines.join("\n")
 }
 
 #[cfg(feature = "dedup-sqlite")]
@@ -398,13 +619,13 @@ mod tests {
             path: path.into(), filename: path.into(), size_bytes: 4096, container: "mp4".into(),
             duration_ms: Some(10_000), has_video: true, has_audio: false,
             blake3: hash.into(), edge_hash: "edges".into(),
-            frames: FRAME_POINTS.iter().map(|point| FrameFingerprint { position_percent: *point, dhash: 0x1234, phash: 0x4321 }).collect(),
+            frames: FRAME_SAMPLE_POINTS.iter().map(|point| FrameFingerprint { position_percent: *point, dhash: 0x1234, phash: 0x4321 }).collect(),
             audio: None, metadata_signature: "video-track".into(),
         }
     }
 
     #[test]
-    fn exact_bLAKE3_pairs_have_perfect_score_and_reason() {
+    fn exact_blake3_pairs_have_perfect_score_and_reason() {
         let report = scan(&[sample("a.mp4", "same"), sample("b.mp4", "same")], 0.99);
         assert_eq!(report.exact_duplicate_pairs, 1);
         assert_eq!(report.grouped_pairs[0].score, 1.0);
@@ -415,8 +636,8 @@ mod tests {
     fn five_frame_near_match_has_explainable_evidence() {
         let a = sample("a.mp4", "hash-a");
         let mut b = sample("b.mp4", "hash-b");
-        b.frames[4].dhash = 0x1234 ^ 0x1f;
-        b.frames[4].phash = 0x4321 ^ 0x1f;
+        b.frames[4].dhash = 0x1234 ^ 0x1ff;
+        b.frames[4].phash = 0x4321 ^ 0x1ff;
         let pair = compare_candidate(&a, &b).unwrap();
         assert_eq!(pair.evidence.frame_distances.len(), 5);
         assert_eq!(pair.evidence.matching_frames, 4);
@@ -450,11 +671,11 @@ mod tests {
         let original = image::GrayImage::from_fn(32, 24, |x, y| {
             image::Luma([((x * 11 + y * 17 + (x * y) % 31) % 255) as u8])
         });
-        let base = FRAME_POINTS.iter().map(|point| DecodedFrame {
+        let base = FRAME_SAMPLE_POINTS.iter().map(|point| DecodedFrame {
             position_percent: *point,
             pixels: original.clone(),
         }).collect::<Vec<_>>();
-        let rotated = FRAME_POINTS.iter().map(|point| DecodedFrame {
+        let rotated = FRAME_SAMPLE_POINTS.iter().map(|point| DecodedFrame {
             position_percent: *point,
             pixels: imageops::rotate270(&original),
         }).collect::<Vec<_>>();
@@ -463,6 +684,22 @@ mod tests {
             fingerprint_sampled_frames(&rotated, 90).unwrap()
         );
         assert!(fingerprint_sampled_frames(&base[..4], 0).is_none());
+    }
+
+    #[test]
+    fn video_candidate_blocking_does_not_require_similar_file_sizes() {
+        let mut left = sample("camera-a.mp4", "hash-a");
+        left.edge_hash = "different-edge-a".into();
+        let mut right = sample("messenger-copy.mp4", "hash-b");
+        right.size_bytes = 80 * 1024 * 1024;
+        right.edge_hash = "different-edge-b".into();
+        right.duration_ms = Some(10_300);
+
+        let report = scan(&[left, right], DEFAULT_REVIEW_THRESHOLD);
+        assert_eq!(report.candidate_pairs, 1);
+        assert_eq!(report.grouped_pairs.len(), 1);
+        assert!(!report.grouped_pairs[0].evidence.exact_blake3_match);
+        assert_eq!(report.grouped_pairs[0].evidence.frame_distances.len(), 5);
     }
 
     #[test]

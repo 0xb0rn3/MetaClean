@@ -42,7 +42,7 @@ jobs:
             libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libxcursor-dev libxi-dev libxrandr-dev libxext-dev libxfixes-dev \
             libxinerama-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev
+            libwayland-dev ffmpeg
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -150,6 +150,7 @@ jobs:
           cp "$APK" dist/MetaClean-android-universal-debug.apk
           (cd dist && sha256sum MetaClean-android-universal-debug.apk > MetaClean-android-universal-debug.apk.sha256)
       - name: Upload Android APK for release
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v4
         with:
           name: metaclean-android-${{ github.run_number }}
@@ -275,7 +276,7 @@ jobs:
           Section: graphics
           Priority: optional
           Architecture: $DEB_ARCH
-          Depends: libc6, libfontconfig1, libx11-6, libx11-xcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0
+          Depends: libc6, libfontconfig1, libx11-6, libx11-xcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, ffmpeg
           Maintainer: MetaClean Project <contact@oxborn3.com>
           Description: Local-first media metadata inspection and privacy tools
            Native Rust and Slint desktop application.
@@ -294,6 +295,7 @@ jobs:
           Release: $RPM_RELEASE
           Summary: Local-first media metadata inspection and privacy tools
           License: Apache-2.0
+          Requires: ffmpeg
           %description
           Native Rust and Slint desktop application for local media metadata inspection and cleaning.
           %install
@@ -333,6 +335,7 @@ jobs:
           test "$(rpm -qp --qf '%{ARCH}' "MetaClean-linux-$ARCH.rpm")" = "$RPM_ARCH"
           rpm -qpl "MetaClean-linux-$ARCH.rpm" | grep -Fx "/usr/bin/metaclean"
       - name: Upload verified desktop packages for release
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v4
         with:
           name: metaclean-desktop-${{ github.run_number }}-${{ matrix.package }}-${{ matrix.architecture }}
@@ -434,9 +437,41 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/update-download-page.py --tag "$RELEASE_TAG"
+          python - "$RELEASE_TAG" <<'PY'
+          import re
+          import sys
+          from datetime import date
+          from pathlib import Path
+
+          release_tag = sys.argv[1]
+          current_version = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+")
+          for filename in ("README.md", "site/index.html"):
+              path = Path(filename)
+              source = path.read_text(encoding="utf-8")
+              updated, count = current_version.subn(lambda _: release_tag, source)
+              if count == 0:
+                  raise SystemExit(f"No current release reference found in {filename}")
+              if filename == "README.md":
+                  updated = updated.replace(
+                      "https://metaclean-29n.pages.dev/download",
+                      "https://metaclean.pages.dev/download.html",
+                  )
+                  today = date.today().strftime("%d %B %Y").lstrip("0")
+                  updated = re.sub(
+                      r"published on [0-9]{1,2} [A-Z][a-z]+ [0-9]{4}",
+                      f"published on {today}",
+                      updated,
+                  )
+                  if "metaclean-29n.pages.dev" in updated:
+                      raise SystemExit("README still contains the obsolete Pages hostname")
+              if release_tag not in updated:
+                  raise SystemExit(f"Failed to write the current release tag into {filename}")
+              path.write_text(updated, encoding="utf-8")
+              print(f"Updated {filename} to {release_tag}")
+          PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add site/download.html
+          git add site/download.html README.md site/index.html
           if git diff --cached --quiet; then
             echo "Download page already points to $RELEASE_TAG."
             exit 0
@@ -454,3 +489,38 @@ jobs:
           done
           echo "::error::Could not push the updated download page after five attempts."
           exit 1
+
+
+      - name: Remove superseded preview releases and version tags
+        working-directory: site-update
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CURRENT_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          echo "Keeping the newly published release: $CURRENT_TAG"
+
+          # Runs only after binaries, checksums and the public download page
+          # for the new release have been published successfully.
+          while IFS= read -r old_tag; do
+            [[ -z "$old_tag" || "$old_tag" == "$CURRENT_TAG" ]] && continue
+            if [[ "$old_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ ]]; then
+              echo "Deleting superseded release $old_tag"
+              gh release delete "$old_tag" --yes --cleanup-tag
+            fi
+          done < <(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+
+          # Also remove orphaned old version tags that have no GitHub release.
+          git fetch --prune --tags origin
+          while IFS= read -r old_tag; do
+            [[ -z "$old_tag" || "$old_tag" == "$CURRENT_TAG" ]] && continue
+            [[ "$old_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ ]] || continue
+            if git ls-remote --tags origin "refs/tags/$old_tag" | grep -q .; then
+              echo "Deleting orphaned version tag $old_tag"
+              git push origin ":refs/tags/$old_tag"
+            fi
+          done < <(git tag --list 'v*')
+
+          echo "Only $CURRENT_TAG remains as a published MetaClean version."
