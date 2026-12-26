@@ -275,7 +275,7 @@ jobs:
           Section: graphics
           Priority: optional
           Architecture: $DEB_ARCH
-          Depends: libc6, libfontconfig1, libx11-6, libx11-xcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0
+          Depends: libc6, libfontconfig1, libx11-6, libx11-xcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, ffmpeg
           Maintainer: MetaClean Project <contact@oxborn3.com>
           Description: Local-first media metadata inspection and privacy tools
            Native Rust and Slint desktop application.
@@ -294,6 +294,7 @@ jobs:
           Release: $RPM_RELEASE
           Summary: Local-first media metadata inspection and privacy tools
           License: Apache-2.0
+          Requires: ffmpeg
           %description
           Native Rust and Slint desktop application for local media metadata inspection and cleaning.
           %install
