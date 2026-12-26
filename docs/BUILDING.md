@@ -103,6 +103,17 @@ Outputs are written to `dist/`:
 
 The portable archive contains the executable, per-user installer/uninstaller, desktop launcher and icon. The DEB and RPM packages install the native executable and desktop integration files. These packages target mainstream glibc desktop distributions and require compatible X11 or Wayland runtime libraries; they are not static musl binaries.
 
+
+## Video frame review runtime
+
+The native Activity screen can sample five frames (10%, 30%, 50%, 70%, 90%) from each video and compare dHash/pHash evidence. This is a separate, read-only review path; exact SHA-256 duplicates remain the only candidates eligible for system Trash.
+
+- **Android:** uses `MediaMetadataRetriever` against the existing MediaStore content URI. No extra decoder package is required, and the source video is not copied. Decoding is limited to codecs supported by the Android device.
+- **Windows/Linux desktop:** requires `ffmpeg` and `ffprobe` on `PATH`. Override executable paths with `METACLEAN_FFMPEG` and `METACLEAN_FFPROBE`. The decoder uses one local FFmpeg pass to produce five small grayscale frames.
+- The review scans up to 1,000 videos per run. Unsupported, damaged or permission-denied inputs are skipped and counted. No video, frame, hash or embedding is uploaded.
+
+The Linux DEB/RPM packages declare FFmpeg as a runtime dependency. Portable Linux archives and the Windows EXE/ZIP require a local FFmpeg installation.
+
 ## 5. Manual compiler commands (advanced)
 
 The platform scripts above are the recommended route. Use this section only when you deliberately want to manage the dependencies yourself.
