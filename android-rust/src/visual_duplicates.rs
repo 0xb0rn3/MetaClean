@@ -546,9 +546,9 @@ where
     }
 
     if need_embedding.iter().any(|needed| *needed) {
-        let model = VisualAiEngine::shared()?;
-        let mut model = model.lock()
-            .map_err(|_| "The offline vision model lock was poisoned.".to_string())?;
+        // Load the pure-Rust model once for this scan and reuse the same
+        // runtime for every borderline candidate. Do not reload per image.
+        let model = VisualAiEngine::load()?;
         for (index, needed) in need_embedding.into_iter().enumerate() {
             if !needed { continue; }
             let source = &bounded[images[index].source_index];
