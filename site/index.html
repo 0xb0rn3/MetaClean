@@ -115,7 +115,11 @@
           </div>
           <div class="detection-item">
             <span class="detection-number">E</span>
-            <div><h3>Offline visual duplicate review</h3><p>Compare photos with dHash, pHash and a bundled MobileNetV3-Small AI model. Visual matches stay review-only: only verified exact SHA-256 duplicates qualify for automatic KEEP selection and bulk system Trash.</p></div>
+            <div><h3>Offline photo similarity review</h3><p>Compare photos with dHash, pHash and a bundled MobileNetV3-Small AI model. Visual matches stay review-only: only verified exact SHA-256 duplicates qualify for automatic KEEP selection and bulk system Trash.</p></div>
+          </div>
+          <div class="detection-item">
+            <span class="detection-number">F</span>
+            <div><h3>Video frame similarity review</h3><p>Decode five presentation-time frames from each accessible video and compare dHash and pHash fingerprints. Android uses the system video decoder; Windows and Linux use locally installed FFmpeg and FFprobe. Video matches remain review-only and are never sent to Trash automatically.</p></div>
           </div>
         </div>
         <aside class="boundary-note">
