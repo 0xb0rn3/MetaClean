@@ -118,3 +118,6 @@ jobs:
 
       - name: Test automatic release download page updates
         run: python scripts/test_update_download_page.py
+
+      - name: Validate public site canonical URLs and release copy
+        run: python scripts/test-site-config.py
