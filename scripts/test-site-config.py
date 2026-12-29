@@ -10,8 +10,8 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
-CANONICAL_HOST = "metaclean.pages.dev"
-OBSOLETE_HOST = "metaclean-29n.pages.dev"
+CANONICAL_HOST = "metaclean.oxborn3.com"
+OBSOLETE_HOST = "metaclean.oxborn3.com"
 
 
 class HeadMetadata(HTMLParser):
