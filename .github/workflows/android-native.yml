@@ -10,6 +10,7 @@ on:
       - "android-rust/**"
       - "android/**"
       - "scripts/**"
+      - "site/**"
       - ".github/workflows/**"
   workflow_dispatch:
 
