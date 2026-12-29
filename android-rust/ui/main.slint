@@ -32,15 +32,15 @@ export struct DuplicateMemberRow {
 }
 
 global Theme {
-    out property<color> bg: #050708;
-    out property<color> surface: #0C1112;
-    out property<color> raised: #131A1A;
-    out property<color> text: #ECF2EF;
-    out property<color> muted: #A2B0A9;
-    out property<color> dim: #7C8B83;
-    out property<color> line: #293530;
-    out property<color> accent: #A8D8BB;
-    out property<color> accent-ink: #102019;
+    out property<color> bg: #050505;
+    out property<color> surface: #0D0C10;
+    out property<color> raised: #18151D;
+    out property<color> text: #F4F0F8;
+    out property<color> muted: #B9B1C3;
+    out property<color> dim: #92899D;
+    out property<color> line: #302A39;
+    out property<color> accent: #B99AFF;
+    out property<color> accent-ink: #170F22;
     out property<color> warn: #E9C17C;
     out property<color> danger: #E68C8C;
 }
@@ -53,7 +53,7 @@ component Btn inherits Rectangle {
     callback clicked();
     min-height: 48px;
     horizontal-stretch: 1;
-    border-radius: 8px;
+    border-radius: 12px;
     border-width: (root.primary || root.quiet) ? 0px : 1px;
     border-color: Theme.line;
     background: root.primary ? Theme.accent : (touch.pressed ? Theme.raised : transparent);
@@ -142,7 +142,7 @@ component HoldToConfirm inherits Rectangle {
     background: root.enabled ? Theme.surface : Theme.surface;
     border-color: touch.pressed ? Theme.danger : Theme.danger;
     border-width: 1px;
-    border-radius: 10px;
+    border-radius: 14px;
     clip: true;
 
     progress-fill := Rectangle {
@@ -1215,7 +1215,7 @@ export component MainWindow inherits Window {
                 if root.active-page == "Settings" : VerticalLayout {
                     vertical-stretch: 0;
                     spacing: 12px;
-                    Text { text: "Clean creates a verified copy when metadata changes are needed. Already-clean files are kept without making another copy. Exact duplicate extras are sent to system Trash; your selected source remains as a recovery copy."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    Text { text: "Clean & replace saves a verified file in MetaClean/CLEANED with the original filename, then asks Android for permission to delete the original. If you cancel, the original stays. Only byte-identical duplicates can be moved to Trash automatically; AI visual matches are review suggestions."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
                     Text { text: "PREFERENCES"; color: Theme.dim; font-size: 12px; letter-spacing: 1px; }
                     ToggleRow {
                         label: "Completion notifications";
@@ -1270,7 +1270,7 @@ export component MainWindow inherits Window {
                 padding: 12px;
                 spacing: 8px;
                 Btn { label: "Clear"; horizontal-stretch: 0; min-width: 96px; clicked => { root.action("clear-selection"); } }
-                Btn { primary: true; label: "Clean " + root.selection-summary; clicked => { root.action("clean-selected"); } }
+                Btn { primary: true; label: "Clean & replace " + root.selection-summary; clicked => { root.action("clean-selected"); } }
             }
         }
 

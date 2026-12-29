@@ -24,6 +24,10 @@ Replace the Termux/desktop deployment model with a standalone Android APK. The i
 The old engine is not linked into or packaged with the APK. Existing scripts and web dashboard are migration references only while the Rust implementation is being brought up. They are removed from the final release branch after format coverage and Android workflows pass.
 
 ## Android architecture
+## Minimum device performance baseline
+
+The minimum supported Android performance class is MediaTek Helio G99 (Galaxy A16 4G class). The core app and offline AI must remain usable on CPU-only hardware; no NPU, GPU or Google Play services dependency is permitted. Faster devices may use an optional accelerator only after accuracy and latency are compared with the Rust CPU result. See [PERFORMANCE_BASELINE.md](PERFORMANCE_BASELINE.md) for latency targets and the physical-device release gate.
+
 
 - **UI:** Slint 1.19 native Android backend. Main activity is android.app.NativeActivity; there is no WebView.
 - **Core:** Rust modules for gallery models, metadata registry, container parsers, content hashing, perceptual image matching, clean plans, verification, receipts and audit history.

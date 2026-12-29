@@ -17,6 +17,8 @@ To build from source, run the self-bootstrapping script for your platform. The s
 
 The Android app and desktop apps share the Rust metadata parsers, container writers, SHA-256 hashing, duplicate grouping, identity-profile model and Slint UI source. Platform adapters handle Android's permission-scoped MediaStore access or ordinary desktop folders. The UI is not a WebView and the desktop app does not bundle Flask, Python or Go.
 
+**Minimum Android performance baseline:** MediaTek Helio G99 / Galaxy A16 4G class, CPU-only. The model runs in Rust and does not require an NPU or GPU. The measurable targets and physical-device release gate are documented in [Performance baseline](docs/PERFORMANCE_BASELINE.md).
+
 **Current downloadable release:** [MetaClean v0.1.1-preview.6](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.6), published on 26 December 2026. Its tagged Rust tests, Android source verification, Windows/Linux builds, release publishing and SHA-256 asset publication completed successfully. The [MetaClean download page](https://metaclean.pages.dev/download.html) points to this release.
 
 Published binaries and SHA-256 files (all 18 release assets):

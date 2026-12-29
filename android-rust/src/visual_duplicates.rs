@@ -12,11 +12,12 @@ const MAX_SOURCE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IMAGE_PIXELS: u64 = 60_000_000;
 const MAX_DIMENSION: u32 = 16_384;
 const MAX_SCAN_ITEMS: usize = 5_000;
-const DHASH_THRESHOLD: u32 = 8;
-const PHASH_THRESHOLD: u32 = 12;
-const AI_COSINE_THRESHOLD: f32 = 0.64;
+const DHASH_THRESHOLD: u32 = 5;
+const PHASH_THRESHOLD: u32 = 7;
+const AI_COSINE_THRESHOLD: f32 = 0.97;
+const AI_PREFILTER_HASH_DISTANCE: u32 = 18;
 const AI_SIGNATURE_BITS: usize = 128;
-const AI_SIGNATURE_CANDIDATE_DISTANCE: u32 = 48;
+const AI_SIGNATURE_CANDIDATE_DISTANCE: u32 = 18;
 const AI_EMBEDDING_DIM: usize = 1_024;
 const AI_INPUT_SIDE: u32 = 224;
 
@@ -88,29 +89,40 @@ pub fn difference_hash(image: &GrayImage) -> u64 {
 pub fn perceptual_hash(image: &GrayImage) -> u64 {
     const SIDE: usize = 32;
     const LOW: usize = 8;
+    static COSINE: std::sync::OnceLock<[[f32; SIDE]; LOW]> = std::sync::OnceLock::new();
+    let cosine = COSINE.get_or_init(|| {
+        let mut table = [[0.0f32; SIDE]; LOW];
+        for (frequency, row) in table.iter_mut().enumerate() {
+            for (position, value) in row.iter_mut().enumerate() {
+                *value = (((2 * position + 1) as f32 * frequency as f32 * std::f32::consts::PI)
+                    / (2.0 * SIDE as f32)).cos();
+            }
+        }
+        table
+    });
     let reduced = image::imageops::resize(image, SIDE as u32, SIDE as u32, FilterType::Lanczos3);
-    let mut cosine = [[0.0f32; SIDE]; LOW];
-    for (frequency, row) in cosine.iter_mut().enumerate() {
-        for (position, value) in row.iter_mut().enumerate() {
-            *value = (((2 * position + 1) as f32 * frequency as f32 * std::f32::consts::PI)
-                / (2.0 * SIDE as f32))
-                .cos();
+
+    // Separable 2-D DCT: O(LOW * SIDE^2) rather than re-reading every pixel
+    // for every coefficient. The hash remains the same low-frequency 8x8 DCT.
+    let mut horizontal = [[0.0f32; LOW]; SIDE];
+    for (y, row) in horizontal.iter_mut().enumerate() {
+        for (frequency, output) in row.iter_mut().enumerate() {
+            let mut sum = 0.0f32;
+            for (x, weight) in cosine[frequency].iter().enumerate() {
+                sum += f32::from(reduced.get_pixel(x as u32, y as u32)[0]) * weight;
+            }
+            *output = sum;
         }
     }
 
     let mut coefficients = [0.0f32; LOW * LOW];
-    let mut index = 0;
-    for vertical in 0..LOW {
-        for horizontal in 0..LOW {
+    for (vertical, cosine_row) in cosine.iter().enumerate() {
+        for (horizontal_frequency, _) in cosine.iter().enumerate() {
             let mut sum = 0.0f32;
-            for y in 0..SIDE {
-                for x in 0..SIDE {
-                    let pixel = reduced.get_pixel(x as u32, y as u32)[0] as f32;
-                    sum += pixel * cosine[horizontal][x] * cosine[vertical][y];
-                }
+            for (y, row) in horizontal.iter().enumerate() {
+                sum += row[horizontal_frequency] * cosine_row[y];
             }
-            coefficients[index] = sum;
-            index += 1;
+            coefficients[vertical * LOW + horizontal_frequency] = sum;
         }
     }
 
@@ -118,12 +130,9 @@ pub fn perceptual_hash(image: &GrayImage) -> u64 {
     let mut sorted = coefficients[1..].to_vec();
     sorted.sort_by(f32::total_cmp);
     let median = sorted[sorted.len() / 2];
-    coefficients
-        .iter()
-        .enumerate()
-        .fold(0u64, |hash, (bit, value)| {
-            if *value > median { hash | (1u64 << bit) } else { hash }
-        })
+    coefficients.iter().enumerate().fold(0u64, |hash, (bit, value)| {
+        if *value > median { hash | (1u64 << bit) } else { hash }
+    })
 }
 
 pub fn hamming_distance(left: u64, right: u64) -> u32 {
@@ -193,8 +202,10 @@ fn checked_dimensions(width: u32, height: u32) -> Result<(), VisualError> {
 }
 
 fn image_hashes(decoded: &DynamicImage) -> (u64, u64) {
-    let gray = decoded.to_luma8();
-    (difference_hash(&gray), perceptual_hash(&gray))
+    // Resize before grayscale conversion so large gallery originals do not
+    // allocate a second full-resolution pixel buffer just for cheap hashes.
+    let reduced = decoded.thumbnail(64, 64).to_luma8();
+    (difference_hash(&reduced), perceptual_hash(&reduced))
 }
 
 #[cfg(feature = "visual-ai")]
@@ -297,6 +308,7 @@ impl VisualAiEngine {
 #[derive(Clone)]
 struct ScannedImage {
     candidate: VisualCandidate,
+    source_index: usize,
     #[cfg(feature = "visual-ai")]
     embedding: Vec<f32>,
     #[cfg(feature = "visual-ai")]
@@ -327,8 +339,10 @@ fn build_groups(mut images: Vec<ScannedImage>) -> Vec<VisualGroup> {
                 images[right].candidate.perceptual_hash,
             );
             #[cfg(feature = "visual-ai")]
-            let ai_close = (images[left].ai_signature ^ images[right].ai_signature)
-                .count_ones() <= AI_SIGNATURE_CANDIDATE_DISTANCE;
+            let ai_close = !images[left].embedding.is_empty()
+                && !images[right].embedding.is_empty()
+                && (images[left].ai_signature ^ images[right].ai_signature)
+                    .count_ones() <= AI_SIGNATURE_CANDIDATE_DISTANCE;
             #[cfg(not(feature = "visual-ai"))]
             let ai_close = false;
 
@@ -383,8 +397,10 @@ fn build_groups(mut images: Vec<ScannedImage>) -> Vec<VisualGroup> {
 
                 #[cfg(feature = "visual-ai")]
                 {
-                    if (a.ai_signature ^ b.ai_signature).count_ones()
-                        <= AI_SIGNATURE_CANDIDATE_DISTANCE
+                    if !a.embedding.is_empty()
+                        && !b.embedding.is_empty()
+                        && (a.ai_signature ^ b.ai_signature).count_ones()
+                            <= AI_SIGNATURE_CANDIDATE_DISTANCE
                     {
                         let similarity = cosine_similarity(&a.embedding, &b.embedding);
                         if best_ai_similarity.is_none_or(|best| similarity > best) {
@@ -425,9 +441,9 @@ fn build_groups(mut images: Vec<ScannedImage>) -> Vec<VisualGroup> {
     groups
 }
 
-/// Scans arbitrary readable image sources. The opener is called twice per
-/// source: once to inspect dimensions safely, then to decode the pixels.
-/// The AI model is loaded once for the entire scan and runs entirely on-device.
+/// Scans readable image sources in two stages. Cheap hashes are calculated
+/// first; the larger MobileNet embedding is run only for borderline candidate
+/// pairs. Android uses MediaStore descriptors and never uploads image bytes.
 #[cfg(feature = "visual-ai")]
 pub fn scan_sources_with_ai<R, F>(
     sources: &[VisualSource],
@@ -438,30 +454,15 @@ where
     R: BufRead + Seek,
     F: FnMut(&VisualSource) -> Result<R, String>,
 {
-    let model = VisualAiEngine::load()?;
+    let bounded = &sources[..sources.len().min(limit.clamp(1, MAX_SCAN_ITEMS))];
     let mut report = VisualScan {
-        limit_reached: sources.len() > limit.min(MAX_SCAN_ITEMS),
+        limit_reached: sources.len() > bounded.len(),
         ..VisualScan::default()
     };
     let mut images = Vec::new();
 
-    for source in sources.iter().take(limit.clamp(1, MAX_SCAN_ITEMS)) {
+    for (source_index, source) in bounded.iter().enumerate() {
         if source.size_bytes == 0 || source.size_bytes > MAX_SOURCE_BYTES {
-            report.skipped += 1;
-            continue;
-        }
-
-        let dimensions = match open(source)
-            .and_then(|reader| ImageReader::new(reader).with_guessed_format().map_err(|e| e.to_string()))
-            .and_then(|reader| reader.into_dimensions().map_err(|e| e.to_string()))
-        {
-            Ok(dimensions) => dimensions,
-            Err(_) => {
-                report.skipped += 1;
-                continue;
-            }
-        };
-        if checked_dimensions(dimensions.0, dimensions.1).is_err() {
             report.skipped += 1;
             continue;
         }
@@ -476,10 +477,11 @@ where
                 continue;
             }
         };
+        if checked_dimensions(decoded.width(), decoded.height()).is_err() {
+            report.skipped += 1;
+            continue;
+        }
         let (difference_hash, perceptual_hash) = image_hashes(&decoded);
-        let embedding = model.embedding(&decoded.to_rgb8())?;
-        let ai_signature = ai_signature(&embedding);
-
         images.push(ScannedImage {
             candidate: VisualCandidate {
                 id: source.id.clone(),
@@ -489,10 +491,50 @@ where
                 difference_hash,
                 perceptual_hash,
             },
-            embedding,
-            ai_signature,
+            source_index,
+            embedding: Vec::new(),
+            ai_signature: 0,
         });
         report.scanned += 1;
+    }
+
+    // A pair must be close on at least one cheap 64-bit hash before expensive
+    // model inference is scheduled. Strong matches are already reviewable from
+    // the hashes; AI is reserved for borderline cases to avoid false positives.
+    let mut need_embedding = vec![false; images.len()];
+    for left in 0..images.len() {
+        for right in (left + 1)..images.len() {
+            let d = hamming_distance(
+                images[left].candidate.difference_hash,
+                images[right].candidate.difference_hash,
+            );
+            let p = hamming_distance(
+                images[left].candidate.perceptual_hash,
+                images[right].candidate.perceptual_hash,
+            );
+            let candidate = d <= AI_PREFILTER_HASH_DISTANCE || p <= AI_PREFILTER_HASH_DISTANCE;
+            let already_strong = d <= DHASH_THRESHOLD || p <= PHASH_THRESHOLD;
+            if candidate && !already_strong {
+                need_embedding[left] = true;
+                need_embedding[right] = true;
+            }
+        }
+    }
+
+    if need_embedding.iter().any(|needed| *needed) {
+        // Load the pure-Rust model once for this scan and reuse the same
+        // runtime for every borderline candidate. Do not reload per image.
+        let model = VisualAiEngine::load()?;
+        for (index, needed) in need_embedding.into_iter().enumerate() {
+            if !needed { continue; }
+            let source = &bounded[images[index].source_index];
+            let decoded = open(source)
+                .and_then(|reader| ImageReader::new(reader).with_guessed_format().map_err(|e| e.to_string()))
+                .and_then(|reader| reader.decode().map_err(|e| e.to_string()))?;
+            let embedding = model.embedding(&decoded.to_rgb8())?;
+            images[index].ai_signature = ai_signature(&embedding);
+            images[index].embedding = embedding;
+        }
     }
 
     report.groups = build_groups(images);
@@ -533,7 +575,7 @@ pub fn scan_paths(paths: &[PathBuf], limit: usize, threshold: u32) -> VisualScan
         ..VisualScan::default()
     };
     let mut images = Vec::new();
-    for path in paths.iter().take(limit.clamp(1, MAX_SCAN_ITEMS)) {
+    for (source_index, path) in paths.iter().take(limit.clamp(1, MAX_SCAN_ITEMS)).enumerate() {
         let metadata = match std::fs::metadata(path) {
             Ok(metadata) if metadata.len() > 0 && metadata.len() <= MAX_SOURCE_BYTES => metadata,
             _ => { report.skipped += 1; continue; }
@@ -564,6 +606,7 @@ pub fn scan_paths(paths: &[PathBuf], limit: usize, threshold: u32) -> VisualScan
                 difference_hash,
                 perceptual_hash,
             },
+            source_index,
             #[cfg(feature = "visual-ai")]
             embedding: Vec::new(),
             #[cfg(feature = "visual-ai")]

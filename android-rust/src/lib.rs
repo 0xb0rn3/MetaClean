@@ -161,6 +161,7 @@ fn android_main(app: slint::android::AndroidApp) {
                             revisions_for_scan.fetch_add(1, Ordering::Relaxed);
                             let photos = scanned.iter().filter(|item| is_photo(item.kind)).count();
                             let videos = scanned.iter().filter(|item| item.kind == MediaKind::Video).count();
+                            let cleaned = scanned.iter().filter(|item| is_cleaned_android(item)).count();
                             let total = scanned.len();
                             let summary = if access.is_full() {
                                 format!("Indexed {total} accessible items · browse in pages of 48.")
@@ -179,6 +180,7 @@ fn android_main(app: slint::android::AndroidApp) {
                                     );
                                     window.set_photo_count(photos.to_string().into());
                                     window.set_video_count(videos.to_string().into());
+                                    window.set_clean_count(cleaned.to_string().into());
                                     window.set_gallery_summary(summary.into());
                                     window.set_media_items(slint::ModelRc::from(rows.as_slice()));
                                     window.set_visible_media_limit(48);
@@ -450,7 +452,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     window.set_has_selection(true);
                 }
                 let total = targets.len();
-                window.set_activity_summary(format!("Preparing {total} verified cleaned copies. Originals remain read-only.").into());
+                window.set_activity_summary(format!("Preparing {total} media items. Each replacement is verified before Android asks to remove its original.").into());
                 window.set_status_message(format!("Starting clean · 0/{total} complete").into());
 
                 let app = bridge_app.clone();
@@ -519,9 +521,40 @@ fn android_main(app: slint::android::AndroidApp) {
                         return;
                     }
 
+                    // Reuse the same bundled MobileNetV3 on-device model used
+                    // by Visual Duplicate Review. It only flags visually similar
+                    // selected photos; it never authorizes a deletion.
+                    let ai_sources = targets.iter()
+                        .filter(|item| is_photo(item.kind))
+                        .map(|item| crate::visual_duplicates::VisualSource {
+                            id: item.content_uri.clone(),
+                            name: item.display_name.clone(),
+                            path: std::path::PathBuf::from(&item.content_uri),
+                            size_bytes: item.size_bytes,
+                        })
+                        .collect::<Vec<_>>();
+                    let ai_visual_groups = if ai_sources.len() >= 2 {
+                        match crate::visual_duplicates::scan_sources_with_ai(
+                            &ai_sources,
+                            ai_sources.len().min(1_000),
+                            |source| android_bridge::open_media_file(&app, &source.id)
+                                .map(std::io::BufReader::new),
+                        ) {
+                            Ok(report) => report.groups.len(),
+                            Err(error) => {
+                                eprintln!("MetaClean on-device visual preflight was unavailable: {error}");
+                                0
+                            }
+                        }
+                    } else {
+                        0
+                    };
+
                     let mut success_count = 0usize;
                     let mut kept_count = 0usize;
                     let mut failed = Vec::new();
+                    let mut failed_media_ids = HashSet::<String>::new();
+                    let mut replacement_originals = Vec::<String>::new();
                     let mut removed_total = 0usize;
                     let mut bytes_total = 0u64;
                     let total = targets.len();
@@ -540,18 +573,39 @@ fn android_main(app: slint::android::AndroidApp) {
                             }
                             Ok((_uri, removed, bytes)) => {
                                 success_count += 1;
+                                replacement_originals.push(item.content_uri.clone());
                                 removed_total += removed;
                                 bytes_total = bytes_total.saturating_add(bytes);
                             }
-                            Err(error) => failed.push(format!("{}: {}", item.display_name, error.lines().next().unwrap_or("Unknown error"))),
+                            Err(error) => {
+                                failed_media_ids.insert(item.media_store_id.clone());
+                                failed.push(format!("{}: {}", item.display_name, error.lines().next().unwrap_or("Unknown error")));
+                            }
                         }
                     }
+                    let mut delete_approval_opened = false;
+                    let mut delete_approved = false;
+                    if !replacement_originals.is_empty() {
+                        match android_bridge::request_delete_media_batch(&app, &replacement_originals) {
+                            Ok(()) => {
+                                delete_approval_opened = true;
+                                // Android resolves this confirmation asynchronously.
+                                // Poll one source on this worker thread so the app
+                                // refreshes only after deletion is actually confirmed.
+                                delete_approved = wait_for_android_delete_result(&app, &replacement_originals);
+                            }
+                            Err(error) => failed.push(format!("Original deletion approval: {error}")),
+                        }
+                    }
+
+                    // Never stack a Trash confirmation over an unresolved Delete
+                    // prompt. The gallery refresh below runs after the result check.
                     let mut post_trash_pending = 0usize;
-                    if success_count > 0 {
+                    if success_count > 0 && !delete_approval_opened {
                         match android_bridge::scan_gallery(&app) {
                             Ok(fresh) => {
                                 let preferred_cleaned_ids: HashSet<String> = fresh.iter()
-                                    .filter(|item| item.display_name.to_ascii_lowercase().starts_with("cleaned-"))
+                                    .filter(|item| is_cleaned_android(item))
                                     .map(|item| item.media_store_id.clone())
                                     .collect();
                                 match android_duplicate_trash_preflight(&app, &preferred_cleaned_ids, None) {
@@ -568,32 +622,60 @@ fn android_main(app: slint::android::AndroidApp) {
                         if notifications_enabled {
                             android_bridge::post_notification(
                                 &app, "MetaClean · cleaning finished".into(),
-                                format!("{} cleaned copies · {} already clean · {} duplicate copies awaiting Trash approval · {} bytes.", success_count, kept_count, post_trash_pending, format_bytes(bytes_total)),
+                                format!("{} verified replacements · {} already clean · {} originals confirmed deleted · {} exact duplicates awaiting Trash · {} bytes.", success_count, kept_count, if delete_approved { replacement_originals.len() } else { 0 }, post_trash_pending, format_bytes(bytes_total)),
                             );
                         }
                     }
                     let refreshed = android_bridge::scan_gallery(&app).ok();
-                    let next_items = refreshed.unwrap_or_else(|| items_after.lock().map(|saved| saved.clone()).unwrap_or_default());
+                    let mut next_items = refreshed.unwrap_or_else(|| items_after.lock().map(|saved| saved.clone()).unwrap_or_default());
+                    // Preserve per-item failures in the refreshed gallery for this
+                    // run. A failed source stays visible as ERROR, not READY/SUPPORTED.
+                    for item in &mut next_items {
+                        if failed_media_ids.contains(&item.media_store_id) {
+                            item.state = MediaState::Error;
+                        }
+                    }
                     if let Ok(mut saved) = items_after.lock() { *saved = next_items.clone(); }
                     if let Ok(mut selected) = selected_after.lock() { selected.clear(); }
                     if let Ok(mut cache) = thumbnails_after.lock() { cache.clear(); }
                     revision_after.fetch_add(1, Ordering::Relaxed);
                     let photos = next_items.iter().filter(|item| is_photo(item.kind)).count();
                     let videos = next_items.iter().filter(|item| item.kind == MediaKind::Video).count();
+                    let cleaned = next_items.iter().filter(|item| is_cleaned_android(item)).count();
                     let failures = failed.len();
                     let common_error = failed.first()
                         .and_then(|entry| entry.rsplit_once(": ").map(|(_, reason)| reason))
                         .unwrap_or("Some files could not be cleaned");
                     let short_error: String = common_error.chars().take(112).collect();
-                    let summary = if failures == 0 {
-                        format!("Cleaning complete · {success_count} CLEANED copies · {kept_count} KEEP (already clean) · {} metadata segments removed · {} processed bytes · {post_trash_pending} duplicate copies awaiting Android Trash approval.", removed_total, format_bytes(bytes_total))
+                    let delete_note = if replacement_originals.is_empty() {
+                        "No originals needed replacing.".to_string()
+                    } else if delete_approval_opened && delete_approved {
+                        format!("Android confirmed deletion of {} originals. The gallery has been refreshed.", replacement_originals.len())
+                    } else if delete_approval_opened {
+                        format!("Android did not confirm deletion of {} originals. They remain in the gallery; approve the system prompt and refresh to retry.", replacement_originals.len())
                     } else {
-                        format!("Cleaning finished · {success_count} CLEANED · {kept_count} KEEP · {failures} NOT CLEANED. {short_error}. Unsuccessful files were left untouched.")
+                        format!("{} originals were kept because Android Delete approval could not be opened.", replacement_originals.len())
+                    };
+                    let ai_note = if ai_visual_groups > 0 {
+                        format!(" {} AI visual-match groups found in the selected photos; review only, not auto-deleted.", ai_visual_groups)
+                    } else {
+                        String::new()
+                    };
+                    let summary = if failures == 0 {
+                        format!("Cleaning complete · {success_count} verified replacements in CLEANED · {kept_count} KEEP (already clean) · {} metadata segments removed · {} processed bytes. {delete_note} {post_trash_pending} exact duplicates awaiting Trash approval.{ai_note}", removed_total, format_bytes(bytes_total))
+                    } else {
+                        format!("Cleaning finished · {success_count} verified replacements · {kept_count} KEEP · {failures} NOT CLEANED. {short_error}. Unsuccessful originals were left untouched. {delete_note}{ai_note}")
                     };
                     let status = if failures == 0 {
-                        format!("CLEANED {success_count} · KEEP {kept_count} · {post_trash_pending} awaiting Trash approval")
+                        if delete_approval_opened && delete_approved {
+                            format!("REPLACED {success_count} · ORIGINALS DELETED {} · AI REVIEW {ai_visual_groups}", replacement_originals.len())
+                        } else if delete_approval_opened {
+                            format!("CLEANED {success_count} · ORIGINALS KEPT {} · DELETE NOT CONFIRMED", replacement_originals.len())
+                        } else {
+                            format!("CLEANED {success_count} · KEEP {kept_count} · {post_trash_pending} awaiting Trash · AI REVIEW {ai_visual_groups}")
+                        }
                     } else {
-                        format!("NOT CLEANED · {short_error} · {failures} failed; originals unchanged")
+                        format!("NOT CLEANED · {short_error} · {failures} failed; originals kept")
                     };
                     let items_for_ui = next_items.clone();
                     let cache_for_ui = Arc::clone(&thumbnails_after);
@@ -612,15 +694,24 @@ fn android_main(app: slint::android::AndroidApp) {
                             window.set_visible_media_count(rows.len() as i32);
                             window.set_total_media_count(total_visible as i32);
                             window.set_selection_summary("0 selected".into());
-                            let previous = window.get_clean_count().parse::<u64>().unwrap_or(0);
-                            window.set_clean_count(previous.saturating_add(success_count as u64).to_string().into());
+                            window.set_clean_count(cleaned.to_string().into());
                             window.set_activity_summary(summary.into());
-                            window.set_inspection_summary(if failures == 0 {
-                                format!("{success_count} verified copies saved in your gallery. Original files were not modified.").into()
+                            window.set_inspection_summary(if delete_approval_opened && delete_approved {
+                                format!("{success_count} verified replacements are in MetaClean/CLEANED. Android confirmed deletion of {} originals and the gallery has been refreshed.", replacement_originals.len()).into()
+                            } else if delete_approval_opened {
+                                format!("{success_count} verified replacements are in MetaClean/CLEANED. Android did not confirm deletion of {} originals; they remain available.", replacement_originals.len()).into()
+                            } else if failures == 0 {
+                                format!("{success_count} verified replacements saved in MetaClean/CLEANED. {kept_count} files were already clean. Originals without Android approval were left untouched.").into()
                             } else {
-                                format!("{success_count} copies created; {failures} failed. Review Activity for details.").into()
+                                format!("{success_count} replacements created; {failures} files were not cleaned. Review Activity for details.").into()
                             });
-                            window.set_status_kind(if failures == 0 { "success".into() } else { "warning".into() });
+                            window.set_status_kind(
+                                if failures == 0 && (!delete_approval_opened || delete_approved) {
+                                    "success".into()
+                                } else {
+                                    "warning".into()
+                                }
+                            );
                             window.set_status_message(status.into());
                             window.set_can_delete_selected(false);
                             window.set_has_selection(false);
@@ -1686,22 +1777,64 @@ fn is_photo(kind: MediaKind) -> bool {
 }
 
 #[cfg(target_os = "android")]
-fn can_clean_android(item: &MediaItem) -> bool {
-    if item.kind == MediaKind::Video {
-        return item.state != MediaState::CleanedByMetaClean
-            && !item.display_name.to_ascii_lowercase().starts_with("cleaned-");
+fn wait_for_android_delete_result(
+    app: &slint::android::AndroidApp,
+    originals: &[String],
+) -> bool {
+    let Some(first_original) = originals.first() else {
+        return false;
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if android_bridge::open_media_file(app, first_original).is_err() {
+            // A confirmation may be partially applied on Android. Keep polling
+            // until every requested original is no longer readable, or the
+            // bounded timeout expires. A partial deletion is never reported as
+            // a completed batch replacement.
+            if originals.iter().all(|uri| android_bridge::open_media_file(app, uri).is_err()) {
+                return true;
+            }
+        }
     }
+    false
+}
+
+#[cfg(target_os = "android")]
+fn is_cleaned_android(item: &MediaItem) -> bool {
     if item.state == MediaState::CleanedByMetaClean
         || item.display_name.to_ascii_lowercase().starts_with("cleaned-")
     {
-        return false;
+        return true;
     }
-    matches!(
-        item.extension.as_deref().unwrap_or("").to_ascii_lowercase().as_str(),
-        "jpg" | "jpeg" | "png" | "webp" | "mp4" | "mov" | "m4v" | "mp3" | "flac" | "wav"
-    )
+    item.relative_path.as_deref().is_some_and(|path| {
+        let normalized = path.replace('\\', "/").to_ascii_lowercase();
+        normalized.split('/').collect::<Vec<_>>()
+            .windows(2)
+            .any(|parts| parts[0] == "metaclean" && parts[1] == "cleaned")
+    })
 }
 
+#[cfg(target_os = "android")]
+fn can_clean_android(item: &MediaItem) -> bool {
+    if is_cleaned_android(item)
+        || matches!(item.state, MediaState::Unsupported | MediaState::PermissionLost | MediaState::Error)
+        || item.size_bytes == 0
+        || item.size_bytes > crate::processing::max_rewrite_bytes()
+    {
+        return false;
+    }
+    let extension = item.extension.as_deref().unwrap_or("").to_ascii_lowercase();
+    match item.kind {
+        MediaKind::Video => {
+            item.state != MediaState::NeedsReview
+                && matches!(extension.as_str(), "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi")
+        }
+        MediaKind::Audio => matches!(extension.as_str(), "mp3" | "flac" | "wav" | "m4a" | "m4b"),
+        MediaKind::Photo | MediaKind::AnimatedImage => matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif"),
+        MediaKind::RawPhoto | MediaKind::Unknown => false,
+    }
+}
 #[cfg(target_os = "android")]
 fn rows_for(
     items: &[MediaItem],
@@ -1712,7 +1845,7 @@ fn rows_for(
     limit: usize,
 ) -> (Vec<MediaRow>, usize) {
     let query = query.trim().to_ascii_lowercase();
-    let filtered: Vec<&MediaItem> = items.iter()
+    let mut filtered: Vec<&MediaItem> = items.iter()
         .filter(|item| match tab {
             "Videos" => item.kind == MediaKind::Video,
             "Audio" => item.kind == MediaKind::Audio,
@@ -1722,6 +1855,19 @@ fn rows_for(
             || item.display_name.to_ascii_lowercase().contains(&query)
             || item.relative_path.as_deref().is_some_and(|path| path.to_ascii_lowercase().contains(&query)))
         .collect();
+    // Keep the gallery state order stable. Verified replacements are grouped
+    // together first, then actionable files, review items and unsupported media.
+    // This avoids old uncleaned originals being scattered by date sorting.
+    filtered.sort_by_key(|item| match item.state {
+        MediaState::CleanedByMetaClean => 0,
+        MediaState::New if can_clean_android(item) => 1,
+        MediaState::ReadyToClean => 1,
+        MediaState::NeedsReview => 2,
+        MediaState::HasMetadata => 3,
+        MediaState::New | MediaState::Unsupported => 4,
+        MediaState::PermissionLost => 5,
+        MediaState::Error => 6,
+    });
     let total = filtered.len();
     let rows = filtered.into_iter().take(limit.min(50_000))
         .map(|item| {
@@ -1741,7 +1887,8 @@ fn rows_for(
                 slint::Image::from_rgba8(pixels)
             });
             let state = match item.state {
-                MediaState::New => "SUPPORTED",
+                MediaState::New if can_clean_android(item) => "READY",
+                MediaState::New => "UNSUPPORTED",
                 MediaState::NeedsReview => "REVIEW",
                 MediaState::HasMetadata => "METADATA",
                 MediaState::ReadyToClean => "READY",
@@ -1754,12 +1901,26 @@ fn rows_for(
                 media_id: item.media_store_id.clone().into(),
                 display_name: item.display_name.clone().into(),
                 media_kind: kind.into(),
-                detail: format!(
-                    "{} · {} · {}",
-                    mime,
-                    if item.size_bytes == 0 { "size to be verified" .to_string() } else { format_bytes(item.size_bytes) },
-                    item.relative_path.as_deref().unwrap_or("Media")
-                ).into(),
+                detail: {
+                    let status_detail = match item.state {
+                        MediaState::CleanedByMetaClean => "Verified replacement · originals are removed only after Android approval",
+                        MediaState::NeedsReview => "Not ready · the media container needs review",
+                        MediaState::Unsupported => "Not cleaned · this container is not supported by the safe cleaner",
+                        MediaState::PermissionLost => "Not checked · Android media access is unavailable",
+                        MediaState::Error => "Not cleaned · processing or verification failed; original retained",
+                        MediaState::New if !can_clean_android(item) && item.size_bytes > crate::processing::max_rewrite_bytes() => "Not cleaned · file exceeds the safe rewrite limit",
+                        MediaState::New if !can_clean_android(item) => "Not cleaned · this format is not supported yet",
+                        _ => "",
+                    };
+                    format!(
+                        "{} · {} · {}{}{}",
+                        mime,
+                        if item.size_bytes == 0 { "size to be verified".to_string() } else { format_bytes(item.size_bytes) },
+                        item.relative_path.as_deref().unwrap_or("Media"),
+                        if status_detail.is_empty() { "" } else { " · " },
+                        status_detail
+                    ).into()
+                },
                 state: state.into(),
                 thumbnail: thumbnail.clone().unwrap_or_default(),
                 has_thumbnail: thumbnail.is_some(),
