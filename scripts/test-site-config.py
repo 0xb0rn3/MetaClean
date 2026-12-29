@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 CANONICAL_HOST = "metaclean.oxborn3.com"
-OBSOLETE_HOST = "metaclean.oxborn3.com"
+OBSOLETE_HOSTS = ("metaclean.pages.dev", "metaclean-29n.pages.dev")
 
 
 class HeadMetadata(HTMLParser):
@@ -50,7 +50,8 @@ def main() -> None:
             require_canonical(image, f"{path.name} Open Graph image")
 
     combined = "\\n".join(all_site_text)
-    assert OBSOLETE_HOST not in combined, "site HTML still contains the retired Cloudflare Pages hostname"
+    for obsolete_host in OBSOLETE_HOSTS:
+        assert obsolete_host not in combined, f"site HTML still contains retired hostname: {obsolete_host}"
     assert "v0.1.1-preview.4" not in (SITE / "terms.html").read_text(encoding="utf-8"), (
         "Terms must not hard-code an obsolete release version"
     )
@@ -59,7 +60,8 @@ def main() -> None:
 
     robots = (SITE / "robots.txt").read_text(encoding="utf-8")
     assert f"Sitemap: https://{CANONICAL_HOST}/sitemap.xml" in robots
-    assert OBSOLETE_HOST not in robots
+    for obsolete_host in OBSOLETE_HOSTS:
+        assert obsolete_host not in robots
 
     sitemap = ET.parse(SITE / "sitemap.xml").getroot()
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
