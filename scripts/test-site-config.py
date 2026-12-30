@@ -49,6 +49,19 @@ def main() -> None:
         for image in parser.og_images:
             require_canonical(image, f"{path.name} Open Graph image")
 
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"https://{CANONICAL_HOST}/download.html" in readme, "README must link to the canonical download page"
+    for obsolete_host in OBSOLETE_HOSTS:
+        assert obsolete_host not in readme, f"README still contains retired hostname: {obsolete_host}"
+
+    release_workflow = (ROOT / ".github/workflows/android-native.yml").read_text(encoding="utf-8")
+    assert '"https://metaclean.oxborn3.com/download.html"' in release_workflow, (
+        "release workflow must rewrite download links to the canonical host"
+    )
+    assert '"https://metaclean.pages.dev/download.html",' not in release_workflow, (
+        "release workflow must not generate links to the unowned Pages hostname"
+    )
+
     combined = "\\n".join(all_site_text)
     for obsolete_host in OBSOLETE_HOSTS:
         assert obsolete_host not in combined, f"site HTML still contains retired hostname: {obsolete_host}"
