@@ -453,10 +453,18 @@ jobs:
               if count == 0:
                   raise SystemExit(f"No current release reference found in {filename}")
               if filename == "README.md":
-                  updated = updated.replace(
+                  for retired_download_url in (
                       "https://metaclean-29n.pages.dev/download",
-                      "https://metaclean.pages.dev/download.html",
-                  )
+                      "https://metaclean.pages.dev/download",
+                  ):
+                      updated = updated.replace(
+                          retired_download_url,
+                          "https://metaclean.oxborn3.com/download.html",
+                      )
+                  if any(host in updated for host in ("metaclean.pages.dev", "metaclean-29n.pages.dev")):
+                      raise SystemExit("README still contains a retired MetaClean Pages hostname")
+                  if "https://metaclean.oxborn3.com/download.html" not in updated:
+                      raise SystemExit("README is missing the canonical MetaClean download page")
                   today = date.today().strftime("%d %B %Y").lstrip("0")
                   updated = re.sub(
                       r"published on [0-9]{1,2} [A-Z][a-z]+ [0-9]{4}",
