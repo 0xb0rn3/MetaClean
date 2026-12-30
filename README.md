@@ -19,7 +19,7 @@ The Android app and desktop apps share the Rust metadata parsers, container writ
 
 **Minimum Android performance baseline:** MediaTek Helio G99 / Galaxy A16 4G class, CPU-only. The model runs in Rust and does not require an NPU or GPU. The measurable targets and physical-device release gate are documented in [Performance baseline](docs/PERFORMANCE_BASELINE.md).
 
-**Current downloadable release:** [MetaClean v0.1.1-preview.7](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.7), published on 29 December 2026. Its tagged Rust tests, Android source verification, Windows/Linux builds, release publishing and SHA-256 asset publication completed successfully. The [MetaClean download page](https://metaclean.pages.dev/download.html) points to this release.
+**Current downloadable release:** [MetaClean v0.1.1-preview.7](https://github.com/0xb0rn3/MetaClean/releases/tag/v0.1.1-preview.7), published on 29 December 2026. Its tagged Rust tests, Android source verification, Windows/Linux builds, release publishing and SHA-256 asset publication completed successfully. The [MetaClean download page](https://metaclean.oxborn3.com/download.html) points to this release.
 
 Published binaries and SHA-256 files (all 18 release assets):
 - **Android:** [Universal debug-signed APK](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.7/MetaClean-android-universal-debug.apk) · [SHA-256](https://github.com/0xb0rn3/MetaClean/releases/download/v0.1.1-preview.7/MetaClean-android-universal-debug.apk.sha256)
